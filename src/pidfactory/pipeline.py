@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pidfactory.canonical import sha256_hex
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.layout.geometry import GeometryIR
-from pidfactory.layout.routing import build_geometry
+from pidfactory.layout.routing import build_geometry, reconcile_crossing_declarations
 from pidfactory.oracle import QuestionSpec
 from pidfactory.render import RenderProfile, render_png, render_svg
 from pidfactory.validate import (
@@ -31,6 +31,38 @@ class RenderArtifacts:
     png_hash: str
     render_profile: RenderProfile = "benchmark_clean"
     debug_overlays: bool = False
+
+
+def prepare_graph_geometry(
+    graph: DiagramGraph,
+    *,
+    svg_width: int,
+    svg_height: int,
+    font_size: int,
+) -> tuple[DiagramGraph, str]:
+    """Reconcile crossing markers with the layout before question generation.
+
+    The returned graph is safe to pass to both :func:`generate_question` and
+    :func:`render_graph`; its semantic hash is unchanged because crossing ids
+    live in layout metadata only.
+    """
+    raw = graph.metadata.get("crossing_ids", [])
+    intended = graph.metadata.get("intended_crossing_count")
+    if not isinstance(intended, int) or intended < 0:
+        declared = (
+            len([item for item in raw if isinstance(item, str)]) if isinstance(raw, list) else 0
+        )
+        graph = graph.model_copy(
+            update={"metadata": {**graph.metadata, "intended_crossing_count": declared}}
+        )
+    probe = build_geometry(
+        graph,
+        svg_width=svg_width,
+        svg_height=svg_height,
+        font_size=font_size,
+        layout_key=graph.layout_key,
+    )
+    return reconcile_crossing_declarations(graph, probe)
 
 
 def render_graph(

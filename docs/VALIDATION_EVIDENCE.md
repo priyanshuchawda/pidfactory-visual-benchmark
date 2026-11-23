@@ -210,3 +210,54 @@ The corrected comparator keeps 6 classes (sizes 6/5/5/5/5/4) because the six see
 ### Known gaps and next risk
 
 Structural diversity is still bounded by the five operators and three seed motifs that can host them; `bypass`, `split_merge` and `exchanger_bypass` usually have no legal inline host and remain fixed motifs. Route planning is still hint-based, so rewritten graphs can need visually awkward waypoints; type-aware layout/routing is Milestone M2. Question families remain imbalanced (bypass and instrument are rare). Human visual sign-off is still open (the coding agent cannot view images), live evaluation remains MOCK/USD 0.00, and no ISO/ISA/DEXPI or industrial-deployment claim is made.
+
+## Milestone M2 — topology-aware layout and stable crossing declarations (2026-11-23)
+
+### Implemented modules
+
+- `src/pidfactory/layout/planner.py` — `plan_boxes()` now places high process-degree hubs first, keeps reviewed hint positions where possible, and searches a bounded deterministic offset ladder (junction hints are obstacles) to remove component overlaps.
+- `src/pidfactory/layout/routing.py` — up to 41 deterministic orthogonal route alternatives per edge, scored by component-interior hits, crossing preservation, length and bends; `reconcile_crossing_declarations()` aligns `crossing_ids` to the drawn geometry and records `intended_crossing_count` as a stable routing intent.
+- `src/pidfactory/pipeline.py` — `prepare_graph_geometry()` runs before question generation so crossing questions can only reference markers present in the final drawing; probe and final render use the same routing intent.
+- `src/pidfactory/tasks.py` / `pairs.py` — reconcile main and counterfactual variant graphs; count `crossing_reconciliations` in the manifest.
+- `src/pidfactory/runverifier.py` — new `crossing_declaration_mismatch` code recomputes geometry from saved bytes and compares declared vs rendered crossing ids.
+
+### Commands actually run (all exit 0)
+
+| Command | Exit | Result |
+|---|---:|---|
+| `uv run ruff format .` / `ruff check .` / `mypy src/pidfactory` | 0 | clean, 31 source files |
+| `uv run pytest -q` | 0 | **107 passed** (102 + 5 layout/verifier tests) |
+| `uv run pidfactory doctor` | 0 | offline suitability PASS |
+| `uv run pidfactory self-test` | 0 | all six patterns replay/render |
+| `uv run pidfactory demo --offline --seed 42 --out runs/m2_demo_42` | 0 | 12/12 accepted |
+| `uv run pidfactory demo --offline --seed 43 --out runs/m2_demo_43` | 0 | 12/12 accepted |
+| `uv run pidfactory generate --seed 42 --count 30 --out runs/m2_42` | 0 | 30 accepted in 31 attempts |
+| `uv run pidfactory validate --run runs/m2_42` | 0 | 30 tasks + 2 pair variants |
+| `uv run pidfactory analyze-diversity --run runs/m2_42` | 0 | 30 tag-distinct, **18 topology-distinct** |
+| `uv run pidfactory generate --seed 42 --count 30 --out runs/m2_42_replay` | 0 | deterministic replay |
+| replay hash comparison | 0 | semantic `536b1a6e…` and render `fe74824f…` identical |
+| `uv run pidfactory generate --seed 43 --count 30 --out runs/m2_43` | 0 | 30 accepted in 30 attempts, 17 topology classes |
+| `uv run pidfactory evaluate --run runs/m2_42 --provider mock --out runs/m2_42/evaluations/mock` | 0 | MOCK, scored 12/30, accuracy 0.500 |
+| `uv run pidfactory report --run runs/m2_42` | 0 | `runs/m2_42/report/index.html` |
+| `uv run python scripts/contact_sheet.py --run runs/m2_visual_audit --out docs/evidence/contact_sheet_m2.png --columns 4` | 0 | 2080×2928 human-review sheet |
+
+### Measured before/after (seed 42, 30 tasks)
+
+| Metric | M1 | M2 |
+|---|---:|---:|
+| Attempts for 30 accepted | 34 | 31 |
+| `junction_not_rendered` / `unintended_junction` rejections | 3 | 0 |
+| Topology-distinct graphs | 16 | 18 |
+| Component-box overlaps | 10 | 0 |
+| Segment-through-box intersections | 52 | 15 |
+| Rendered non-junction crossings | 2 | 5 |
+
+`runs/m2_42/manifest.json`: 30 accepted / 31 attempts, one `near_duplicate` rejection; crossing reconciliation statuses 26 unchanged, 3 removed, 1 added. Family counts: branch 6, bypass 1, control 2, count 6, crossing 4, direct 4, instrument 1, path 2, tag 4. Complexity bands: 18 moderate, 12 hard. Pairs: one layout-invariant, one topology counterfactual.
+
+### Visual and evaluation status
+
+Component overlaps are eliminated and pipe-through-component intersections fell by ~71%. Remaining intersections are on two seed crossing-path waypoints and dense rewritten measurement-control bypass lanes; they are recorded for human visual review (ADR-005 still open). No OCR or image-input sign-off was performed by the agent. Live evaluation remains unimplemented: MOCK only, zero real models, USD 0.00 spend.
+
+### Next highest risk
+
+Question-family imbalance (bypass 1, instrument 1, control 2 in 30 tasks) and the absence of first-class paired scoring. Milestone M3 must enforce per-family quotas and evaluate both members of each pair with a shared answer-key contract.

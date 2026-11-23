@@ -32,7 +32,12 @@ from pidfactory.pairs import (
     make_counterfactual_variant,
     make_layout_variant,
 )
-from pidfactory.pipeline import RenderArtifacts, render_graph, validate_artifacts
+from pidfactory.pipeline import (
+    RenderArtifacts,
+    prepare_graph_geometry,
+    render_graph,
+    validate_artifacts,
+)
 from pidfactory.task_schema import BenchmarkTask, build_task
 from pidfactory.validate import ValidationReport, validate_task
 
@@ -50,6 +55,7 @@ class GenerationStats:
     rewrite_operator_counts: Counter[str] = field(default_factory=Counter)
     complexity_bands: Counter[str] = field(default_factory=Counter)
     rewrite_steps: Counter[int] = field(default_factory=Counter)
+    crossing_reconciliations: Counter[str] = field(default_factory=Counter)
 
     def as_dict(self, max_attempts: int) -> dict[str, Any]:
         return {
@@ -63,6 +69,7 @@ class GenerationStats:
             "rewrite_operator_counts": dict(sorted(self.rewrite_operator_counts.items())),
             "rewrite_step_counts": dict(sorted(self.rewrite_steps.items())),
             "complexity_bands": dict(sorted(self.complexity_bands.items())),
+            "crossing_reconciliations": dict(sorted(self.crossing_reconciliations.items())),
         }
 
 
@@ -240,6 +247,18 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 }
             )
             continue
+
+        # A rewrite can introduce new line intersections. Declare exactly the
+        # crossings the final layout draws before any question references a
+        # marker id; this is layout metadata only and cannot change an answer.
+        prepared, crossing_status = prepare_graph_geometry(
+            graph,
+            svg_width=config.svg_width,
+            svg_height=config.svg_height,
+            font_size=config.font_size,
+        )
+        graph = prepared
+        stats.crossing_reconciliations[crossing_status] += 1
 
         pending_counterfactual = None
         if counterfactual_pair_id is None:

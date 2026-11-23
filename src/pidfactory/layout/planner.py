@@ -1,4 +1,4 @@
-"""Deterministic component placement from pattern layout hints."""
+"""Topology-aware, deterministic component placement from layout hints."""
 
 from __future__ import annotations
 
@@ -55,6 +55,36 @@ def transform_y(y: float, canvas_height: float, layout_key: str) -> float:
     return canvas_height - y if is_mirrored(layout_key) else y
 
 
+def _process_degree(graph: DiagramGraph) -> dict[str, int]:
+    """Count incident process connections per component for placement priority."""
+    degree: dict[str, int] = {}
+    for connection in graph.connections:
+        if connection.kind.value != "process_pipe":
+            continue
+        for endpoint in (connection.source, connection.target):
+            if endpoint.kind != "port":
+                continue
+            port = graph.port_map().get(endpoint.id)
+            if port is not None:
+                degree[port.component_id] = degree.get(port.component_id, 0) + 1
+    return degree
+
+
+def _placement_offsets() -> tuple[tuple[float, float], ...]:
+    """Deterministic search offsets, preferring small vertical lane changes."""
+    result: list[tuple[float, float]] = [(0.0, 0.0)]
+    for step in range(1, 6):
+        distance = step * 64.0
+        result.extend(((0.0, distance), (0.0, -distance)))
+    for step in range(1, 4):
+        distance = step * 96.0
+        result.extend(((distance, 0.0), (-distance, 0.0)))
+    for vertical in (1.0, -1.0):
+        for horizontal in (1.0, -1.0):
+            result.append((horizontal * 160.0, vertical * 128.0))
+    return tuple(result)
+
+
 def plan_boxes(
     graph: DiagramGraph,
     *,
@@ -62,23 +92,67 @@ def plan_boxes(
     canvas_height: float,
     layout_key: str = "base",
 ) -> dict[str, Rect]:
-    """Place components from hints, falling back to a deterministic grid."""
+    """Place components from hints, resolving overlaps deterministically.
+
+    Hint positions are retained when possible. Hub components (those with more
+    incident process pipes) are placed first so that leaves — typically added by
+    typed rewrites — move into a free lane instead of displacing the reviewed
+    seed layout. Junction hints are treated as obstacles.
+    """
     hints = _hints(graph)
+    junction_obstacles = [
+        hints[item.id]
+        for item in sorted(graph.junctions, key=lambda value: value.id)
+        if item.id in hints
+    ]
+    degree = _process_degree(graph)
+    ordered = sorted(
+        graph.components,
+        key=lambda item: (-degree.get(item.id, 0), item.id),
+    )
     boxes: dict[str, Rect] = {}
-    for index, component in enumerate(sorted(graph.components, key=lambda item: item.id)):
+    for index, component in enumerate(ordered):
         width, height = COMPONENT_SIZE[component.type]
         if component.id in hints:
-            center_x, center_y = hints[component.id]
-            center_y = transform_y(center_y, canvas_height, layout_key)
+            base_x, base_y = hints[component.id]
         else:
-            center_x = 160.0 + (index % 4) * 240.0
-            center_y = 220.0 + (index // 4) * 150.0
-            center_y = transform_y(center_y, canvas_height, layout_key)
-        boxes[component.id] = Rect(
-            x=center_x - width / 2,
-            y=center_y - height / 2,
-            width=width,
-            height=height,
+            base_x = 160.0 + (index % 4) * 240.0
+            base_y = 220.0 + (index // 4) * 150.0
+        base_y = transform_y(base_y, canvas_height, layout_key)
+        best: Rect | None = None
+        for offset_x, offset_y in _placement_offsets():
+            center_x = min(
+                max(width / 2 + 8.0, base_x + offset_x),
+                canvas_width - width / 2 - 8.0,
+            )
+            center_y = min(
+                max(height / 2 + 8.0, base_y + offset_y),
+                canvas_height - height / 2 - 8.0,
+            )
+            candidate = Rect(
+                x=center_x - width / 2,
+                y=center_y - height / 2,
+                width=width,
+                height=height,
+            )
+            if any(candidate.overlaps(other, padding=10.0) for other in boxes.values()):
+                continue
+            if any(
+                candidate.overlaps(Rect(jx - 1.0, jy - 1.0, 2.0, 2.0), padding=14.0)
+                for jx, jy in junction_obstacles
+            ):
+                continue
+            best = candidate
+            break
+        boxes[component.id] = (
+            best
+            if best is not None
+            else Rect(
+                x=base_x - width / 2,
+                y=base_y - height / 2,
+                width=width,
+                height=height,
+            )
         )
     return boxes
 

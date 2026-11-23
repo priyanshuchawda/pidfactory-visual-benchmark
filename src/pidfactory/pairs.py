@@ -14,7 +14,7 @@ from pidfactory.domain.graph import (
 )
 from pidfactory.domain.schema import DiagramGraph, PatternId, QuestionFamily
 from pidfactory.oracle import AnswerType, QuestionSpec
-from pidfactory.pipeline import RenderArtifacts, render_graph
+from pidfactory.pipeline import RenderArtifacts, prepare_graph_geometry, render_graph
 from pidfactory.task_schema import BenchmarkTask, build_task
 
 
@@ -224,6 +224,12 @@ def make_counterfactual_variant(
     changed_edge_ids: tuple[str, ...],
 ) -> PairResult:
     """Render and package the topology-changed variant of a bypass task."""
+    mutated_graph, _ = prepare_graph_geometry(
+        mutated_graph,
+        svg_width=config.svg_width,
+        svg_height=config.svg_height,
+        font_size=config.font_size,
+    )
     artifacts = _render_variant(mutated_graph, config)
     task = build_task(
         graph=mutated_graph,

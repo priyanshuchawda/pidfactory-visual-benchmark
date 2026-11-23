@@ -415,6 +415,23 @@ def _verify_task_files(
         result.add("geometry_invalid", str(exc)[:200], task_id=task_id)
         return graph
 
+    raw_crossings = graph.metadata.get("crossing_ids", [])
+    declared_crossings = (
+        [item for item in raw_crossings if isinstance(item, str)]
+        if isinstance(raw_crossings, list)
+        else []
+    )
+    rendered_crossings = [crossing.id for crossing in geometry.crossings]
+    if len(declared_crossings) != len(rendered_crossings) or set(declared_crossings) != set(
+        rendered_crossings
+    ):
+        result.add(
+            "crossing_declaration_mismatch",
+            f"declared={declared_crossings} rendered={rendered_crossings}",
+            task_id=task_id,
+            path=relative_paths["graph"],
+        )
+
     for code, detail in validate_saved_svg(svg_text, graph, geometry):
         result.add(code, detail, task_id=task_id, path=relative_paths["svg"])
 

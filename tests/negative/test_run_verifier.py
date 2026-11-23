@@ -242,6 +242,18 @@ def test_manifest_tamper_fails(tmp_path: Path) -> None:
     assert "manifest_hash_mismatch" in _codes(tampered)
 
 
+def test_tampered_crossing_declaration_fails(tmp_path: Path) -> None:
+    """A forged crossing marker in a saved graph must not match the drawing."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "crossings")
+    graph_path = sorted((tampered / "graphs").glob("*.json"))[0]
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["metadata"]["crossing_ids"] = ["X-FORGED"]
+    graph_path.write_text(json.dumps(graph, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    codes = _codes(tampered)
+    assert "crossing_declaration_mismatch" in codes
+
+
 def test_tampered_task_rewrite_history_fails(tmp_path: Path) -> None:
     """A provenance rewrite history must match the saved graph metadata."""
     run = _generate_run(tmp_path)

@@ -71,3 +71,20 @@
 - **Context:** ADR-007 showed that the six hand-authored motifs gave only six topology classes at 30 tasks. Tag renaming cannot increase structural diversity, and unconstrained random graph mutation would produce invalid or physically absurd drawings.
 - **Decision:** Keep the six reviewed motifs as the only seeds and apply at most three bounded, typed rewrites per graph (configurable 0-8, default 1-3, component cap 16). Five operators are allowed: inline isolation valve, measurement association, inline control valve, control-loop completion, and explicit valve bypass. Each operator declares domain preconditions and engineering assumptions, uses a deterministic substream keyed by `(seed, attempt, rewrite_index)`, records a hash-chained provenance entry with postcondition checks, and is rejected if unique IDs, endpoint validity or recomputed port occupancy fail. `attach_control_loop` is a dependency-closure rewrite attempted after a successful control-valve insertion. `--fixed-motifs` disables rewrites for exact baseline reproduction.
 - **Consequence:** Measured seed-42 30-task run: 30 tag-distinct and 16 topology-distinct graphs, five operators all exercised, bounded rejection reasons recorded. Saved-run verification now recomputes declared counts/diversity and checks rewrite records against graph metadata. These are *drawing* productions, not process-engineering legality claims; no plant state or tuning is inferred.
+
+## ADR-010 — Layout metadata reconciled before question generation
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** A typed rewrite can add or remove process line intersections. Seed motifs declare `crossing_ids` as layout hints, so a valid rewritten graph was rejected when the drawing had a different number of crossings (`junction_not_rendered` / `unintended_junction`). Marker ids are referenced by crossing questions, so they cannot be changed after a question is chosen.
+- **Decision:** `prepare_graph_geometry()` runs once before question generation. It records the initial declaration count as stable `intended_crossing_count`, builds a geometry probe, and rewrites `crossing_ids` to exactly the crossings the layout draws. Extra crossings get coordinate-derived ids; stale declarations are dropped only before any question can reference them. The semantic graph hash is unchanged. Routing uses `intended_crossing_count` (not the mutable declaration) so probing and final rendering are deterministic and identical. Saved-run verification now checks declared crossings against rendered geometry with code `crossing_declaration_mismatch`.
+- **Consequence:** At seed 42, attempts for 30 accepted tasks fell from 34 to 31 and topology classes rose from 16 to 18. Crossing questions still reference markers that exist in the final drawing. This is layout metadata repair, not an oracle change: the legend defines X markers as non-connected crossings.
+
+## ADR-011 — Topology-aware placement and obstacle-aware routing
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** Rewritten components were placed from mid-point hints without collision checks, and pipes used a fixed midpoint L-route. Across a 30-task run this produced 10 component-box overlaps and 52 segment-through-box intersections, which hurts visual legibility even when validators pass.
+- **Decision:** `plan_boxes()` places high process-degree hubs first, keeps reviewed hint positions where possible, and searches a bounded deterministic offset ladder for a collision-free lane (junction hints are obstacles). Routing generates up to 41 deterministic orthogonal alternatives per edge and ranks them by component-interior hits, crossing preservation, length and bend count. Custom waypoints remain authoritative for seed motifs.
+- **Consequence:** On the same seed-42 run, component overlaps fell from 10 to 0, segment-through-box intersections from 52 to 15, and rendered non-junction crossings from 2 to 5. Remaining intersections occur on a few seed-motif waypoints and dense rewritten bypass lanes; they are documented visual-review items, not correctness failures.
+
