@@ -67,6 +67,64 @@ def _fmt(value: object) -> str:
     return f"{float(str(value)):.3f}"
 
 
+def _family_rows(quota: dict[str, Any]) -> str:
+    targets = quota.get("targets", {}) if isinstance(quota, dict) else {}
+    achieved = quota.get("achieved", {}) if isinstance(quota, dict) else {}
+    if not isinstance(targets, dict) or not isinstance(achieved, dict) or not targets:
+        return "<tr><td colspan='4'>No balanced quota was configured for this run.</td></tr>"
+    rows: list[str] = []
+    for family in sorted(set(targets) | set(achieved)):
+        target = int(targets.get(family, 0))
+        actual = int(achieved.get(family, 0))
+        met = "yes" if actual >= target else "no"
+        rows.append(
+            "<tr>"
+            f"<td>{html.escape(str(family))}</td>"
+            f"<td>{target}</td><td>{actual}</td><td>{met}</td>"
+            "</tr>"
+        )
+    return "\n".join(rows)
+
+
+def _pair_details(eval_dirs: list[Path]) -> tuple[str, dict[str, Any] | None]:
+    """Read per-pair contract results from the first evaluation that saved them."""
+    for eval_dir in eval_dirs:
+        path = eval_dir / "pair_scores.jsonl"
+        if not path.is_file():
+            continue
+        scores = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        rows = [
+            "<tr>"
+            f"<td>{html.escape(str(item.get('pair_id', '')))}</td>"
+            f"<td>{html.escape(str(item.get('pair_type', '')))}</td>"
+            f"<td>{html.escape(str(item.get('expected_relation', '')))}</td>"
+            f"<td>{html.escape(str(item.get('predicted_relation', '')))}</td>"
+            f"<td>{'yes' if item.get('both_correct') else 'no'}</td>"
+            f"<td>{'yes' if item.get('pair_correct') else 'no'}</td>"
+            "</tr>"
+            for item in scores
+        ]
+        metrics_path = eval_dir / "pair_metrics.json"
+        metrics = (
+            json.loads(metrics_path.read_text(encoding="utf-8")) if metrics_path.is_file() else None
+        )
+        if rows:
+            return "\n".join(rows), metrics
+    return "<tr><td colspan='6'>No pair scoring artifacts found.</td></tr>", None
+
+
+_UNTESTED_CLAIMS = (
+    "No human visual sign-off of rendered diagrams has been recorded.",
+    "No live provider model was called; all evaluation labels are MOCK and spend is USD 0.00.",
+    "No independent machine-vision proof of rendered geometry exists; automated SVG/PNG checks are structural only.",
+    "No ISO, ISA or DEXPI standard compliance, process-safety or industrial-deployment claim is made.",
+)
+
+
 def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None = None) -> Path:
     """Create report/index.html plus machine-readable summaries."""
     report_dir = out_dir or (run_dir / "report")
@@ -77,6 +135,14 @@ def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None =
     counts = manifest.get("counts", {})
     diversity = manifest.get("diversity", {})
     environment = manifest.get("environment", {})
+    quota = manifest.get("family_quota", {})
+    family_html = _family_rows(quota)
+    pair_html, pair_metrics = _pair_details(eval_dirs)
+    validation_path = run_dir / "validation_report.json"
+    validation_ok = None
+    if validation_path.is_file():
+        validation_ok = bool(json.loads(validation_path.read_text(encoding="utf-8")).get("ok"))
+    validation_text = "not run" if validation_ok is None else ("pass" if validation_ok else "fail")
 
     metrics_html = _metrics_rows(metrics_list)
     if not metrics_html:
@@ -109,9 +175,15 @@ Mock labels below are deterministic fake responses used only to exercise the sco
 <li>Attempts: {counts.get("attempts", 0)} / max {counts.get("max_attempts", 0)}</li>
 <li>Accepted: {counts.get("accepted", 0)}; rejected: {counts.get("rejected", 0)}</li>
 <li>Distinct graphs: {diversity.get("distinct_graphs", 0)}; families: {diversity.get("distinct_question_families", 0)}; patterns: {diversity.get("distinct_patterns", 0)}</li>
+<li>Tag-distinct: {diversity.get("tag_distinct_graph_count", 0)}; typed-topology-distinct: {diversity.get("topology_distinct_graph_count", 0)}</li>
+<li>Saved-run validation: <code>{validation_text}</code></li>
 <li>Semantic hash: <code>{manifest.get("canonical", {}).get("semantic_hash", "")}</code></li>
 <li>Python: {html.escape(str(environment.get("python", "")))}; platform: {html.escape(str(environment.get("platform", "")))}</li>
 </ul>
+<h2>Question family quota</h2>
+<table><tr><th>Family</th><th>Target</th><th>Achieved</th><th>Met</th></tr>
+{family_html}
+</table>
 <h2>Rejection reasons</h2>
 <table><tr><th>Code</th><th>Count</th></tr>
 {"".join(f"<tr><td><code>{html.escape(str(code))}</code></td><td>{number}</td></tr>" for code, number in sorted(counts.get("reject_reason_counts", {}).items()))}
@@ -121,6 +193,17 @@ Mock labels below are deterministic fake responses used only to exercise the sco
 <tr><th>Label</th><th>Model</th><th>Scored</th><th>Accuracy</th><th>Macro family</th><th>Abstain</th><th>Invalid</th><th>Request error</th><th>Cost USD</th></tr>
 {metrics_html}
 </table>
+<h2>Paired scoring contract (mock only)</h2>
+<p class="small">Layout pairs require an equal answer; topology counterfactuals require a different answer.</p>
+<table>
+<tr><th>Pair</th><th>Type</th><th>Expected</th><th>Predicted</th><th>Both correct</th><th>Strict pair correct</th></tr>
+{pair_html}
+</table>
+<ul>
+<li>Pairs scored: {pair_metrics.get("pairs_total", 0) if pair_metrics else 0}</li>
+<li>Relation accuracy: {_fmt(pair_metrics.get("relation_accuracy")) if pair_metrics else "n/a"}</li>
+<li>Strict pair accuracy: {_fmt(pair_metrics.get("strict_pair_accuracy")) if pair_metrics else "n/a"}</li>
+</ul>
 <h2>Example gallery</h2>
 <table>
 <tr><th>Image</th><th>Task</th><th>Family</th><th>Question</th><th>Reference</th><th>Graph hash</th></tr>
@@ -135,6 +218,10 @@ legend are project-owned conventions. Signal lines never create process paths.
 Automated geometry checks cannot certify human legibility; manual visual audit of
 representative images is still required. Mock scores are NOT model results.
 </p>
+<h3>Untested / unimplemented claims</h3>
+<ul>
+{"".join(f"<li>{html.escape(claim)}</li>" for claim in _UNTESTED_CLAIMS)}
+</ul>
 <p class="small">Report generated locally from saved artifacts; no network access or credentials are used.</p>
 </body>
 </html>
@@ -147,6 +234,10 @@ representative images is still required. Mock scores are NOT model results.
         else "MIXED",
         "manifest_counts": counts,
         "diversity": diversity,
+        "family_quota": quota,
+        "saved_run_validation_ok": validation_ok,
+        "pair_metrics": pair_metrics,
+        "untested_or_unimplemented_claims": list(_UNTESTED_CLAIMS),
         "metrics": metrics_list,
         "tasks": [
             {

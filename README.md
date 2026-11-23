@@ -99,6 +99,10 @@ The mock answer pattern is deterministic by task index: correct, wrong, abstain,
 
 Do not interpret mock accuracy as a measurement of any VLM.
 
+## Report contents
+
+`pidfactory report --run <dir>` writes a static `report/index.html` plus `summary.json` and `tasks.csv`. It shows run and saved-run-validation status, tag-vs-topology diversity, the per-family quota table, rejection reasons, mock evaluation metrics, per-pair contract results, an example gallery, and an explicit **Untested / unimplemented claims** list. Machine-readable summaries include `family_quota`, `pair_metrics`, `saved_run_validation_ok` and `untested_or_unimplemented_claims`.
+
 ## Optional live model evaluation
 
 This build intentionally bundles **no live provider SDK adapter**. Live evaluation requires all of:

@@ -318,3 +318,48 @@ All 9 families met their equal target. The run used 34 attempts (3 `family_quota
 ### Next highest risk
 
 Human visual sign-off is still open (ADR-005): the agent cannot inspect images. Live evaluation is blocked by absent authorization/credentials/audited adapter and no spend permission. Topology diversity remains capped at 18 classes for 30 tasks because three seed motifs have no legal inline host; M4 should polish reporting and explicitly list untested claims.
+
+## Milestone M4 — reporting polish and final completion status (2026-11-23)
+
+### Implemented modules
+
+- `src/pidfactory/report.py` — adds saved-run validation status, typed-topology diversity, a per-family quota table, per-pair contract results, aggregate pair accuracy, and an explicit *Untested / unimplemented claims* section to `index.html`; `summary.json` gains `family_quota`, `pair_metrics`, `saved_run_validation_ok` and `untested_or_unimplemented_claims`.
+- `README.md` — documents the new report sections and pair-contract interpretation.
+- `tests/unit/test_report.py` — verifies the required disclosures and the empty-run failure path.
+
+### Final gates actually run (all exit 0)
+
+| Command | Exit | Result |
+|---|---:|---|
+| `uv sync --locked --dev` | 0 | 39 packages checked |
+| `uv run ruff check .` / `ruff format --check .` / `mypy src/pidfactory` | 0 | clean, 32 source files |
+| `uv run pytest -q` | 0 | **117 passed** (115 + 2 report tests) |
+| `uv run pidfactory doctor` | 0 | offline suitability PASS |
+| `uv run pidfactory self-test` | 0 | all six patterns replay/render |
+| `uv run pidfactory demo --offline --seed 42 --out runs/m3_demo_42` | 0 | 12/12 accepted |
+| `uv run pidfactory demo --offline --seed 43 --out runs/m3_demo_43` | 0 | 12/12 accepted |
+| `uv run pidfactory generate --seed 42 --count 30 --balance-families --out runs/m3_42` | 0 | 30 accepted / 34 attempts |
+| `uv run pidfactory validate --run runs/m3_42` | 0 | 30 tasks + 2 pairs, saved bytes verified |
+| `uv run pidfactory analyze-diversity --run runs/m3_42` | 0 | 30 tag-distinct, 18 topology-distinct |
+| replay seed 42 | 0 | semantic `5de36bcf…` / render `5829e833…` identical |
+| `uv run pidfactory generate --seed 43 --count 30 --balance-families --out runs/m3_43` | 0 | 30 accepted / 39 attempts, 18 topology classes |
+| `uv run pidfactory evaluate --run runs/m3_42 --provider mock --out runs/m3_42/evaluations/mock` | 0 | MOCK only, USD 0.00, 2 pairs scored |
+| `uv run pidfactory report --run runs/m3_42` | 0 | `runs/m3_42/report/index.html` with all disclosures |
+
+### Final artifacts
+
+`runs/m3_42/` (manifest, tasks, pairs, graphs, diagrams/png+svg, validations, evaluations/mock, report), `runs/m3_42_replay/`, `runs/m3_43/`, `runs/m3_demo_42/`, `runs/m3_demo_43/`, `runs/m3_visual_audit/diagrams/`, `docs/evidence/contact_sheet_m3.png`, `docs/DECISIONS.md` (ADR-001..013), `docs/VALIDATION_EVIDENCE.md`.
+
+### Verified claims
+
+Deterministic replay for seed 42 and a different seed 43; offline zero-key `doctor`, `self-test`, `demo`, `generate`, `validate`, `analyze-diversity`, `evaluate --provider mock` and `report` with no outbound calls; 117 offline tests including negative/corrupted fixtures; saved-byte verification including hashes, geometry, oracle recomputation, pairs, crossings and quota declarations; 9/9 family quotas met in the balanced seed-42 run; 30 tag-distinct and 18 typed-topology-distinct graphs; all mock evaluation labels `MOCK` with USD 0.00 and `real_models_evaluated = 0`.
+
+### Untested or unimplemented claims
+
+1. No human visual sign-off of rendered diagrams was recorded (ADR-005); contact sheets are provided for human inspection only.
+2. No live provider model was called; there is no audited live SDK adapter, no credentials and no spend authorization. All accuracy numbers are mock and must not be read as VLM measurements.
+3. No independent machine-vision proof of rendered geometry exists; SVG/PNG hash and coordinate checks are structural, not a substitute for human legibility judgement.
+4. No ISO, ISA or DEXPI standards compliance, process-safety validation or industrial-deployment claim is made; this is a synthetic visual benchmark only.
+5. Topology diversity remains bounded by six seed motifs and five typed rewrites; three motifs have no legal inline host, so 18 classes at 30 tasks is the measured ceiling for this grammar, not a universal limit.
+
+No network calls or credentials were used in any command above.
