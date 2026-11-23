@@ -15,6 +15,9 @@ env/
 .env.*
 !.env.example
 
+# Local third-party reference checkout (not part of this project's source)
+pyDEXPI_docs/
+
 # Tooling caches
 .ruff_cache/
 .mypy_cache/

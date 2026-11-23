@@ -13,8 +13,8 @@
 - **Date:** 2026-11-23
 - **Status:** Accepted
 - **Context:** The user requested a GitHub repository for company-oriented work and asked for pushes after each verified milestone.
-- **Decision:** Create a private GitHub repository by default. Use `gh` for remote creation and `git` for commits/pushes. Each verified milestone gets a conventional commit and a push. No credentials, `.env` files, generated secrets, or proprietary customer data may be committed.
-- **Consequence:** The remote can be made public later by an explicit owner decision.
+- **Decision:** Create a private GitHub repository by default. Use `gh` for remote creation and `git` for commits/pushes. Each verified milestone gets a conventional commit and a push. No credentials, `.env` files, generated secrets, or proprietary customer data may be committed. Direct pushes to `main` are explicitly authorized by the owner, overriding the repository template's branch-only default.
+- **Consequence:** The remote can be made public later by an explicit owner decision. The local `pyDEXPI_docs/` checkout is reference material and stays untracked/ignored.
 
 ## ADR-003 — Company-grade baseline
 
