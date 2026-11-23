@@ -106,9 +106,23 @@ def generate(
         "benchmark_clean", "--image-profile", help="benchmark_clean or audit_preview"
     ),
     debug_overlays: bool = typer.Option(False, "--debug-overlays/--no-debug-overlays"),
+    rewrite_steps_min: int | None = typer.Option(None, "--rewrite-steps-min", min=0),
+    rewrite_steps_max: int | None = typer.Option(None, "--rewrite-steps-max", min=0),
+    max_components: int | None = typer.Option(None, "--max-components", min=4),
+    rewrite_operators: str | None = typer.Option(
+        None, "--rewrite-operators", help="Comma-separated subset of typed rewrite operators."
+    ),
+    fixed_motifs: bool = typer.Option(
+        False, "--fixed-motifs", help="Disable rewrites and reproduce the original six motifs."
+    ),
 ) -> None:
     """Generate diagrams, tasks, oracle answers, and validation reports."""
     try:
+        operator_tuple = (
+            tuple(item.strip() for item in rewrite_operators.split(",") if item.strip())
+            if rewrite_operators
+            else None
+        )
         cfg = load_config(
             config,
             seed=seed,
@@ -117,6 +131,10 @@ def generate(
             output_dir=str(out),
             image_profile=image_profile,
             debug_overlays=debug_overlays,
+            rewrite_steps_min=0 if fixed_motifs else rewrite_steps_min,
+            rewrite_steps_max=0 if fixed_motifs else rewrite_steps_max,
+            max_components=max_components,
+            rewrite_operators=operator_tuple,
         )
         result = generate_run(cfg, out)
         console.print(

@@ -220,14 +220,16 @@ def _finish(
         profile=DRAWING_PROFILE,
         legend_version=SYMBOL_LEGEND_VERSION,
         metadata=metadata,
-    )
+    ).with_computed_occupancy()
 
 
 def build_transfer(base: int, _rng: random.Random) -> DiagramGraph:
     """Vessel -> isolation valve -> pump -> outlet."""
     v, xv, p, out = (f"V-{base}", f"XV-{base + 1}", f"P-{base + 2}", f"OUT-{base + 3}")
     components = (
-        _vessel(v, measurement=False),
+        # A free typed measurement port makes this seed motif a legal host for
+        # the measurement-association rewrite (a distinct educational variant).
+        _vessel(v, measurement=True),
         _valve(xv),
         _pump(p),
         _terminal(out, outlet=True),

@@ -7,6 +7,7 @@ rather than trusting renderer instructions alone.
 
 from __future__ import annotations
 
+from collections import Counter
 from enum import StrEnum
 from io import BytesIO
 from typing import Any
@@ -31,6 +32,7 @@ REJECTION_CODES = {
     "ambiguous_tag",
     "dangling_endpoint",
     "incompatible_port",
+    "invalid_port_occupancy",
     "unreferenced_junction",
     "disconnected_component",
     "unintended_junction",
@@ -150,6 +152,26 @@ def validate_graph(
     checks.append(_check("no_dangling_endpoints", not dangling, "dangling_endpoint", str(dangling)))
     checks.append(
         _check("compatible_port_media", not incompatible, "incompatible_port", str(incompatible))
+    )
+
+    occupancy_counts = Counter(
+        endpoint.id
+        for connection in graph.connections
+        for endpoint in (connection.source, connection.target)
+        if endpoint.kind == "port"
+    )
+    occupancy_mismatch = sorted(
+        port.id
+        for port in graph.port_map().values()
+        if port.occupancy != occupancy_counts.get(port.id, 0)
+    )
+    checks.append(
+        _check(
+            "port_occupancy_matches_connections",
+            not occupancy_mismatch,
+            "invalid_port_occupancy",
+            str(occupancy_mismatch),
+        )
     )
 
     used_junctions = {

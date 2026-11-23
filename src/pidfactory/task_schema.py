@@ -100,6 +100,8 @@ def build_task(
     pair_id: str | None = None,
     pair_type: str | None = None,
     task_id_suffix: str = "",
+    rewrite_history: list[dict[str, object]] | None = None,
+    complexity: dict[str, object] | None = None,
 ) -> BenchmarkTask:
     """Build a canonical task record from validated artifacts."""
     base_key = f"{graph.id}|{spec.family.value}|{spec.program}|{spec.prompt}|{spec.answer}"
@@ -141,6 +143,10 @@ def build_task(
             "profile": graph.profile,
             "image_profile": render_profile,
             "legend_version": graph.legend_version,
+            "pattern_id": graph.pattern_id.value,
+            "rule_profile": graph.metadata.get("rule_profile", ""),
+            "rewrite_history": rewrite_history or [],
+            "complexity": complexity or {},
         },
         pair_id=pair_id,
         pair_type=pair_type,

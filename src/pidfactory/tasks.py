@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import shutil
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
@@ -14,7 +15,13 @@ from typing import Any
 from pidfactory.canonical import canonical_hash, sha256_hex
 from pidfactory.config import GENERATOR_VERSION, GeneratorConfig
 from pidfactory.diversity import diversity_summary
-from pidfactory.domain.grammar import choose_pattern, compose_graph
+from pidfactory.domain.complexity import compute_complexity
+from pidfactory.domain.grammar import (
+    choose_pattern,
+    choose_rewrite_steps,
+    compose_graph_detailed,
+)
+from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import GenerationError
 from pidfactory.oracle import QuestionSpec, generate_question
@@ -40,6 +47,9 @@ class GenerationStats:
     reject_reason_counts: Counter[str] = field(default_factory=Counter)
     family_counts: Counter[str] = field(default_factory=Counter)
     pattern_counts: Counter[str] = field(default_factory=Counter)
+    rewrite_operator_counts: Counter[str] = field(default_factory=Counter)
+    complexity_bands: Counter[str] = field(default_factory=Counter)
+    rewrite_steps: Counter[int] = field(default_factory=Counter)
 
     def as_dict(self, max_attempts: int) -> dict[str, Any]:
         return {
@@ -50,6 +60,9 @@ class GenerationStats:
             "reject_reason_counts": dict(sorted(self.reject_reason_counts.items())),
             "family_counts": dict(sorted(self.family_counts.items())),
             "pattern_counts": dict(sorted(self.pattern_counts.items())),
+            "rewrite_operator_counts": dict(sorted(self.rewrite_operator_counts.items())),
+            "rewrite_step_counts": dict(sorted(self.rewrite_steps.items())),
+            "complexity_bands": dict(sorted(self.complexity_bands.items())),
         }
 
 
@@ -117,8 +130,46 @@ def _all_ok(reports: dict[str, ValidationReport], task_report: ValidationReport)
     return all(report.ok for report in reports.values()) and task_report.ok
 
 
+def _prepare_output_dir(out_dir: Path) -> None:
+    """Allow regeneration of a known prior run; refuse to mix with other files."""
+    if not out_dir.exists():
+        return
+    if not out_dir.is_dir():
+        raise GenerationError("output_path_not_directory", f"Not a directory: {out_dir}")
+    manifest = out_dir / "manifest.json"
+    if manifest.is_file():
+        for child in (
+            "diagrams",
+            "graphs",
+            "pairs",
+            "validations",
+            "evaluations",
+            "report",
+            "manifest.json",
+            "manifest.sha256",
+            "tasks.jsonl",
+            "pairs.jsonl",
+            "rejected.jsonl",
+            "diversity.json",
+            "validation_report.json",
+        ):
+            target = out_dir / child
+            if target.is_dir():
+                shutil.rmtree(target)
+            elif target.exists() or target.is_symlink():
+                target.unlink()
+        return
+    if any(out_dir.iterdir()):
+        raise GenerationError(
+            "output_dir_not_empty",
+            "Refusing to mix a new run with unrelated files. Use an empty directory.",
+            {"path": str(out_dir)},
+        )
+
+
 def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
     """Generate a complete, validated run under *out_dir*."""
+    _prepare_output_dir(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     diagrams_dir = out_dir / "diagrams"
     pairs_dir = out_dir / "pairs"
@@ -148,8 +199,28 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             break
         stats.attempts += 1
         pattern = choose_pattern(config.patterns, config.seed, attempt_index)
+        rewrite_steps = choose_rewrite_steps(
+            config.seed,
+            attempt_index,
+            config.rewrite_steps_min,
+            config.rewrite_steps_max,
+        )
         try:
-            graph = compose_graph(pattern, seed=config.seed, attempt_index=attempt_index)
+            composed = compose_graph_detailed(
+                pattern,
+                seed=config.seed,
+                attempt_index=attempt_index,
+                rewrite_steps=rewrite_steps,
+                max_components=config.max_components,
+                operators=config.rewrite_operators,
+            )
+            graph = composed.graph
+            rewrite_history = [
+                record.model_dump(mode="json") for record in composed.rewrite_history
+            ]
+            rejected_rewrites = [
+                record.model_dump(mode="json") for record in composed.rejected_attempts
+            ]
         except Exception as exc:
             rejected_records.append(
                 {
@@ -171,7 +242,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             continue
 
         pending_counterfactual = None
-        if counterfactual_pair_id is None and pattern in COUNTERFACTUAL_PATTERNS:
+        if counterfactual_pair_id is None:
             cf = make_counterfactual_specs(graph)
             if cf is not None:
                 pending_counterfactual = cf
@@ -239,6 +310,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             )
             continue
 
+        complexity = compute_complexity(graph, artifacts.geometry)
         provisional_task = build_task(
             graph=graph,
             spec=spec,
@@ -250,6 +322,8 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             png_width=config.image_width,
             png_height=config.image_height,
             render_profile=config.image_profile,
+            rewrite_history=rewrite_history,
+            complexity=complexity.as_dict(),
         )
         task_report = validate_task(
             provisional_task.to_dict(),
@@ -340,6 +414,9 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             "diagram_id": graph.id,
             "layers": {name: report.to_dict() for name, report in reports.items()},
             "task": task_report.to_dict(),
+            "rewrite_history": rewrite_history,
+            "rewrite_rejected_attempts": rejected_rewrites,
+            "complexity": complexity.as_dict(),
             "accepted": True,
         }
         (validations_dir / f"{task.task_id}.json").write_text(
@@ -359,6 +436,10 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         stats.accepted += 1
         stats.family_counts[spec.family.value] += 1
         stats.pattern_counts[pattern.value] += 1
+        stats.rewrite_steps[rewrite_steps] += 1
+        stats.complexity_bands[complexity.band] += 1
+        for record in composed.rewrite_history:
+            stats.rewrite_operator_counts[record.operator] += 1
 
     if stats.accepted < config.count:
         raise GenerationError(
@@ -442,6 +523,12 @@ def _finalize(
         "config": config.snapshot(),
         "counts": stats.as_dict(config.max_attempts),
         "pairs": pair_records,
+        "rewrites": {
+            "rule_profile": RULE_PROFILE,
+            "operator_counts": dict(sorted(stats.rewrite_operator_counts.items())),
+            "steps_histogram": dict(sorted(stats.rewrite_steps.items())),
+            "complexity_bands": dict(sorted(stats.complexity_bands.items())),
+        },
         "counterfactual_changed_edge_ids": list(counterfactual_changes),
         "diversity": {
             # Kept for backward compatibility; this counts tag-bearing hashes.

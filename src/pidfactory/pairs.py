@@ -5,7 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pidfactory.config import GeneratorConfig
-from pidfactory.domain.graph import reachable, reachable_by_enumeration
+from pidfactory.domain.complexity import compute_complexity
+from pidfactory.domain.graph import (
+    process_neighbors,
+    process_predecessors,
+    reachable,
+    reachable_by_enumeration,
+)
 from pidfactory.domain.schema import DiagramGraph, PatternId, QuestionFamily
 from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.pipeline import RenderArtifacts, render_graph
@@ -21,6 +27,11 @@ class PairResult:
     pair_id: str
     pair_type: str
     changed_edge_ids: tuple[str, ...] = ()
+
+
+def _rewrite_history(graph: DiagramGraph) -> list[dict[str, object]]:
+    raw = graph.metadata.get("rewrite_history", [])
+    return [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
 
 
 def _render_variant(graph: DiagramGraph, config: GeneratorConfig) -> RenderArtifacts:
@@ -59,6 +70,8 @@ def make_layout_variant(
         render_profile=config.image_profile,
         pair_id=pair_id,
         pair_type="layout_invariant",
+        rewrite_history=_rewrite_history(mirrored),
+        complexity=compute_complexity(mirrored, artifacts.geometry).as_dict(),
     )
     return PairResult(
         task=task,
@@ -79,8 +92,6 @@ def make_counterfactual_specs(
     Exactly one depicted bypass branch (one component plus its two process
     connections) is removed. The main route and all junctions remain unchanged.
     """
-    if graph.pattern_id not in COUNTERFACTUAL_PATTERNS:
-        return None
     bypass_edges = [
         connection for connection in graph.connections if connection.service == "bypass route"
     ]
@@ -118,17 +129,34 @@ def make_counterfactual_specs(
     bypass_id = next(iter(bypass_components))
     removed_edges = tuple(sorted(connection.id for connection in bypass_edges))
 
-    inlets = sorted(
-        (component for component in graph.components if component.type.value == "inlet"),
+    process_ids = {
+        graph.endpoint_owner_id(endpoint)
+        for connection in graph.connections
+        if connection.kind.value == "process_pipe"
+        for endpoint in (connection.source, connection.target)
+    }
+    process_components = [
+        component for component in graph.components if component.id in process_ids
+    ]
+    sources = sorted(
+        (
+            component
+            for component in process_components
+            if not process_predecessors(graph, component.id)
+        ),
         key=lambda item: item.id,
     )
-    outlets = sorted(
-        (component for component in graph.components if component.type.value == "outlet"),
+    sinks = sorted(
+        (
+            component
+            for component in process_components
+            if not process_neighbors(graph, component.id)
+        ),
         key=lambda item: item.id,
     )
-    if not inlets or not outlets:
+    if not sources or not sinks:
         return None
-    source, target = inlets[0], outlets[0]
+    source, target = sources[0], sinks[0]
     main_tag = graph.component_map()[main_owner].tag
     prompt = (
         f"Is there a depicted process-piping route from {source.tag} to {target.tag} "
@@ -155,7 +183,7 @@ def make_counterfactual_specs(
                 "only the main route remains.",
             ),
         }
-    )
+    ).with_computed_occupancy()
     after = reachable(mutated, source.id, target.id, avoid={main_owner})
     if after == before or after != reachable_by_enumeration(
         mutated, source.id, target.id, avoid={main_owner}
@@ -211,6 +239,8 @@ def make_counterfactual_variant(
         render_profile=config.image_profile,
         pair_id=pair_id,
         pair_type="topology_counterfactual",
+        rewrite_history=_rewrite_history(mutated_graph),
+        complexity=compute_complexity(mutated_graph, artifacts.geometry).as_dict(),
     )
     return PairResult(
         task=task,

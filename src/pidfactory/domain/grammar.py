@@ -1,8 +1,14 @@
-"""Bounded, coverage-driven pattern composition."""
+"""Bounded, coverage-driven pattern composition and typed rewrites."""
 
 from __future__ import annotations
 
 from pidfactory.domain.patterns import BUILDERS
+from pidfactory.domain.rewrites import (
+    OPERATORS,
+    RULE_PROFILE,
+    ComposedGraph,
+    apply_rewrites,
+)
 from pidfactory.domain.schema import DiagramGraph, PatternId
 from pidfactory.domain.seeding import stage_rng
 
@@ -13,13 +19,76 @@ def choose_pattern(patterns: tuple[PatternId, ...], seed: int, attempt_index: in
     return ordered[(seed + attempt_index) % len(ordered)]
 
 
+def choose_rewrite_steps(seed: int, attempt_index: int, minimum: int, maximum: int) -> int:
+    """Choose a bounded rewrite depth from an isolated deterministic stream."""
+    if maximum < minimum or minimum < 0:
+        raise ValueError("invalid rewrite step bounds")
+    if minimum == maximum:
+        return minimum
+    return stage_rng(seed, attempt_index, "rewrite_steps").randint(minimum, maximum)
+
+
+def compose_graph_detailed(
+    pattern: PatternId,
+    *,
+    seed: int,
+    attempt_index: int,
+    rewrite_steps: int = 0,
+    max_components: int = 16,
+    operators: tuple[str, ...] = tuple(OPERATORS),
+) -> ComposedGraph:
+    """Build one semantic graph with its complete rewrite history."""
+    rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
+    base = BUILDERS[pattern](101 + rng.randrange(0, 90) * 10, rng).with_computed_occupancy()
+    if rewrite_steps <= 0:
+        unchanged = base.model_copy(
+            update={
+                "metadata": {
+                    **base.metadata,
+                    "rewrite_history": [],
+                    "rewrite_rejected_attempts": [],
+                    "rule_profile": RULE_PROFILE,
+                }
+            }
+        )
+        return ComposedGraph(graph=unchanged, rewrite_history=(), rejected_attempts=())
+    return apply_rewrites(
+        base,
+        seed=seed,
+        attempt_index=attempt_index,
+        steps=rewrite_steps,
+        max_components=max_components,
+        operators=operators,
+    )
+
+
 def compose_graph(
     pattern: PatternId,
     *,
     seed: int,
     attempt_index: int,
+    rewrite_steps: int = 0,
+    max_components: int = 16,
+    operators: tuple[str, ...] = tuple(OPERATORS),
 ) -> DiagramGraph:
-    """Build one semantic graph from an approved pattern and stage RNG."""
-    rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
-    base = 101 + rng.randrange(0, 90) * 10
-    return BUILDERS[pattern](base, rng)
+    """Build one semantic graph from an approved pattern and stage RNG.
+
+    The default keeps the original six fixed motifs for backward compatibility.
+    Generation passes a bounded rewrite depth to exercise the typed grammar.
+    """
+    return compose_graph_detailed(
+        pattern,
+        seed=seed,
+        attempt_index=attempt_index,
+        rewrite_steps=rewrite_steps,
+        max_components=max_components,
+        operators=operators,
+    ).graph
+
+
+__all__ = [
+    "choose_pattern",
+    "choose_rewrite_steps",
+    "compose_graph",
+    "compose_graph_detailed",
+]

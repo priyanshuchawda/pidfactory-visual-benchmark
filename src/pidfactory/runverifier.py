@@ -25,7 +25,9 @@ from PIL import Image
 
 from pidfactory.canonical import canonical_hash, sha256_hex
 from pidfactory.config import GeneratorConfig
+from pidfactory.diversity import diversity_summary
 from pidfactory.domain.graph import semantic_graph_hash
+from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import RenderError
 from pidfactory.layout.geometry import GeometryIR
@@ -356,8 +358,43 @@ def _verify_task_files(
         result.add("graph_invalid", str(exc)[:200], task_id=task_id, path=relative_paths["graph"])
         return None
 
-    if semantic_graph_hash(graph) != task.provenance.get("graph_hash"):
+    graph_hash = semantic_graph_hash(graph)
+    if graph_hash != task.provenance.get("graph_hash"):
         result.add("graph_hash_mismatch", task_id=task_id, path=relative_paths["graph"])
+
+    history_raw = graph.metadata.get("rewrite_history", [])
+    history = (
+        [item for item in history_raw if isinstance(item, dict)]
+        if isinstance(history_raw, list)
+        else []
+    )
+    if history:
+        provenance_history = task.provenance.get("rewrite_history", [])
+        if (
+            not isinstance(provenance_history, list)
+            or any(not isinstance(item, dict) for item in provenance_history)
+            or provenance_history != history
+        ):
+            result.add("rewrite_history_mismatch", task_id=task_id)
+        for index, record in enumerate(history):
+            operator = record.get("operator")
+            if not isinstance(operator, str) or not operator:
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+                continue
+            if record.get("status") != "accepted" or record.get("rejection_reason"):
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+            if record.get("rule_profile") != RULE_PROFILE:
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+            if not record.get("postcondition_checks") or not record.get("engineering_assumptions"):
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+            source_hash = record.get("source_graph_hash")
+            destination_hash = record.get("destination_graph_hash")
+            if not isinstance(source_hash, str) or len(source_hash) != 64:
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+            if not isinstance(destination_hash, str) or len(destination_hash) != 64:
+                result.add("rewrite_record_invalid", f"index={index}", task_id=task_id)
+        if directory == "diagrams" and history[-1].get("destination_graph_hash") != graph_hash:
+            result.add("rewrite_terminal_hash_mismatch", task_id=task_id)
 
     svg_text = paths["svg"].read_text(encoding="utf-8")
     if sha256_hex(svg_text.encode("utf-8")) != task.provenance.get("svg_hash"):
@@ -454,6 +491,7 @@ def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerifica
 
     _verify_evidence_policy(root, main_tasks, pair_tasks, result)
     _verify_pairs(manifest, main_tasks, pair_tasks, graphs_by_id, result)
+    _verify_manifest_counts(root, manifest, main_tasks, pair_tasks, graphs_by_id, result)
 
     recomputed_semantic = canonical_hash(sorted(task.semantic_hash() for task in main_tasks))
     if recomputed_semantic != manifest.get("canonical", {}).get("semantic_hash"):
@@ -498,6 +536,57 @@ def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerifica
         "generator_version": manifest.get("generator_version"),
     }
     return result
+
+
+def _verify_manifest_counts(
+    root: Path,
+    manifest: dict[str, Any],
+    main_tasks: list[BenchmarkTask],
+    pair_tasks: list[BenchmarkTask],
+    graphs_by_id: dict[str, DiagramGraph],
+    result: RunVerification,
+) -> None:
+    """Recompute saveable counts instead of trusting manifest declarations."""
+    counts = manifest.get("counts", {})
+    if not isinstance(counts, dict):
+        result.add("manifest_counts_invalid")
+        return
+    if counts.get("accepted") != len(main_tasks):
+        result.add(
+            "manifest_count_mismatch",
+            f"accepted: manifest={counts.get('accepted')} saved={len(main_tasks)}",
+        )
+    if counts.get("attempts", 0) < counts.get("accepted", 0):
+        result.add("manifest_count_mismatch", "attempts lower than accepted")
+    family_counts: dict[str, int] = {}
+    for task in main_tasks:
+        family_counts[task.question_family] = family_counts.get(task.question_family, 0) + 1
+    if counts.get("family_counts") != family_counts:
+        result.add("manifest_count_mismatch", "family_counts differ from saved tasks")
+    rejected_path = root / "rejected.jsonl"
+    saved_rejections = len(_read_jsonl(rejected_path)) if rejected_path.is_file() else 0
+    if counts.get("rejected") != saved_rejections:
+        result.add(
+            "manifest_count_mismatch",
+            f"rejected: manifest={counts.get('rejected')} saved={saved_rejections}",
+        )
+    graphs = [
+        graphs_by_id[task.diagram_id] for task in main_tasks if task.diagram_id in graphs_by_id
+    ]
+    if len(graphs) == len(main_tasks):
+        summary = diversity_summary(
+            graphs,
+            graph_hashes=[str(task.provenance.get("graph_hash", "")) for task in main_tasks],
+            representative_ids=[task.task_id for task in main_tasks],
+        )
+        declared = manifest.get("diversity", {})
+        for key in ("tag_distinct_graph_count", "topology_distinct_graph_count"):
+            if declared.get(key) != summary[key]:
+                result.add(
+                    "manifest_diversity_mismatch", f"{key}: {declared.get(key)} != {summary[key]}"
+                )
+    if len(pair_tasks) != len(manifest.get("pairs", [])):
+        result.add("manifest_count_mismatch", "pair count differs from saved pair records")
 
 
 def _verify_evidence_policy(

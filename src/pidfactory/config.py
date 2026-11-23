@@ -10,6 +10,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from pidfactory.domain.rewrites import OPERATORS
 from pidfactory.domain.schema import PatternId, QuestionFamily
 
 GENERATOR_VERSION = "0.1.0"
@@ -33,7 +34,21 @@ class GeneratorConfig(BaseModel):
     font_size: int = Field(default=14, ge=12, le=24)
     image_profile: Literal["benchmark_clean", "audit_preview"] = "benchmark_clean"
     debug_overlays: bool = False
+    rewrite_steps_min: int = Field(default=1, ge=0, le=8)
+    rewrite_steps_max: int = Field(default=3, ge=0, le=8)
+    max_components: int = Field(default=16, ge=4, le=40)
+    rewrite_operators: tuple[str, ...] = tuple(OPERATORS)
     output_dir: str = ""
+
+    @field_validator("rewrite_operators")
+    @classmethod
+    def _known_operators(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if not value or len(set(value)) != len(value):
+            raise ValueError("rewrite_operators must be a non-empty unique list")
+        unknown = sorted(set(value) - set(OPERATORS))
+        if unknown:
+            raise ValueError(f"unknown rewrite operators: {unknown}")
+        return value
 
     @field_validator("patterns", "families")
     @classmethod
@@ -48,6 +63,8 @@ class GeneratorConfig(BaseModel):
     def _attempts_cover_count(self) -> GeneratorConfig:
         if self.max_attempts < self.count:
             raise ValueError("max_attempts must be greater than or equal to count")
+        if self.rewrite_steps_max < self.rewrite_steps_min:
+            raise ValueError("rewrite_steps_max must be greater than or equal to rewrite_steps_min")
         return self
 
     def snapshot(self) -> dict[str, object]:

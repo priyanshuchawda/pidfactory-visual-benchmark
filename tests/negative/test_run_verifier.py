@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from pidfactory.canonical import sha256_hex
 from pidfactory.config import load_config
 from pidfactory.runverifier import verify_run
 from pidfactory.tasks import generate_run
@@ -61,6 +62,20 @@ def _read_tasks(run: Path) -> list[dict[str, Any]]:
 
 def _first_svg(run: Path) -> Path:
     return sorted((run / "diagrams").glob("*.svg"))[0]
+
+
+def _resign_manifest(run: Path, manifest: dict[str, Any]) -> None:
+    """Recompute the manifest self-hash so deeper cross-checks are exercised."""
+    manifest.pop("manifest_sha256", None)
+    payload = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+    manifest["manifest_sha256"] = sha256_hex(payload)
+    (run / "manifest.json").write_bytes(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+    )
+
+
+def _read_manifest(run: Path) -> dict[str, Any]:
+    return json.loads((run / "manifest.json").read_bytes().decode("utf-8"))
 
 
 def _valve_component_id(run: Path, diagram_id: str) -> str:
@@ -225,6 +240,68 @@ def test_manifest_tamper_fails(tmp_path: Path) -> None:
     manifest["counts"]["accepted"] += 1
     path.write_bytes(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode())
     assert "manifest_hash_mismatch" in _codes(tampered)
+
+
+def test_tampered_task_rewrite_history_fails(tmp_path: Path) -> None:
+    """A provenance rewrite history must match the saved graph metadata."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "task-history")
+    records = _read_tasks(tampered)
+    target = next(
+        (record for record in records if record["provenance"].get("rewrite_history")), None
+    )
+    assert target is not None, "expected at least one rewritten task"
+    target["provenance"]["rewrite_history"] = target["provenance"]["rewrite_history"][:-1]
+    _write_tasks(tampered, records)
+    codes = _codes(tampered)
+    assert "rewrite_history_mismatch" in codes
+
+
+def test_tampered_graph_rewrite_record_fails(tmp_path: Path) -> None:
+    """A forged rewrite record in the saved graph must be detected."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "graph-history")
+    graph_path = next(
+        (
+            path
+            for path in sorted((tampered / "graphs").glob("*.json"))
+            if json.loads(path.read_text(encoding="utf-8"))["metadata"].get("rewrite_history")
+        ),
+        None,
+    )
+    assert graph_path is not None, "expected at least one rewritten graph"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    history = graph["metadata"].get("rewrite_history", [])
+    assert history
+    history[-1]["destination_graph_hash"] = "forged"
+    graph["metadata"]["rewrite_history"] = history
+    graph_path.write_text(json.dumps(graph, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    codes = _codes(tampered)
+    assert codes & {
+        "rewrite_record_invalid",
+        "rewrite_terminal_hash_mismatch",
+        "graph_hash_mismatch",
+    }
+
+
+def test_manifest_count_crosscheck_fails(tmp_path: Path) -> None:
+    """Declared counts must match the saved tasks even with a valid self-hash."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "counts")
+    manifest = _read_manifest(tampered)
+    manifest["counts"]["accepted"] += 1
+    _resign_manifest(tampered, manifest)
+    assert "manifest_count_mismatch" in _codes(tampered)
+
+
+def test_manifest_diversity_crosscheck_fails(tmp_path: Path) -> None:
+    """Declared topology counts are recomputed from the saved graphs."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "diversity")
+    manifest = _read_manifest(tampered)
+    manifest["diversity"]["topology_distinct_graph_count"] += 1
+    _resign_manifest(tampered, manifest)
+    assert "manifest_diversity_mismatch" in _codes(tampered)
 
 
 @pytest.mark.parametrize("role", ["glyph", "port", "edge", "junction"])

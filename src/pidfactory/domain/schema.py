@@ -6,6 +6,7 @@ and model outputs. Every reference is a stable string ID assigned by the generat
 
 from __future__ import annotations
 
+from collections import Counter
 from enum import StrEnum
 from typing import Literal
 
@@ -163,6 +164,32 @@ class DiagramGraph(BaseModel):
         if port is None:
             return endpoint.id
         return port.component_id
+
+    def with_computed_occupancy(self) -> DiagramGraph:
+        """Return a copy whose port occupancy matches the saved connections.
+
+        Occupancy is derived, not authored: a port's value is the number of
+        connection endpoints that actually reference it. This makes typed port
+        occupancy an independently checkable invariant after every rewrite.
+        """
+        counts = Counter(
+            endpoint.id
+            for connection in self.connections
+            for endpoint in (connection.source, connection.target)
+            if endpoint.kind == "port"
+        )
+        components = tuple(
+            component.model_copy(
+                update={
+                    "ports": tuple(
+                        port.model_copy(update={"occupancy": counts.get(port.id, 0)})
+                        for port in component.ports
+                    )
+                }
+            )
+            for component in self.components
+        )
+        return self.model_copy(update={"components": components})
 
     def canonical_dict(self) -> dict[str, object]:
         """Return semantic content only, excluding layout and run provenance."""
