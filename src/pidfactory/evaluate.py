@@ -195,27 +195,28 @@ def evaluate_tasks(
         prompt = build_prompt(task)
         assert task.task_id not in prompt
         records.append(
-            {
-                "task_id": task.task_id,
-                "diagram_id": task.diagram_id,
-                "question_family": task.question_family,
-                "pattern": str(task.oracle.get("program", "")),
-                "label": "MOCK" if isinstance(adapter, MockAdapter) else "LIVE",
-                "model": response.model,
-                "prompt_sha256": canonical_hash(prompt),
-                "image_ref": task.image_ref,
-                "raw_response": response.raw_response,
-                "parsed_answer": response.parsed_answer,
-                "state": state.value,
-                "latency_ms": response.latency_ms,
-                "token_usage": response.token_usage or {},
-                "estimated_cost_usd": response.estimated_cost_usd,
-            }
+            _response_record(
+                task,
+                response,
+                state,
+                label="MOCK" if isinstance(adapter, MockAdapter) else "LIVE",
+                prompt=prompt,
+            )
         )
+
+    pair_evaluation = score_pairs(
+        run_dir=run_dir,
+        base_records=records,
+        adapter=adapter,
+        max_usd=max_usd,
+    )
+    total_cost += pair_evaluation.total_cost
 
     _write_jsonl(out_dir / "responses.jsonl", records)
     failures = [record for record in records if record["state"] != ScoreState.CORRECT.value]
     _write_jsonl(out_dir / "failures.jsonl", failures)
+    _write_jsonl(out_dir / "pair_responses.jsonl", pair_evaluation.responses)
+    _write_jsonl(out_dir / "pair_scores.jsonl", pair_evaluation.results)
 
     state_counts = Counter(record["state"] for record in records)
     scored = state_counts[ScoreState.CORRECT.value] + state_counts[ScoreState.INCORRECT.value]
@@ -244,11 +245,16 @@ def evaluate_tasks(
         "accuracy_scored": state_counts[ScoreState.CORRECT.value] / scored if scored else None,
         "macro_family_accuracy": (sum(macro_values) / len(macro_values) if macro_values else None),
         "per_family": family_accuracy,
+        "pairs": pair_evaluation.metrics,
         "real_models_evaluated": 0,
         "no_real_models_statement": "No real multimodal models were evaluated in this run.",
     }
     (out_dir / "metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+    (out_dir / "pair_metrics.json").write_text(
+        json.dumps(pair_evaluation.metrics, ensure_ascii=False, sort_keys=True, indent=2),
         encoding="utf-8",
     )
     with (out_dir / "metrics.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -259,6 +265,10 @@ def evaluate_tasks(
         writer.writerow(["tasks_total", len(records)])
         writer.writerow(["scored", scored])
         writer.writerow(["accuracy_scored", metrics["accuracy_scored"]])
+        writer.writerow(["pairs_total", pair_evaluation.metrics["pairs_total"]])
+        writer.writerow(["pairs_scorable", pair_evaluation.metrics["pairs_scorable"]])
+        writer.writerow(["strict_pair_accuracy", pair_evaluation.metrics["strict_pair_accuracy"]])
+        writer.writerow(["relation_accuracy", pair_evaluation.metrics["relation_accuracy"]])
         for key, value in metrics["state_counts"].items():
             writer.writerow([f"state_{key}", value])
     return EvaluationResult(out_dir=out_dir, records=records, metrics=metrics)
@@ -270,4 +280,234 @@ def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
             json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n" for record in records
         ),
         encoding="utf-8",
+    )
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
+def _response_record(
+    task: BenchmarkTask,
+    response: ProviderResponse,
+    state: ScoreState,
+    *,
+    label: str,
+    prompt: str,
+) -> dict[str, Any]:
+    """Build one traceable response record shared by main and pair scoring."""
+    return {
+        "task_id": task.task_id,
+        "diagram_id": task.diagram_id,
+        "question_family": task.question_family,
+        "pattern": str(task.oracle.get("program", "")),
+        "label": label,
+        "model": response.model,
+        "prompt_sha256": canonical_hash(prompt),
+        "image_ref": task.image_ref,
+        "raw_response": response.raw_response,
+        "parsed_answer": response.parsed_answer,
+        "state": state.value,
+        "latency_ms": response.latency_ms,
+        "token_usage": response.token_usage or {},
+        "estimated_cost_usd": response.estimated_cost_usd,
+    }
+
+
+def _normalized_prediction(parsed: object | None, answer_type: str) -> ScalarAnswer | None:
+    if parsed is None:
+        return None
+    try:
+        return normalize_answer(parsed, AnswerType(answer_type))
+    except ValueError:
+        return None
+
+
+@dataclass
+class PairEvaluation:
+    """Per-pair scoring results plus aggregate contract metrics."""
+
+    metrics: dict[str, Any]
+    results: list[dict[str, Any]]
+    responses: list[dict[str, Any]]
+    total_cost: float
+
+
+def score_pairs(
+    *,
+    run_dir: Path,
+    base_records: list[dict[str, Any]],
+    adapter: MockAdapter | LiveProviderAdapter,
+    max_usd: float = 0.0,
+) -> PairEvaluation:
+    """Score both members of every saved pair against their shared key contract.
+
+    A ``layout_invariant`` pair must produce the same answer on both images; a
+    ``topology_counterfactual`` pair must change its answer. The base member is
+    reused from the main evaluation so the pair contract is checked against the
+    exact response already scored, not a second simulated call.
+    """
+    label = "MOCK" if isinstance(adapter, MockAdapter) else "LIVE"
+    manifest_path = run_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return PairEvaluation(
+            metrics={
+                "label": label,
+                "model": adapter.model,
+                "max_usd": max_usd,
+                "total_estimated_cost_usd": 0.0,
+                "pairs_total": 0,
+                "pairs_scorable": 0,
+                "both_correct": 0,
+                "both_correct_rate": None,
+                "relation_accuracy": None,
+                "strict_pair_accuracy": None,
+                "by_type": {},
+                "contract": (
+                    "layout pairs require an equal answer; topology counterfactuals "
+                    "require a different answer"
+                ),
+            },
+            results=[],
+            responses=[],
+            total_cost=0.0,
+        )
+    pair_tasks = [
+        BenchmarkTask.model_validate(record) for record in _read_jsonl(run_dir / "pairs.jsonl")
+    ]
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    declared = manifest.get("pairs", [])
+    pair_records = [item for item in declared if isinstance(item, dict)]
+    base_by_id = {record["task_id"]: record for record in base_records}
+    task_by_id = {task.task_id: task for task in pair_tasks}
+
+    results: list[dict[str, Any]] = []
+    responses: list[dict[str, Any]] = []
+    total_cost = 0.0
+    for index, pair in enumerate(pair_records):
+        base_id = str(pair.get("base_task_id", ""))
+        variant_id = str(pair.get("variant_task_id", ""))
+        base_record = base_by_id.get(base_id)
+        variant_task = task_by_id.get(variant_id)
+        if base_record is None or variant_task is None:
+            results.append(
+                {
+                    "pair_id": pair.get("pair_id", ""),
+                    "pair_type": pair.get("pair_type", ""),
+                    "base_task_id": base_id,
+                    "variant_task_id": variant_id,
+                    "base_state": "missing",
+                    "variant_state": "missing",
+                    "expected_relation": "",
+                    "predicted_relation": "unscorable",
+                    "both_correct": False,
+                    "relation_correct": False,
+                    "pair_correct": False,
+                    "error": "missing_pair_member",
+                }
+            )
+            continue
+
+        if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
+            raise ProviderError(
+                "budget_exceeded", "Estimated spend would exceed the configured cap."
+            )
+        response = adapter.answer(variant_task, index=index)
+        state = score_response(variant_task, response)
+        total_cost += response.estimated_cost_usd
+        if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
+            raise ProviderError("budget_exceeded", "Estimated spend exceeded the configured cap.")
+        variant_record = _response_record(
+            variant_task,
+            response,
+            state,
+            label=label,
+            prompt=build_prompt(variant_task),
+        )
+        responses.append(variant_record)
+
+        expected = "equal" if pair.get("pair_type") == "layout_invariant" else "different"
+        base_prediction = _normalized_prediction(
+            base_record.get("parsed_answer"), variant_task.answer_type
+        )
+        variant_prediction = _normalized_prediction(
+            response.parsed_answer, variant_task.answer_type
+        )
+        if base_prediction is None or variant_prediction is None:
+            predicted = "unscorable"
+        else:
+            predicted = "equal" if base_prediction == variant_prediction else "different"
+        both_correct = (
+            base_record.get("state") == ScoreState.CORRECT.value and state is ScoreState.CORRECT
+        )
+        relation_correct = predicted == expected
+        results.append(
+            {
+                "pair_id": pair.get("pair_id", ""),
+                "pair_type": pair.get("pair_type", ""),
+                "base_task_id": base_id,
+                "variant_task_id": variant_id,
+                "base_state": base_record.get("state", "unknown"),
+                "variant_state": state.value,
+                "base_answer": pair.get("base_answer"),
+                "variant_answer": pair.get("variant_answer"),
+                "expected_relation": expected,
+                "predicted_relation": predicted,
+                "both_correct": both_correct,
+                "relation_correct": relation_correct,
+                "pair_correct": both_correct and relation_correct,
+            }
+        )
+
+    scorable = [
+        item
+        for item in results
+        if item["base_state"] in {ScoreState.CORRECT.value, ScoreState.INCORRECT.value}
+        and item["variant_state"] in {ScoreState.CORRECT.value, ScoreState.INCORRECT.value}
+    ]
+    by_type: dict[str, dict[str, float | int | None]] = {}
+    for pair_type in sorted({str(item["pair_type"]) for item in results}):
+        members = [item for item in results if item["pair_type"] == pair_type]
+        by_type[pair_type] = {
+            "pairs": len(members),
+            "strict_pair_accuracy": (
+                sum(1 for item in members if item["pair_correct"]) / len(members)
+                if members
+                else None
+            ),
+        }
+    metrics: dict[str, Any] = {
+        "label": label,
+        "model": adapter.model,
+        "max_usd": max_usd,
+        "total_estimated_cost_usd": round(total_cost, 6),
+        "pairs_total": len(results),
+        "pairs_scorable": len(scorable),
+        "both_correct": sum(1 for item in results if item["both_correct"]),
+        "both_correct_rate": (
+            sum(1 for item in results if item["both_correct"]) / len(results) if results else None
+        ),
+        "relation_accuracy": (
+            sum(1 for item in scorable if item["relation_correct"]) / len(scorable)
+            if scorable
+            else None
+        ),
+        "strict_pair_accuracy": (
+            sum(1 for item in results if item["pair_correct"]) / len(results) if results else None
+        ),
+        "by_type": by_type,
+        "contract": (
+            "layout pairs require an equal answer; topology counterfactuals "
+            "require a different answer"
+        ),
+    }
+    return PairEvaluation(
+        metrics=metrics,
+        results=results,
+        responses=responses,
+        total_cost=total_cost,
     )

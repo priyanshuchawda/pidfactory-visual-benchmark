@@ -38,6 +38,7 @@ class GeneratorConfig(BaseModel):
     rewrite_steps_max: int = Field(default=3, ge=0, le=8)
     max_components: int = Field(default=16, ge=4, le=40)
     rewrite_operators: tuple[str, ...] = tuple(OPERATORS)
+    balance_families: bool = False
     output_dir: str = ""
 
     @field_validator("rewrite_operators")

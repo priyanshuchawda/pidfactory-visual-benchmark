@@ -537,12 +537,19 @@ def generate_question(
     *,
     seed: int,
     sample_index: int,
+    preferred_family: QuestionFamily | None = None,
 ) -> QuestionSpec | None:
-    """Select the first applicable family in deterministic rotated order."""
+    """Select an applicable family, trying *preferred_family* first when given.
+
+    The fallback order remains deterministic rotated order so a graph that
+    cannot answer the quota family still produces a valid, traceable task.
+    """
     rng = stage_rng(seed, sample_index, "question")
     ordered = sorted(families, key=lambda item: item.value)
     offset = rng.randrange(len(ordered))
     rotated = ordered[offset:] + ordered[:offset]
+    if preferred_family is not None and preferred_family in ordered:
+        rotated = [preferred_family, *[item for item in rotated if item != preferred_family]]
     for family in rotated:
         generator = GENERATORS.get(family)
         if generator is None:

@@ -26,6 +26,7 @@ from PIL import Image
 from pidfactory.canonical import canonical_hash, sha256_hex
 from pidfactory.config import GeneratorConfig
 from pidfactory.diversity import diversity_summary
+from pidfactory.domain.family_quota import family_targets
 from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import DiagramGraph
@@ -508,7 +509,7 @@ def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerifica
 
     _verify_evidence_policy(root, main_tasks, pair_tasks, result)
     _verify_pairs(manifest, main_tasks, pair_tasks, graphs_by_id, result)
-    _verify_manifest_counts(root, manifest, main_tasks, pair_tasks, graphs_by_id, result)
+    _verify_manifest_counts(root, manifest, main_tasks, pair_tasks, graphs_by_id, result, config)
 
     recomputed_semantic = canonical_hash(sorted(task.semantic_hash() for task in main_tasks))
     if recomputed_semantic != manifest.get("canonical", {}).get("semantic_hash"):
@@ -562,6 +563,7 @@ def _verify_manifest_counts(
     pair_tasks: list[BenchmarkTask],
     graphs_by_id: dict[str, DiagramGraph],
     result: RunVerification,
+    config: GeneratorConfig,
 ) -> None:
     """Recompute saveable counts instead of trusting manifest declarations."""
     counts = manifest.get("counts", {})
@@ -580,6 +582,22 @@ def _verify_manifest_counts(
         family_counts[task.question_family] = family_counts.get(task.question_family, 0) + 1
     if counts.get("family_counts") != family_counts:
         result.add("manifest_count_mismatch", "family_counts differ from saved tasks")
+    quota = manifest.get("family_quota", {})
+    expected_targets = (
+        family_targets(config.count, config.families) if config.balance_families else {}
+    )
+    if not isinstance(quota, dict) or quota.get("targets", {}) != expected_targets:
+        result.add("manifest_family_quota_mismatch", "quota targets differ from config")
+    elif config.balance_families:
+        if quota.get("achieved", {}) != family_counts:
+            result.add("manifest_family_quota_mismatch", "quota achieved differs from saved tasks")
+        expected_met = sum(
+            1
+            for family, target in expected_targets.items()
+            if family_counts.get(family, 0) >= target
+        )
+        if quota.get("families_met") != expected_met:
+            result.add("manifest_family_quota_mismatch", "families_met differs from saved tasks")
     rejected_path = root / "rejected.jsonl"
     saved_rejections = len(_read_jsonl(rejected_path)) if rejected_path.is_file() else 0
     if counts.get("rejected") != saved_rejections:

@@ -306,6 +306,17 @@ def test_manifest_count_crosscheck_fails(tmp_path: Path) -> None:
     assert "manifest_count_mismatch" in _codes(tampered)
 
 
+def test_manifest_family_quota_crosscheck_fails(tmp_path: Path) -> None:
+    """A forged quota declaration must be rejected even with a valid self-hash."""
+    run = _generate_run(tmp_path)
+    tampered = _copy_run(run, tmp_path, "quota")
+    manifest = _read_manifest(tampered)
+    manifest["family_quota"]["enabled"] = True
+    manifest["family_quota"]["targets"] = {"branch": 99}
+    _resign_manifest(tampered, manifest)
+    assert "manifest_family_quota_mismatch" in _codes(tampered)
+
+
 def test_manifest_diversity_crosscheck_fails(tmp_path: Path) -> None:
     """Declared topology counts are recomputed from the saved graphs."""
     run = _generate_run(tmp_path)

@@ -16,13 +16,18 @@ from pidfactory.canonical import canonical_hash, sha256_hex
 from pidfactory.config import GENERATOR_VERSION, GeneratorConfig
 from pidfactory.diversity import diversity_summary
 from pidfactory.domain.complexity import compute_complexity
+from pidfactory.domain.family_quota import (
+    FamilyQuotaState,
+    family_targets,
+    next_preferred_family,
+)
 from pidfactory.domain.grammar import (
     choose_pattern,
     choose_rewrite_steps,
     compose_graph_detailed,
 )
 from pidfactory.domain.rewrites import RULE_PROFILE
-from pidfactory.domain.schema import DiagramGraph
+from pidfactory.domain.schema import DiagramGraph, QuestionFamily
 from pidfactory.errors import GenerationError
 from pidfactory.oracle import QuestionSpec, generate_question
 from pidfactory.pairs import (
@@ -193,6 +198,9 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
     pair_records: list[dict[str, Any]] = []
     used_diagram_ids: set[str] = set()
     seen_fingerprints: set[str] = set()
+    quota = FamilyQuotaState(
+        targets=family_targets(config.count, config.families) if config.balance_families else {}
+    )
 
     layout_pair_id: str | None = None
     counterfactual_pair_id: str | None = None
@@ -266,6 +274,11 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             if cf is not None:
                 pending_counterfactual = cf
 
+        preferred_value = (
+            next_preferred_family(quota.targets, stats.family_counts) if quota.targets else None
+        )
+        preferred = QuestionFamily(preferred_value) if preferred_value is not None else None
+
         spec: QuestionSpec | None
         if pending_counterfactual is not None:
             spec = pending_counterfactual[0]
@@ -275,6 +288,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 config.families,
                 seed=config.seed,
                 sample_index=attempt_index,
+                preferred_family=preferred,
             )
         if spec is None:
             rejected_records.append(
@@ -283,6 +297,20 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     "pattern": pattern.value,
                     "diagram": graph.id,
                     **_reject(stats, "no_applicable_question_family"),
+                }
+            )
+            continue
+
+        if pending_counterfactual is None and quota.is_retryable_miss(
+            spec.family.value, preferred_value, stats.family_counts
+        ):
+            quota.record_miss()
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    **_reject(stats, "family_quota_miss", detail=spec.family.value),
                 }
             )
             continue
@@ -453,6 +481,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         )
         used_diagram_ids.add(graph.id)
         stats.accepted += 1
+        quota.record_acceptance()
         stats.family_counts[spec.family.value] += 1
         stats.pattern_counts[pattern.value] += 1
         stats.rewrite_steps[rewrite_steps] += 1
@@ -492,6 +521,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         pair_records=pair_records,
         rejected_records=rejected_records,
         counterfactual_changes=counterfactual_changes,
+        quota=quota,
     )
 
 
@@ -528,6 +558,7 @@ def _finalize(
     pair_records: list[dict[str, Any]],
     rejected_records: list[dict[str, Any]],
     counterfactual_changes: tuple[str, ...],
+    quota: FamilyQuotaState,
 ) -> RunResult:
     tasks = [entry.task for entry in accepted]
     _write_jsonl(out_dir / "tasks.jsonl", [task.to_dict() for task in tasks])
@@ -547,6 +578,16 @@ def _finalize(
             "operator_counts": dict(sorted(stats.rewrite_operator_counts.items())),
             "steps_histogram": dict(sorted(stats.rewrite_steps.items())),
             "complexity_bands": dict(sorted(stats.complexity_bands.items())),
+        },
+        "family_quota": {
+            "enabled": config.balance_families,
+            "targets": dict(sorted(quota.targets.items())),
+            "achieved": dict(sorted(stats.family_counts.items())),
+            "families_met": sum(
+                1
+                for family, target in quota.targets.items()
+                if stats.family_counts.get(family, 0) >= target
+            ),
         },
         "counterfactual_changed_edge_ids": list(counterfactual_changes),
         "diversity": {

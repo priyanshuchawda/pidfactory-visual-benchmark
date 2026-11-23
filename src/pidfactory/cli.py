@@ -115,6 +115,11 @@ def generate(
     fixed_motifs: bool = typer.Option(
         False, "--fixed-motifs", help="Disable rewrites and reproduce the original six motifs."
     ),
+    balance_families: bool | None = typer.Option(
+        None,
+        "--balance-families/--no-balance-families",
+        help="Schedule an equal per-question-family quota (recommended for benchmark runs).",
+    ),
 ) -> None:
     """Generate diagrams, tasks, oracle answers, and validation reports."""
     try:
@@ -135,6 +140,7 @@ def generate(
             rewrite_steps_max=0 if fixed_motifs else rewrite_steps_max,
             max_components=max_components,
             rewrite_operators=operator_tuple,
+            balance_families=balance_families,
         )
         result = generate_run(cfg, out)
         console.print(
@@ -247,10 +253,17 @@ def evaluate(
             run_dir=run,
             max_usd=max_usd,
         )
+        pair_metrics = result.metrics["pairs"]
         console.print(
             f"Evaluation label={result.metrics['label']} model={result.metrics['model']} "
             f"scored={result.metrics['denominators']['scored']} "
             f"accuracy={result.metrics['accuracy_scored']} -> {eval_dir}"
+        )
+        console.print(
+            f"Paired scoring: pairs={pair_metrics['pairs_total']} "
+            f"scorable={pair_metrics['pairs_scorable']} "
+            f"relation_accuracy={pair_metrics['relation_accuracy']} "
+            f"strict_pair_accuracy={pair_metrics['strict_pair_accuracy']}"
         )
         if show_answers:
             console.print_json(data={"records": result.records})

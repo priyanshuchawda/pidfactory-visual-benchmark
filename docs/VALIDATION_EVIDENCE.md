@@ -261,3 +261,60 @@ Component overlaps are eliminated and pipe-through-component intersections fell 
 ### Next highest risk
 
 Question-family imbalance (bypass 1, instrument 1, control 2 in 30 tasks) and the absence of first-class paired scoring. Milestone M3 must enforce per-family quotas and evaluate both members of each pair with a shared answer-key contract.
+
+## Milestone M3 — equal family quotas and first-class paired scoring (2026-11-23)
+
+### Implemented modules
+
+- `src/pidfactory/domain/family_quota.py` — pure equal-integer-share targets, largest-deficit preference with canonical tie-break, and a bounded `FamilyQuotaState` that retries only when the preferred family still has a deficit and the produced family is already at/above target (`MAX_QUOTA_MISS_STREAK = 5`).
+- `src/pidfactory/oracle.py` — `generate_question(..., preferred_family=...)` tries the quota family first, then falls back to the original deterministic rotated order; an inapplicable family never becomes an invalid question.
+- `src/pidfactory/config.py` / `cli.py` — `balance_families` config field and `--balance-families/--no-balance-families` flag (default off so prior deterministic runs and `--fixed-motifs` stay reproducible).
+- `src/pidfactory/tasks.py` — quota scheduling in the generation loop, `family_quota_miss` rejections, and a manifest `family_quota` block with targets/achieved/families_met.
+- `src/pidfactory/evaluate.py` — `score_pairs()` reuses the base response from the main evaluation, scores the variant once, and writes `pair_scores.jsonl`, `pair_responses.jsonl`, `pair_metrics.json`; aggregates `relation_accuracy`, `both_correct_rate` and strict `pair_accuracy` by pair type.
+- `src/pidfactory/runverifier.py` — recomputes quota targets/achieved/families_met from saved tasks and config with code `manifest_family_quota_mismatch`.
+- `src/pidfactory/report.py` / `README.md` — unchanged report loader remains compatible; documentation now explains quota mode and the pair contract.
+
+### Commands actually run (all exit 0)
+
+| Command | Exit | Result |
+|---|---:|---|
+| `uv sync --locked --dev` | 0 | 39 packages checked |
+| `uv run ruff check .` / `ruff format --check .` / `mypy src/pidfactory` | 0 | clean, 32 source files |
+| `uv run pytest -q` | 0 | **115 passed** (107 + 8 quota/pair/verifier tests) |
+| `uv run pidfactory doctor` | 0 | offline suitability PASS |
+| `uv run pidfactory self-test` | 0 | all six patterns replay/render |
+| `uv run pidfactory demo --offline --seed 42 --out runs/m3_demo_42` | 0 | 12/12 accepted |
+| `uv run pidfactory demo --offline --seed 43 --out runs/m3_demo_43` | 0 | 12/12 accepted |
+| `uv run pidfactory generate --seed 42 --count 30 --balance-families --out runs/m3_42` | 0 | 30 accepted in 34 attempts |
+| `uv run pidfactory validate --run runs/m3_42` | 0 | 30 tasks + 2 pair variants, quota cross-check passes |
+| `uv run pidfactory analyze-diversity --run runs/m3_42` | 0 | 30 tag-distinct, **18 topology-distinct** |
+| `uv run pidfactory generate --seed 42 --count 30 --balance-families --out runs/m3_42_replay` | 0 | deterministic replay |
+| replay hash comparison | 0 | semantic `5de36bcf…` and render `5829e833…` identical |
+| `uv run pidfactory generate --seed 43 --count 30 --balance-families --out runs/m3_43` | 0 | 30 accepted in 39 attempts, 18 topology classes |
+| `uv run pidfactory evaluate --run runs/m3_42 --provider mock --out runs/m3_42/evaluations/mock` | 0 | MOCK main 12/30 accuracy 0.500; 2 pairs scored |
+| `uv run pidfactory report --run runs/m3_42` | 0 | `runs/m3_42/report/index.html` |
+| `uv run python scripts/contact_sheet.py --run runs/m3_visual_audit --out docs/evidence/contact_sheet_m3.png --columns 4` | 0 | 2080×2928 human-review sheet |
+
+### Measured family balance (seed 42, 30 tasks)
+
+| Family | M2 | M3 balanced |
+|---|---:|---:|
+| branch | 6 | 4 |
+| bypass | 1 | 4 |
+| control | 2 | 4 |
+| count | 6 | 3 |
+| crossing | 4 | 3 |
+| direct | 4 | 3 |
+| instrument | 1 | 3 |
+| path | 2 | 3 |
+| tag | 4 | 3 |
+
+All 9 families met their equal target. The run used 34 attempts (3 `family_quota_miss`, 1 `near_duplicate`) and preserved 18 topology-distinct graphs. Seed 43 also met all 9 targets with 9 bounded quota misses. `family_quota_miss` is an honest rejection reason, not a hidden resample.
+
+### Pair scoring result (mock only)
+
+`runs/m3_42/evaluations/mock/pair_metrics.json`: 2 pairs, 2 scorable, `both_correct = 1`, `relation_accuracy = 1.0`, `strict_pair_accuracy = 0.5` (layout pair 0.0, topology counterfactual 1.0). Relation consistency is reported separately from per-task correctness; a correct relation with a wrong variant answer is not counted as a strict pair success. USD 0.00, zero real models.
+
+### Next highest risk
+
+Human visual sign-off is still open (ADR-005): the agent cannot inspect images. Live evaluation is blocked by absent authorization/credentials/audited adapter and no spend permission. Topology diversity remains capped at 18 classes for 30 tasks because three seed motifs have no legal inline host; M4 should polish reporting and explicitly list untested claims.
