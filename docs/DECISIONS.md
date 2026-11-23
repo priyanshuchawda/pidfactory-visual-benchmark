@@ -55,3 +55,11 @@
 - **Context:** The baseline reported "30 distinct graphs" using a tag-bearing semantic graph hash. Tag renaming alone created new hashes, so that number overstated structural variety and would support pseudoreplicated benchmark claims.
 - **Decision:** Publish both `tag_distinct_graph_count` and `topology_distinct_graph_count`. The latter groups graphs by WL-4 bucketing and confirms each class with typed NetworkX `MultiDiGraph` isomorphism, ignoring tags/IDs/layout while preserving component types, junctions, port roles/mediums and edge kinds. The legacy `distinct_graphs` field remains only for backward compatibility.
 - **Consequence:** The measured 30-task baseline is honestly reported as 30 tag-distinct but 6 topology-distinct graphs. Increasing structural variety requires real compositional rewrites, not renames.
+
+## ADR-008 — Correct MultiDiGraph matching and topology semantics
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** NetworkX passes `edge_match` nested `{edge_key: attributes}` mappings for `MultiDiGraph`. The previous predicate called `.get("kind")` on that mapping, comparing `None` to `None`, so edge kinds and port roles were silently ignored. Junction endpoints also leaked raw junction IDs as role values. The undirected WL projection overwrote parallel-edge attributes, making the prefilter unsafe.
+- **Decision:** `multi_edge_match` compares `Counter` multisets of full edge attribute tuples. Endpoint semantics use constant `junction` roles and declared mediums, never IDs. Component type, port interface, junction kind, edge kind, port roles/mediums, direction and parallel multiplicity are structural. Free-text `service` captions and layout are not. The WL prefilter encodes sorted parallel-edge kinds so isomorphic inputs always share a bucket. Per-class representative and member task IDs are saved in the manifest and `diversity.json`.
+- **Consequence:** The corrected comparator keeps the measured 6 baseline classes for the six fixed motifs, but would now correctly separate graphs that differ only by edge kind, port roles, direction or parallel-edge multiset. Adversarial relabeling/reordering tests guard the invariant.

@@ -451,6 +451,7 @@ def _finalize(
             **diversity_summary(
                 [entry.artifacts.graph for entry in accepted],
                 graph_hashes=[task.provenance.get("graph_hash", "") for task in tasks],
+                representative_ids=[task.task_id for task in tasks],
             ),
         },
         "canonical": {

@@ -247,6 +247,7 @@ def analyze_diversity(run: Path = typer.Option(Path("runs/sample"), "--run")) ->
         tasks = load_tasks(run)
         graphs: list[DiagramGraph] = []
         graph_hashes: list[str] = []
+        representative_ids: list[str] = []
         for task in tasks:
             graph_path = run / "graphs" / f"{task.diagram_id}.json"
             if not graph_path.is_file():
@@ -259,7 +260,10 @@ def analyze_diversity(run: Path = typer.Option(Path("runs/sample"), "--run")) ->
                 DiagramGraph.model_validate(json.loads(graph_path.read_text(encoding="utf-8")))
             )
             graph_hashes.append(str(task.provenance.get("graph_hash", "")))
-        summary = diversity_summary(graphs, graph_hashes=graph_hashes)
+            representative_ids.append(task.task_id)
+        summary = diversity_summary(
+            graphs, graph_hashes=graph_hashes, representative_ids=representative_ids
+        )
         output = {
             "run_dir_name": run.name,
             "tasks_analyzed": len(tasks),

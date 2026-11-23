@@ -150,3 +150,18 @@ Open: no human-equivalent visual sign-off was possible in this session — the i
 ### Next highest risk
 
 Raise typed topology diversity beyond the six fixed motifs via documented bounded rewrite operators, then validate that rewrites preserve oracle grounding and legibility.
+
+## Milestone M0 — correct typed multigraph topology comparator (2026-11-23)
+
+Reproduced the reported defect directly in this runtime: NetworkX 3.7 calls `edge_match` with `{0: {'kind': 'process_pipe'}}`, so the prior predicate compared `None == None` and reported two graphs with different edge kinds as isomorphic. Added 9 adversarial tests in `tests/unit/test_topology_isomorphism.py` before the fix; 3 failed as expected.
+
+| Command | Exit | Result |
+|---|---:|---|
+| `uv sync --locked --dev` | 0 | 39 packages checked |
+| `uv run ruff check .` / `ruff format --check .` / `mypy src/pidfactory` | 0 | clean, 29 source files |
+| `uv run pytest -q` | 0 | **85 passed** (76 + 9 new) |
+| `uv run pidfactory generate --seed 42 --count 30 --out runs/next_30` | 0 | 30 accepted in 31 attempts |
+| `uv run pidfactory validate --run runs/next_30` | 0 | 30 tasks + 2 pair variants |
+| `uv run pidfactory analyze-diversity --run runs/next_30` | 0 | 30 tag-distinct, **6 topology-distinct** (unchanged) |
+
+The corrected comparator keeps 6 classes (sizes 6/5/5/5/5/4) because the six seed motifs genuinely differ. The old comparator was nevertheless invalid: it could not distinguish a pipe from a signal edge. `runs/next_30/manifest.json` and `diversity.json` now store per-class representative and member task IDs. See ADR-008 for the documented structural semantics.
