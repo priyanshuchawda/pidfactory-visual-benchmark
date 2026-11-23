@@ -36,7 +36,15 @@ jobs:
         run: uv run ruff check .
       - name: Type check
         run: uv run mypy src
-      - name: Unit tests
-        run: uv run pytest
+      - name: Unit, property, integration and negative tests
+        run: uv run pytest -q
+      - name: Offline doctor and self-test
+        run: |
+          uv run pidfactory doctor
+          uv run pidfactory self-test
+      - name: Offline end-to-end demo
+        run: uv run pidfactory demo --offline --seed 42 --out runs/demo
+      - name: Independent run validation
+        run: uv run pidfactory validate --run runs/demo
       - name: Build packages
         run: uv build

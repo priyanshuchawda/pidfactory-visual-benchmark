@@ -23,3 +23,19 @@
 - **Context:** The source specs were written for a hackathon, but the user clarified this is a company project.
 - **Decision:** Preserve the specs' P0/P1 technical gates because they protect validity and reproducibility. Raise engineering baseline with lockfile, CI, static checks, typed boundaries, security scanning, negative tests, documented evidence, and honest scope. Do not claim industrial certification or model results that were not actually produced.
 - **Consequence:** Extra polish is acceptable only after the offline factory, validators, negative fixtures, and paired tests are green.
+
+## ADR-004 — Offline mock evaluation only in this build
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** The evaluation spec allows optional paid provider adapters, but no provider SDK has been audited in this workspace and no user consent for network/spend was given.
+- **Decision:** Bundle a deterministic mock adapter that exercises every scoring branch. Keep live evaluation behind `--allow-network`, `--allow-spend` and a positive `--max-usd`; with those flags, the current adapter must still refuse before sending any request. Label every mock artifact `MOCK` and state that zero real models were evaluated.
+- **Consequence:** No fabricated model scores, API costs, or provider results can enter reports. Paid evaluation remains explicitly unimplemented.
+
+## ADR-005 — Human visual sign-off remains external
+
+- **Date:** 2026-11-23
+- **Status:** Open
+- **Context:** Automated SVG/raster checks and a per-pattern contact sheet were produced, but the coding agent's image-reading tool reported no image-input support.
+- **Decision:** Do not claim visual legibility certification from OCR or geometry checks alone. Publish the contact sheet and record human visual audit as an outstanding acceptance item.
+- **Consequence:** The factory is useful and internally validated, but image readability and domain plausibility require a human reviewer before any external benchmark claim.

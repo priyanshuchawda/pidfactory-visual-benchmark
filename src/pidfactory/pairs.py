@@ -1,0 +1,217 @@
+"""Meaning-preserving layout pairs and minimal topology counterfactuals."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from pidfactory.config import GeneratorConfig
+from pidfactory.domain.graph import reachable, reachable_by_enumeration
+from pidfactory.domain.schema import DiagramGraph, PatternId, QuestionFamily
+from pidfactory.oracle import AnswerType, QuestionSpec
+from pidfactory.pipeline import RenderArtifacts, render_graph
+from pidfactory.task_schema import BenchmarkTask, build_task
+
+
+@dataclass(frozen=True)
+class PairResult:
+    """A validated variant task plus the artifacts needed to persist it."""
+
+    task: BenchmarkTask
+    artifacts: RenderArtifacts
+    pair_id: str
+    pair_type: str
+    changed_edge_ids: tuple[str, ...] = ()
+
+
+def _render_variant(graph: DiagramGraph, config: GeneratorConfig) -> RenderArtifacts:
+    return render_graph(
+        graph,
+        svg_width=config.svg_width,
+        svg_height=config.svg_height,
+        font_size=config.font_size,
+        png_width=config.image_width,
+        png_height=config.image_height,
+    )
+
+
+def make_layout_variant(
+    base: RenderArtifacts,
+    spec: QuestionSpec,
+    config: GeneratorConfig,
+    pair_id: str,
+) -> PairResult:
+    """Re-layout the same graph with a vertical mirror; answer must not change."""
+    mirrored = base.graph.model_copy(update={"layout_key": "mirror"})
+    artifacts = _render_variant(mirrored, config)
+    task = build_task(
+        graph=mirrored,
+        spec=spec,
+        geometry=artifacts.geometry,
+        image_ref=f"pairs/{mirrored.id}-mirror.png",
+        svg_hash=artifacts.svg_hash,
+        png_hash=artifacts.png_hash,
+        seed=config.seed,
+        png_width=config.image_width,
+        png_height=config.image_height,
+        task_id_suffix="mirror",
+        pair_id=pair_id,
+        pair_type="layout_invariant",
+    )
+    return PairResult(
+        task=task,
+        artifacts=artifacts,
+        pair_id=pair_id,
+        pair_type="layout_invariant",
+    )
+
+
+COUNTERFACTUAL_PATTERNS = frozenset({PatternId.BYPASS, PatternId.EXCHANGER_BYPASS})
+
+
+def make_counterfactual_specs(
+    graph: DiagramGraph,
+) -> tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]] | None:
+    """Build a bypass question and the one-route mutation that flips its answer.
+
+    Exactly one depicted bypass branch (one component plus its two process
+    connections) is removed. The main route and all junctions remain unchanged.
+    """
+    if graph.pattern_id not in COUNTERFACTUAL_PATTERNS:
+        return None
+    bypass_edges = [
+        connection for connection in graph.connections if connection.service == "bypass route"
+    ]
+    main_edges = [
+        connection
+        for connection in graph.connections
+        if connection.service in {"main route", "exchanger route"}
+    ]
+    if len(bypass_edges) != 2 or not main_edges:
+        return None
+    main_candidates = {
+        graph.endpoint_owner_id(endpoint)
+        for connection in main_edges
+        for endpoint in (connection.source, connection.target)
+    }
+    main_components = [
+        owner
+        for owner in sorted(main_candidates)
+        if owner in graph.component_map()
+        and graph.component_map()[owner].type.value not in {"inlet", "outlet"}
+    ]
+    if len(main_components) != 1:
+        return None
+    main_owner = main_components[0]
+    bypass_owners = {
+        graph.endpoint_owner_id(endpoint)
+        for connection in bypass_edges
+        for endpoint in (connection.source, connection.target)
+    }
+    bypass_components = {
+        owner for owner in bypass_owners if owner in graph.component_map() and owner != main_owner
+    }
+    if len(bypass_components) != 1:
+        return None
+    bypass_id = next(iter(bypass_components))
+    removed_edges = tuple(sorted(connection.id for connection in bypass_edges))
+
+    inlets = sorted(
+        (component for component in graph.components if component.type.value == "inlet"),
+        key=lambda item: item.id,
+    )
+    outlets = sorted(
+        (component for component in graph.components if component.type.value == "outlet"),
+        key=lambda item: item.id,
+    )
+    if not inlets or not outlets:
+        return None
+    source, target = inlets[0], outlets[0]
+    main_tag = graph.component_map()[main_owner].tag
+    prompt = (
+        f"Is there a depicted process-piping route from {source.tag} to {target.tag} "
+        f"that does not pass through {main_tag}?"
+    )
+
+    before = reachable(graph, source.id, target.id, avoid={main_owner})
+    if not before or before != reachable_by_enumeration(
+        graph, source.id, target.id, avoid={main_owner}
+    ):
+        return None
+
+    mutated = graph.model_copy(
+        update={
+            "components": tuple(
+                component for component in graph.components if component.id != bypass_id
+            ),
+            "connections": tuple(
+                connection for connection in graph.connections if connection.id not in removed_edges
+            ),
+            "assumptions": (
+                *graph.assumptions,
+                "Counterfactual: the depicted bypass branch was removed; "
+                "only the main route remains.",
+            ),
+        }
+    )
+    after = reachable(mutated, source.id, target.id, avoid={main_owner})
+    if after == before or after != reachable_by_enumeration(
+        mutated, source.id, target.id, avoid={main_owner}
+    ):
+        return None
+
+    def spec_for(value: bool) -> QuestionSpec:
+        return QuestionSpec(
+            family=QuestionFamily.BYPASS,
+            prompt=prompt,
+            answer=value,
+            answer_type=AnswerType.BOOLEAN,
+            accepted_answers=(value,),
+            solution=(
+                f"Avoiding {main_tag}, a depicted process route "
+                f"{'still exists' if value else 'does not exist'} between {source.tag} "
+                f"and {target.tag}. This concerns drawn routes only, not valve states."
+            ),
+            program="exists_path_avoiding",
+            arguments={
+                "source_id": source.id,
+                "target_id": target.id,
+                "avoid_id": main_owner,
+            },
+            component_ids=(source.id, target.id, main_owner),
+            edge_ids=(main_edges[0].id,),
+            difficulty={"hops": 3, "relevant_branches": 1, "crossings": 0},
+        )
+
+    return spec_for(before), spec_for(after), mutated, removed_edges
+
+
+def make_counterfactual_variant(
+    mutated_graph: DiagramGraph,
+    variant_spec: QuestionSpec,
+    config: GeneratorConfig,
+    pair_id: str,
+    changed_edge_ids: tuple[str, ...],
+) -> PairResult:
+    """Render and package the topology-changed variant of a bypass task."""
+    artifacts = _render_variant(mutated_graph, config)
+    task = build_task(
+        graph=mutated_graph,
+        spec=variant_spec,
+        geometry=artifacts.geometry,
+        image_ref=f"pairs/{mutated_graph.id}-counterfactual.png",
+        svg_hash=artifacts.svg_hash,
+        png_hash=artifacts.png_hash,
+        seed=config.seed,
+        png_width=config.image_width,
+        png_height=config.image_height,
+        task_id_suffix="counterfactual",
+        pair_id=pair_id,
+        pair_type="topology_counterfactual",
+    )
+    return PairResult(
+        task=task,
+        artifacts=artifacts,
+        pair_id=pair_id,
+        pair_type="topology_counterfactual",
+        changed_edge_ids=changed_edge_ids,
+    )

@@ -15,48 +15,51 @@
 - [x] Verify Python, uv, git, gh authentication.
 - [x] Create private GitHub remote.
 - [x] Add decision record, ignore rules, env template.
-- [ ] Verify current official library docs/versions and create `pyproject.toml` + `uv.lock`.
-- [ ] Add CI, pre-commit-equivalent checks, and repository hygiene.
+- [x] Verify current official library docs/versions and create `pyproject.toml` + `uv.lock`.
+- [x] Add CI, pre-commit-equivalent checks, and repository hygiene.
 
 ## Phase 1 — P0 vertical slice
 
-- [ ] Typed domain schema for components, ports, connections, junctions, and diagrams.
-- [ ] One explicit pattern with typed ports and deterministic composition.
-- [ ] Deterministic layout, SVG renderer, PNG raster adapter.
-- [ ] One executable question family with independent cross-check.
-- [ ] Geometry and answerability validators.
-- [ ] CLI: `doctor`, `generate`, `validate`, `inspect`, `evaluate --provider mock`, `report`, `demo`, `self-test`.
-- [ ] Negative fixtures for bad port, missing tag, false junction, wrong oracle.
-- [ ] Actually inspect rendered SVG/PNG.
-- [ ] Commit and push.
+- [x] Typed domain schema for components, ports, connections, junctions, and diagrams.
+- [x] Six explicit patterns with typed ports and deterministic composition.
+- [x] Deterministic layout, SVG renderer, PNG raster adapter.
+- [x] Nine executable question families with independent cross-checks.
+- [x] Geometry and answerability validators.
+- [x] CLI: `doctor`, `generate`, `validate`, `inspect`, `evaluate --provider mock`, `report`, `demo`, `self-test`.
+- [x] Negative fixtures for bad port, missing tag, false junction, wrong oracle, etc.
+- [ ] Human visual inspection of rendered images — contact sheet prepared; agent could not view images.
+- [x] Commit and push.
 
 ## Phase 2 — P1 benchmark factory
 
-- [ ] Expand to 5–8 scoped process patterns.
-- [ ] Six question families with balanced positive/negative answers.
-- [ ] Layout-invariant and one-relation counterfactual pairs.
-- [ ] Canonical deduplication, rejection histogram, stratified splits.
-- [ ] Independent SVG geometry parser and PNG QA.
-- [ ] Full negative fixture matrix and property/metamorphic tests.
-- [ ] Static HTML/JSON/CSV report with explicit MOCK banner.
-- [ ] 30+ accepted tasks evidence and human image audit notes.
-- [ ] Commit and push.
+- [x] Expand to 5–8 scoped process patterns.
+- [x] Six or more question families with balanced positive/negative answers.
+- [x] Layout-invariant and one-relation counterfactual pairs.
+- [x] Canonical deduplication, rejection histogram, diversity report.
+- [x] Independent SVG geometry parser and PNG QA.
+- [x] Full negative fixture matrix and property/metamorphic tests.
+- [x] Static HTML/JSON/CSV report with explicit MOCK banner.
+- [x] 30+ accepted tasks evidence; human image audit notes recorded as pending.
+- [x] Commit and push.
 
 ## Phase 3 — P2 company hardening
 
-- [ ] Optional provider adapters behind `--allow-network`/`--allow-spend`/`--max-usd`.
-- [ ] Evaluation cache keyed by content hash; retries/backoff; cost guards.
-- [ ] Evaluate pyDEXPI only where it adds concrete DEXPI interop value.
-- [ ] GitHub Actions: Ruff, mypy, pytest, offline demo, artifact upload.
+- [x] Optional provider gate: `--allow-network`, `--allow-spend`, positive `--max-usd`.
+- [ ] Live provider adapters behind the gate — placeholder refuses before network use.
+- [ ] Evaluation cache keyed by content hash; retries/backoff; full cost accounting.
+- [ ] Evaluate pyDEXPI only where it adds concrete DEXPI interop value — permitted but not adopted.
+- [x] GitHub Actions: Ruff, mypy, pytest, offline demo, validation, build.
 - [ ] Security scan for secrets and dependency advisories.
-- [ ] Complete docs: README, implementation notes, validation evidence, benchmark protocol, licensing, known limitations.
+- [x] Core docs: README, decisions, execution plan, validation evidence, library notices.
 - [ ] Adversarial self-review using `REVIEW_PROMPT.md`.
-- [ ] Commit and push.
+- [x] Commit and push verified implementation milestone.
 
 ## Phase 4 — Final acceptance
 
 - [ ] Run full `CLI_AND_ACCEPTANCE.md` matrix from a clean install.
-- [ ] Replay seed 42 twice and seed 43 once; compare semantic/render hashes.
-- [ ] Inspect images from every pattern.
-- [ ] Record command, exit code, artifact paths, environment.
-- [ ] Publish final honest report with untested/unimplemented claims listed.
+- [x] Replay seed 42 twice and seed 43 once; compare semantic/render hashes.
+- [ ] Inspect images from every pattern — contact sheet exists; human review pending.
+- [x] Record command, exit code, artifact paths, environment.
+- [x] Publish honest interim report with untested/unimplemented claims listed.
+
+Evidence: `docs/VALIDATION_EVIDENCE.md`.

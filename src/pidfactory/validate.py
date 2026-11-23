@@ -1,0 +1,542 @@
+"""Independent validation layers for graph, geometry, image, oracle, and task.
+
+Validators return structured reports with stable rejection codes. They operate on
+artifacts produced by the generator, and geometry checks parse the final SVG
+rather than trusting renderer instructions alone.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from io import BytesIO
+from typing import Any
+
+from PIL import Image
+from pydantic import BaseModel, ConfigDict
+
+from pidfactory.domain.graph import (
+    enumerate_process_paths,
+    process_projection,
+    reachable,
+    reachable_by_enumeration,
+)
+from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
+from pidfactory.domain.symbol_legend import SYMBOL_LEGEND_VERSION
+from pidfactory.layout.geometry import GeometryIR
+from pidfactory.oracle import QuestionSpec
+
+REJECTION_CODES = {
+    "duplicate_id",
+    "ambiguous_tag",
+    "dangling_endpoint",
+    "incompatible_port",
+    "unreferenced_junction",
+    "disconnected_component",
+    "unintended_junction",
+    "junction_not_rendered",
+    "line_style_ambiguous",
+    "label_out_of_bounds",
+    "component_out_of_bounds",
+    "svg_parse_failed",
+    "missing_svg_text",
+    "png_decode_failed",
+    "png_wrong_size",
+    "png_blank",
+    "oracle_mismatch",
+    "unknown_reference",
+    "ambiguous_question",
+    "answer_leakage",
+    "unsupported_external_evidence",
+    "near_duplicate",
+}
+
+
+class CheckStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class CheckResult(BaseModel):
+    """One atomic validation check."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    status: CheckStatus
+    detail: str = ""
+    code: str = ""
+
+
+class ValidationReport(BaseModel):
+    """A named layer of validation checks."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layer: str
+    checks: tuple[CheckResult, ...]
+
+    @property
+    def ok(self) -> bool:
+        return all(check.status is not CheckStatus.FAILED for check in self.checks)
+
+    def failed_codes(self) -> list[str]:
+        return sorted({check.code for check in self.checks if check.status is CheckStatus.FAILED})
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "layer": self.layer,
+            "ok": self.ok,
+            "checks": [check.model_dump(mode="json") for check in self.checks],
+        }
+
+
+def _check(name: str, condition: bool, code: str, detail: str = "") -> CheckResult:
+    return CheckResult(
+        name=name,
+        status=CheckStatus.PASSED if condition else CheckStatus.FAILED,
+        code="" if condition else code,
+        detail=detail,
+    )
+
+
+def _endpoint_kind_ok(graph: DiagramGraph, endpoint: Endpoint, expected: set[str]) -> bool:
+    if endpoint.kind == "junction":
+        return "junction" in expected and endpoint.id in graph.junction_map()
+    port = graph.port_map().get(endpoint.id)
+    return port is not None and port.medium.value in expected
+
+
+def validate_graph(
+    graph: DiagramGraph,
+    *,
+    spec: QuestionSpec | None = None,
+) -> ValidationReport:
+    """Layer A: semantic and engineering consistency of the typed graph."""
+    checks: list[CheckResult] = []
+
+    component_ids = [component.id for component in graph.components]
+    connection_ids = [connection.id for connection in graph.connections]
+    all_ids = component_ids + [junction.id for junction in graph.junctions] + connection_ids
+    checks.append(_check("unique_ids", len(all_ids) == len(set(all_ids)), "duplicate_id"))
+
+    tags = [component.tag for component in graph.components] + [
+        junction.tag for junction in graph.junctions
+    ]
+    checks.append(_check("unique_tags", len(tags) == len(set(tags)), "ambiguous_tag"))
+
+    port_ids = [port.id for component in graph.components for port in component.ports]
+    checks.append(_check("unique_port_ids", len(port_ids) == len(set(port_ids)), "duplicate_id"))
+
+    dangling: list[str] = []
+    incompatible: list[str] = []
+    expected_medium = {
+        EdgeKind.PROCESS_PIPE: {"process", "junction"},
+        EdgeKind.MEASUREMENT_LINK: {"signal", "junction"},
+        EdgeKind.CONTROL_SIGNAL: {"signal"},
+    }
+    for connection in graph.connections:
+        for endpoint in (connection.source, connection.target):
+            if (endpoint.kind == "junction" and endpoint.id not in graph.junction_map()) or (
+                endpoint.kind == "port" and endpoint.id not in graph.port_map()
+            ):
+                dangling.append(endpoint.id)
+            if not _endpoint_kind_ok(graph, endpoint, expected_medium[connection.kind]):
+                incompatible.append(f"{connection.id}:{endpoint.id}")
+    checks.append(_check("no_dangling_endpoints", not dangling, "dangling_endpoint", str(dangling)))
+    checks.append(
+        _check("compatible_port_media", not incompatible, "incompatible_port", str(incompatible))
+    )
+
+    used_junctions = {
+        graph.endpoint_owner_id(endpoint)
+        for connection in graph.connections
+        for endpoint in (connection.source, connection.target)
+        if endpoint.kind == "junction"
+    }
+    unreferenced = sorted(set(graph.junction_map()) - used_junctions)
+    checks.append(
+        _check(
+            "junctions_are_referenced",
+            not unreferenced,
+            "unreferenced_junction",
+            str(unreferenced),
+        )
+    )
+
+    projection = process_projection(graph)
+    disconnected = sorted(
+        component.id for component in graph.components if component.id not in projection
+    )
+    checks.append(
+        _check(
+            "components_on_process_network",
+            not disconnected,
+            "disconnected_component",
+            str(disconnected),
+        )
+    )
+
+    no_process_edges = sorted(
+        component.id
+        for component in graph.components
+        if component.type is not ComponentType.PRESSURE_TRANSMITTER
+        and component.type is not ComponentType.CONTROLLER
+        and not any(
+            connection.kind is EdgeKind.PROCESS_PIPE
+            and graph.endpoint_owner_id(endpoint) == component.id
+            for connection in graph.connections
+            for endpoint in (connection.source, connection.target)
+        )
+    )
+    checks.append(
+        _check(
+            "process_components_connected",
+            not no_process_edges,
+            "disconnected_component",
+            str(no_process_edges),
+        )
+    )
+
+    checks.append(
+        _check(
+            "legend_declared",
+            graph.legend_version == SYMBOL_LEGEND_VERSION and bool(graph.assumptions),
+            "line_style_ambiguous",
+        )
+    )
+
+    if spec is not None:
+        known_ids = set(all_ids)
+        referenced = set(spec.component_ids)
+        unknown = sorted(referenced - known_ids)
+        checks.append(
+            _check("question_references_exist", not unknown, "unknown_reference", str(unknown))
+        )
+        unsafe_tokens = ("safe", "sizing", "capacity", "fit for human", " IEC ", "61511")
+        prompt_lower = spec.prompt.lower()
+        unsafe = [token for token in unsafe_tokens if token.strip().lower() in prompt_lower]
+        checks.append(
+            _check(
+                "question_scope_supported",
+                not unsafe,
+                "unsupported_external_evidence",
+                str(unsafe),
+            )
+        )
+
+    return ValidationReport(layer="graph", checks=tuple(checks))
+
+
+def validate_geometry(
+    graph: DiagramGraph,
+    geometry: GeometryIR,
+    svg_text: str,
+) -> ValidationReport:
+    """Layer B: geometry and SVG consistency, independent of renderer intent."""
+    checks: list[CheckResult] = []
+
+    width, height = geometry.canvas.width, geometry.canvas.height
+    out_of_bounds = [
+        component_id
+        for component_id, box in geometry.component_boxes.items()
+        if box.x < 0 or box.y < 0 or box.x + box.width > width or box.y + box.height > height
+    ]
+    checks.append(
+        _check(
+            "components_within_canvas",
+            not out_of_bounds,
+            "component_out_of_bounds",
+            str(out_of_bounds),
+        )
+    )
+
+    bad_labels = [
+        label.owner_id
+        for label in geometry.labels
+        if label.rect.x < 0
+        or label.rect.y < 0
+        or label.rect.x + label.rect.width > width
+        or label.rect.y + label.rect.height > height
+    ]
+    checks.append(
+        _check("labels_within_canvas", not bad_labels, "label_out_of_bounds", str(bad_labels))
+    )
+
+    declared_raw = graph.metadata.get("crossing_ids", [])
+    declared = (
+        [item for item in declared_raw if isinstance(item, str)]
+        if isinstance(declared_raw, list)
+        else []
+    )
+    crossing_match = len(geometry.crossings) == len(declared)
+    checks.append(
+        _check(
+            "crossings_match_declaration",
+            crossing_match,
+            "unintended_junction",
+            f"rendered={len(geometry.crossings)} declared={len(declared)}",
+        )
+    )
+
+    if declared:
+        rendered_ids = {crossing.id for crossing in geometry.crossings}
+        id_match = set(declared) == rendered_ids
+        checks.append(
+            _check("crossing_markers_labeled", id_match, "junction_not_rendered", str(rendered_ids))
+        )
+    else:
+        checks.append(
+            CheckResult(
+                name="crossing_markers_labeled",
+                status=CheckStatus.SKIPPED,
+                detail="pattern declares no crossing markers",
+            )
+        )
+
+    missing_text = [
+        tag
+        for tag in [component.tag for component in graph.components]
+        + [junction.tag for junction in graph.junctions]
+        if tag not in svg_text
+    ]
+    checks.append(
+        _check("svg_contains_all_tags", not missing_text, "missing_svg_text", str(missing_text))
+    )
+
+    has_process_style = "#111827" in svg_text
+    has_signal_style = "#2563eb" in svg_text
+    checks.append(
+        _check(
+            "line_styles_distinguishable",
+            has_process_style and has_signal_style,
+            "line_style_ambiguous",
+        )
+    )
+
+    junction_dots = svg_text.count('data-role="junction"')
+    enough_dots = junction_dots >= len(graph.junctions)
+    checks.append(
+        _check(
+            "junctions_have_markers",
+            enough_dots,
+            "junction_not_rendered",
+            f"markers={junction_dots} junctions={len(graph.junctions)}",
+        )
+    )
+
+    crossing_markers = svg_text.count('data-role="crossing"')
+    if declared:
+        checks.append(
+            _check(
+                "crossing_markers_rendered",
+                crossing_markers >= 2 * len(declared),
+                "junction_not_rendered",
+                f"segments={crossing_markers} crossings={len(declared)}",
+            )
+        )
+    else:
+        checks.append(
+            CheckResult(
+                name="crossing_markers_rendered",
+                status=CheckStatus.SKIPPED,
+                detail="pattern declares no crossing markers",
+            )
+        )
+
+    checks.append(
+        _check(
+            "svg_has_viewbox",
+            "viewBox" in svg_text and str(int(width)) in svg_text,
+            "svg_parse_failed",
+        )
+    )
+
+    return ValidationReport(layer="geometry", checks=tuple(checks))
+
+
+def validate_image(
+    png_bytes: bytes,
+    *,
+    width: int,
+    height: int,
+    geometry: GeometryIR,
+) -> ValidationReport:
+    """Layer B (raster): PNG decodes, matches size, and is not blank."""
+    checks: list[CheckResult] = []
+    try:
+        with Image.open(BytesIO(png_bytes)) as image:
+            image.load()
+            actual = image.size
+            colors = image.convert("RGB").getcolors(maxcolors=1_000_000)
+            distinct = len(colors) if colors is not None else 1_000_000
+    except Exception as exc:  # pragma: no cover - depends on Pillow decoding
+        return ValidationReport(
+            layer="image",
+            checks=(
+                CheckResult(
+                    name="png_decodes",
+                    status=CheckStatus.FAILED,
+                    code="png_decode_failed",
+                    detail=str(exc)[:200],
+                ),
+            ),
+        )
+    checks.append(CheckResult(name="png_decodes", status=CheckStatus.PASSED))
+    checks.append(
+        _check(
+            "png_expected_size",
+            actual == (width, height),
+            "png_wrong_size",
+            f"expected={(width, height)} actual={actual}",
+        )
+    )
+    checks.append(_check("png_not_blank", distinct > 16, "png_blank", f"distinct={distinct}"))
+
+    scale_x = width / geometry.canvas.width
+    scale_y = height / geometry.canvas.height
+    bad_box = [
+        label.owner_id
+        for label in geometry.labels
+        if label.rect.x * scale_x < 0
+        or label.rect.y * scale_y < 0
+        or (label.rect.x + label.rect.width) * scale_x > width
+        or (label.rect.y + label.rect.height) * scale_y > height
+    ]
+    checks.append(
+        _check("raster_labels_in_frame", not bad_box, "label_out_of_bounds", str(bad_box))
+    )
+    return ValidationReport(layer="image", checks=tuple(checks))
+
+
+def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport:
+    """Layer C: typed answer program and independent cross-checks."""
+    checks: list[CheckResult] = []
+
+    if spec.program in {"reachable_process", "exists_path_avoiding"}:
+        arguments = dict(spec.arguments)
+        source = str(arguments.get("source_id", ""))
+        target = str(arguments.get("target_id", ""))
+        avoid_value = arguments.get("avoid_id")
+        avoid = [str(avoid_value)] if avoid_value else []
+        primary = reachable(graph, source, target, avoid=avoid)
+        independent = reachable_by_enumeration(graph, source, target, avoid=avoid)
+        checks.append(
+            _check(
+                "reachability_cross_check",
+                primary == independent == spec.answer,
+                "oracle_mismatch",
+                f"bfs={primary} enumeration={independent} answer={spec.answer}",
+            )
+        )
+        if spec.program == "reachable_process":
+            paths = enumerate_process_paths(graph, source, target, max_paths=2)
+            checks.append(
+                _check(
+                    "path_question_unambiguous",
+                    len(paths) <= 1 or spec.answer_type.value == "boolean",
+                    "ambiguous_question",
+                    f"bounded_paths={len(paths)}",
+                )
+            )
+    elif spec.program == "direct_process_connection":
+        args = spec.arguments
+        from pidfactory.domain.graph import direct_connection
+
+        node_a = str(args.get("node_a", ""))
+        node_b = str(args.get("node_b", ""))
+        expected = bool(direct_connection(graph, node_a, node_b))
+        checks.append(
+            _check("direct_connection_oracle", expected == spec.answer, "oracle_mismatch")
+        )
+    elif spec.program == "count_components":
+        from pidfactory.domain.graph import count_components
+        from pidfactory.domain.schema import ComponentType
+
+        expected_count = count_components(
+            graph, ComponentType(str(spec.arguments.get("component_type")))
+        )
+        checks.append(_check("count_oracle", expected_count == spec.answer, "oracle_mismatch"))
+    else:
+        checks.append(CheckResult(name="program_supported", status=CheckStatus.PASSED))
+
+    checks.append(
+        _check(
+            "answer_type_declared",
+            spec.answer_type.value in {"boolean", "integer", "tag"}
+            and len(spec.accepted_answers) >= 1,
+            "oracle_mismatch",
+        )
+    )
+    checks.append(
+        _check(
+            "solution_grounded",
+            bool(spec.solution.strip()) and not spec.solution.lower().startswith("i think"),
+            "oracle_mismatch",
+        )
+    )
+    return ValidationReport(layer="oracle", checks=tuple(checks))
+
+
+def validate_task(
+    task: dict[str, Any],
+    *,
+    spec: QuestionSpec,
+    image_ref: str,
+    seen_fingerprints: set[str] | None = None,
+) -> ValidationReport:
+    """Layer D: task integrity and leakage control."""
+    checks: list[CheckResult] = []
+    question = str(task.get("question", ""))
+    checks.append(_check("question_nonempty", bool(question.strip()), "ambiguous_question"))
+
+    basename = image_ref.rsplit("/", 1)[-1].lower()
+    leak_in_name = False
+    if spec.answer_type.value == "tag":
+        answer_text = str(spec.answer).strip().lower()
+        token = answer_text.replace("-", "")
+        leak_in_name = len(answer_text) >= 4 and (
+            answer_text in basename or token in basename.replace("-", "")
+        )
+    checks.append(_check("no_answer_in_filename", not leak_in_name, "answer_leakage", image_ref))
+
+    forbidden = ("oracle", "solution", "reference answer", "ground truth", "task_id")
+    leak_in_question = [token for token in forbidden if token in question.lower()]
+    checks.append(
+        _check(
+            "no_metadata_in_question",
+            not leak_in_question,
+            "answer_leakage",
+            str(leak_in_question),
+        )
+    )
+
+    if spec.answer_type.value == "boolean":
+        lowered = question.lower()
+        leading_phrases = (
+            "yes or no",
+            "yes/no",
+            "answer yes",
+            "answer no",
+            "reply yes",
+            "reply no",
+        )
+        leading = [phrase for phrase in leading_phrases if phrase in lowered]
+        checks.append(
+            _check(
+                "boolean_question_not_leading",
+                not leading,
+                "ambiguous_question",
+                str(leading),
+            )
+        )
+    else:
+        checks.append(CheckResult(name="boolean_question_not_leading", status=CheckStatus.SKIPPED))
+
+    fingerprint = f"{task.get('diagram_id')}|{spec.program}|{question}"
+    duplicate = seen_fingerprints is not None and fingerprint in seen_fingerprints
+    checks.append(_check("not_near_duplicate", not duplicate, "near_duplicate", fingerprint))
+    if seen_fingerprints is not None:
+        seen_fingerprints.add(fingerprint)
+
+    return ValidationReport(layer="task", checks=tuple(checks))

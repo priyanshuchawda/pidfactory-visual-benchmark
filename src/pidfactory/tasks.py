@@ -1,0 +1,502 @@
+"""Deterministic run generation with bounded attempts and full provenance."""
+
+from __future__ import annotations
+
+import json
+import platform
+import sys
+from collections import Counter
+from dataclasses import dataclass, field
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+from pidfactory.canonical import canonical_hash, sha256_hex
+from pidfactory.config import GENERATOR_VERSION, GeneratorConfig
+from pidfactory.domain.grammar import choose_pattern, compose_graph
+from pidfactory.domain.schema import DiagramGraph
+from pidfactory.errors import GenerationError
+from pidfactory.oracle import QuestionSpec, generate_question
+from pidfactory.pairs import (
+    COUNTERFACTUAL_PATTERNS,
+    PairResult,
+    make_counterfactual_specs,
+    make_counterfactual_variant,
+    make_layout_variant,
+)
+from pidfactory.pipeline import RenderArtifacts, render_graph, validate_artifacts
+from pidfactory.task_schema import BenchmarkTask, build_task
+from pidfactory.validate import ValidationReport, validate_task
+
+
+@dataclass
+class GenerationStats:
+    """Counters recorded for honest acceptance reporting."""
+
+    attempts: int = 0
+    accepted: int = 0
+    rejected: int = 0
+    reject_reason_counts: Counter[str] = field(default_factory=Counter)
+    family_counts: Counter[str] = field(default_factory=Counter)
+    pattern_counts: Counter[str] = field(default_factory=Counter)
+
+    def as_dict(self, max_attempts: int) -> dict[str, Any]:
+        return {
+            "attempts": self.attempts,
+            "accepted": self.accepted,
+            "rejected": self.rejected,
+            "max_attempts": max_attempts,
+            "reject_reason_counts": dict(sorted(self.reject_reason_counts.items())),
+            "family_counts": dict(sorted(self.family_counts.items())),
+            "pattern_counts": dict(sorted(self.pattern_counts.items())),
+        }
+
+
+@dataclass
+class AcceptedTask:
+    """An accepted task together with all artifacts and validator reports."""
+
+    task: BenchmarkTask
+    artifacts: RenderArtifacts
+    reports: dict[str, ValidationReport]
+    task_report: ValidationReport
+
+
+@dataclass
+class RunResult:
+    """Everything needed for validate/report commands and tests."""
+
+    manifest: dict[str, Any]
+    tasks: list[BenchmarkTask]
+    pair_tasks: list[BenchmarkTask]
+    run_dir: Path
+
+
+def _reject(stats: GenerationStats, reason: str, *, detail: str = "") -> dict[str, str]:
+    stats.rejected += 1
+    stats.reject_reason_counts[reason] += 1
+    return {"reason": reason, "detail": detail}
+
+
+def _environment() -> dict[str, str]:
+    library_names = (
+        "cairosvg",
+        "networkx",
+        "pillow",
+        "pydantic",
+        "pyyaml",
+        "rich",
+        "svgwrite",
+        "typer",
+    )
+    libraries: dict[str, str] = {}
+    for name in library_names:
+        try:
+            libraries[name] = version(name)
+        except Exception:  # pragma: no cover - only if a package is missing
+            libraries[name] = "unknown"
+    return {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "generator_version": GENERATOR_VERSION,
+        **libraries,
+    }
+
+
+def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
+    path.write_text(
+        "".join(
+            json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n" for record in records
+        ),
+        encoding="utf-8",
+    )
+
+
+def _all_ok(reports: dict[str, ValidationReport], task_report: ValidationReport) -> bool:
+    return all(report.ok for report in reports.values()) and task_report.ok
+
+
+def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
+    """Generate a complete, validated run under *out_dir*."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    diagrams_dir = out_dir / "diagrams"
+    pairs_dir = out_dir / "pairs"
+    validations_dir = out_dir / "validations"
+    graphs_dir = out_dir / "graphs"
+    for directory in (diagrams_dir, pairs_dir, validations_dir, graphs_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    stats = GenerationStats()
+    accepted: list[AcceptedTask] = []
+    rejected_records: list[dict[str, Any]] = []
+    pair_tasks: list[BenchmarkTask] = []
+    pair_artifacts: list[RenderArtifacts] = []
+    pair_records: list[dict[str, Any]] = []
+    used_diagram_ids: set[str] = set()
+    seen_fingerprints: set[str] = set()
+
+    layout_pair_id: str | None = None
+    counterfactual_pair_id: str | None = None
+    pending_counterfactual: (
+        tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]] | None
+    ) = None
+    counterfactual_changes: tuple[str, ...] = ()
+
+    for attempt_index in range(config.max_attempts):
+        if stats.accepted >= config.count:
+            break
+        stats.attempts += 1
+        pattern = choose_pattern(config.patterns, config.seed, attempt_index)
+        try:
+            graph = compose_graph(pattern, seed=config.seed, attempt_index=attempt_index)
+        except Exception as exc:
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    **_reject(stats, "graph_composition_failed", detail=str(exc)[:200]),
+                }
+            )
+            continue
+
+        if graph.id in used_diagram_ids:
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    **_reject(stats, "near_duplicate", detail=graph.id),
+                }
+            )
+            continue
+
+        pending_counterfactual = None
+        if counterfactual_pair_id is None and pattern in COUNTERFACTUAL_PATTERNS:
+            cf = make_counterfactual_specs(graph)
+            if cf is not None:
+                pending_counterfactual = cf
+
+        spec: QuestionSpec | None
+        if pending_counterfactual is not None:
+            spec = pending_counterfactual[0]
+        else:
+            spec = generate_question(
+                graph,
+                config.families,
+                seed=config.seed,
+                sample_index=attempt_index,
+            )
+        if spec is None:
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    **_reject(stats, "no_applicable_question_family"),
+                }
+            )
+            continue
+
+        try:
+            artifacts = render_graph(
+                graph,
+                svg_width=config.svg_width,
+                svg_height=config.svg_height,
+                font_size=config.font_size,
+                png_width=config.image_width,
+                png_height=config.image_height,
+            )
+        except Exception as exc:
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    **_reject(stats, "render_failed", detail=str(exc)[:200]),
+                }
+            )
+            continue
+
+        reports = validate_artifacts(
+            artifacts,
+            spec,
+            png_width=config.image_width,
+            png_height=config.image_height,
+        )
+        failed_codes = sorted(
+            {code for report in reports.values() for code in report.failed_codes()}
+        )
+        if failed_codes:
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    **_reject(stats, failed_codes[0], detail=",".join(failed_codes)),
+                }
+            )
+            continue
+
+        provisional_task = build_task(
+            graph=graph,
+            spec=spec,
+            geometry=artifacts.geometry,
+            image_ref=f"diagrams/{graph.id}.png",
+            svg_hash=artifacts.svg_hash,
+            png_hash=artifacts.png_hash,
+            seed=config.seed,
+            png_width=config.image_width,
+            png_height=config.image_height,
+        )
+        task_report = validate_task(
+            provisional_task.to_dict(),
+            spec=spec,
+            image_ref=provisional_task.image_ref,
+            seen_fingerprints=seen_fingerprints,
+        )
+        if not task_report.ok:
+            code = task_report.failed_codes()[0]
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    **_reject(stats, code),
+                }
+            )
+            continue
+
+        if not _all_ok(reports, task_report):
+            continue
+
+        task = provisional_task
+
+        if layout_pair_id is None and pattern not in COUNTERFACTUAL_PATTERNS:
+            layout_pair_id = "pair-layout-001"
+            layout_result: PairResult | None = make_layout_variant(
+                artifacts, spec, config, layout_pair_id
+            )
+            if layout_result is not None:
+                task = task.model_copy(
+                    update={"pair_id": layout_pair_id, "pair_type": layout_result.pair_type}
+                )
+                pair_tasks.append(layout_result.task)
+                pair_artifacts.append(layout_result.artifacts)
+                pair_records.append(
+                    _pair_record(
+                        layout_pair_id,
+                        task,
+                        layout_result,
+                        graph_hash_equal=True,
+                        answer_equal=True,
+                    )
+                )
+
+        if pending_counterfactual is not None and counterfactual_pair_id is None:
+            base_spec, variant_spec, mutated_graph, changed_edges = pending_counterfactual
+            if base_spec == spec:
+                counterfactual_pair_id = "pair-topology-001"
+                counterfactual_changes = changed_edges
+                cf_result = make_counterfactual_variant(
+                    mutated_graph,
+                    variant_spec,
+                    config,
+                    counterfactual_pair_id,
+                    changed_edges,
+                )
+                task = task.model_copy(
+                    update={
+                        "pair_id": counterfactual_pair_id,
+                        "pair_type": cf_result.pair_type,
+                    }
+                )
+                pair_tasks.append(cf_result.task)
+                pair_artifacts.append(cf_result.artifacts)
+                pair_records.append(
+                    _pair_record(
+                        counterfactual_pair_id,
+                        task,
+                        cf_result,
+                        graph_hash_equal=False,
+                        answer_equal=False,
+                    )
+                )
+
+        svg_path = diagrams_dir / f"{graph.id}.svg"
+        png_path = diagrams_dir / f"{graph.id}.png"
+        graph_path = graphs_dir / f"{graph.id}.json"
+        svg_path.write_text(artifacts.svg_text, encoding="utf-8")
+        png_path.write_bytes(artifacts.png_bytes)
+        graph_path.write_text(
+            json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, sort_keys=True),
+            encoding="utf-8",
+        )
+
+        combined_report = {
+            "task_id": task.task_id,
+            "diagram_id": graph.id,
+            "layers": {name: report.to_dict() for name, report in reports.items()},
+            "task": task_report.to_dict(),
+            "accepted": True,
+        }
+        (validations_dir / f"{task.task_id}.json").write_text(
+            json.dumps(combined_report, ensure_ascii=False, sort_keys=True, indent=2),
+            encoding="utf-8",
+        )
+
+        accepted.append(
+            AcceptedTask(
+                task=task,
+                artifacts=artifacts,
+                reports=reports,
+                task_report=task_report,
+            )
+        )
+        used_diagram_ids.add(graph.id)
+        stats.accepted += 1
+        stats.family_counts[spec.family.value] += 1
+        stats.pattern_counts[pattern.value] += 1
+
+    if stats.accepted < config.count:
+        raise GenerationError(
+            "attempt_budget_exhausted",
+            f"Generated {stats.accepted}/{config.count} accepted tasks in "
+            f"{stats.attempts}/{config.max_attempts} attempts.",
+            {
+                "reject_reason_counts": dict(sorted(stats.reject_reason_counts.items())),
+            },
+        )
+
+    for pair_task, artifact in zip(pair_tasks, pair_artifacts, strict=True):
+        stem = pair_task.image_ref.rsplit("/", 1)[-1].removesuffix(".png")
+        (pairs_dir / f"{stem}.svg").write_text(artifact.svg_text, encoding="utf-8")
+        (pairs_dir / f"{stem}.png").write_bytes(artifact.png_bytes)
+        (graphs_dir / f"{stem}.json").write_text(
+            json.dumps(
+                artifact.graph.model_dump(mode="json"),
+                ensure_ascii=False,
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+
+    return _finalize(
+        config=config,
+        out_dir=out_dir,
+        stats=stats,
+        accepted=accepted,
+        pair_tasks=pair_tasks,
+        pair_records=pair_records,
+        rejected_records=rejected_records,
+        counterfactual_changes=counterfactual_changes,
+    )
+
+
+def _pair_record(
+    pair_id: str,
+    base_task: BenchmarkTask,
+    result: PairResult,
+    *,
+    graph_hash_equal: bool,
+    answer_equal: bool,
+) -> dict[str, Any]:
+    return {
+        "pair_id": pair_id,
+        "pair_type": result.pair_type,
+        "base_task_id": base_task.task_id,
+        "variant_task_id": result.task.task_id,
+        "base_graph_hash": base_task.provenance.get("graph_hash"),
+        "variant_graph_hash": result.task.provenance.get("graph_hash"),
+        "graph_hash_equal": graph_hash_equal,
+        "answer_equal": answer_equal,
+        "base_answer": base_task.answer,
+        "variant_answer": result.task.answer,
+        "changed_edge_ids": list(result.changed_edge_ids),
+    }
+
+
+def _finalize(
+    *,
+    config: GeneratorConfig,
+    out_dir: Path,
+    stats: GenerationStats,
+    accepted: list[AcceptedTask],
+    pair_tasks: list[BenchmarkTask],
+    pair_records: list[dict[str, Any]],
+    rejected_records: list[dict[str, Any]],
+    counterfactual_changes: tuple[str, ...],
+) -> RunResult:
+    tasks = [entry.task for entry in accepted]
+    _write_jsonl(out_dir / "tasks.jsonl", [task.to_dict() for task in tasks])
+    _write_jsonl(out_dir / "pairs.jsonl", [task.to_dict() for task in pair_tasks])
+    _write_jsonl(out_dir / "rejected.jsonl", rejected_records)
+
+    semantic_hashes = sorted(task.semantic_hash() for task in tasks)
+    render_hashes = sorted(entry.artifacts.png_hash for entry in accepted)
+    manifest: dict[str, Any] = {
+        "schema_version": "1.0",
+        "generator_version": GENERATOR_VERSION,
+        "config": config.snapshot(),
+        "counts": stats.as_dict(config.max_attempts),
+        "pairs": pair_records,
+        "counterfactual_changed_edge_ids": list(counterfactual_changes),
+        "diversity": {
+            "distinct_graphs": len({task.provenance.get("graph_hash") for task in tasks}),
+            "distinct_question_families": len({task.question_family for task in tasks}),
+            "distinct_patterns": len(stats.pattern_counts),
+        },
+        "canonical": {
+            "semantic_hash": canonical_hash(semantic_hashes),
+            "render_hash": canonical_hash(render_hashes),
+            "content_includes_timestamps": False,
+        },
+        "environment": _environment(),
+    }
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+    manifest_bytes = (out_dir / "manifest.json").read_bytes()
+    manifest["manifest_sha256"] = sha256_hex(manifest_bytes)
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+    return RunResult(
+        manifest=manifest,
+        tasks=tasks,
+        pair_tasks=pair_tasks,
+        run_dir=out_dir,
+    )
+
+
+def load_tasks(run_dir: Path) -> list[BenchmarkTask]:
+    """Load accepted tasks from an existing run."""
+    from pidfactory.task_schema import BenchmarkTask as TaskModel
+
+    records = [
+        json.loads(line)
+        for line in (run_dir / "tasks.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    return [TaskModel.model_validate(record) for record in records]
+
+
+def load_manifest(run_dir: Path) -> dict[str, Any]:
+    """Load and minimally check a run manifest."""
+    path = run_dir / "manifest.json"
+    if not path.is_file():
+        raise GenerationError("manifest_missing", "manifest.json not found in run directory.")
+    loaded: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if loaded.get("schema_version") != "1.0":
+        raise GenerationError("manifest_unsupported", "Unsupported manifest schema version.")
+    return loaded
+
+
+__all__ = [
+    "AcceptedTask",
+    "GenerationStats",
+    "RunResult",
+    "generate_run",
+    "load_manifest",
+    "load_tasks",
+]

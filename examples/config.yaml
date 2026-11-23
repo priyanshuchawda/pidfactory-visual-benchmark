@@ -1,0 +1,26 @@
+schema_version: "1.0"
+seed: 42
+count: 12
+max_attempts: 120
+patterns:
+  - transfer
+  - split_merge
+  - bypass
+  - measurement_control
+  - exchanger_bypass
+  - crossing
+families:
+  - count
+  - tag
+  - direct
+  - path
+  - bypass
+  - branch
+  - instrument
+  - control
+  - crossing
+image_width: 1600
+image_height: 1000
+svg_width: 1200
+svg_height: 750
+font_size: 14

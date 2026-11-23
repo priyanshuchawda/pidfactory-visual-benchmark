@@ -1,11 +1,124 @@
 # PIDFactory
 
-Deterministic, image-grounded P&ID visual benchmark factory.
+Deterministic, graph-grounded P&ID **visual benchmark generator** for synthetic visual-reasoning evaluation. Generation, validation, mock scoring and reporting run locally without API keys or network access.
 
-> **Status:** Foundation in progress. See `docs/EXECUTION_PLAN.md` and `docs/DECISIONS.md`.
+> **Safety:** These are original synthetic schematics for benchmarking. They are **not** engineering designs and make no claim of industrial safety, standards certification, or operational validity.
 
-The factory will generate synthetic P&ID-like diagrams, executable questions and reference answers from a typed graph, validate the rendered evidence independently, and score optional model adapters. All generation and validation is offline by default.
+## Quick start (Windows PowerShell)
 
-Install and smoke commands will be added here once verified against the real implementation.
+Verified with Python 3.13.17, uv 0.13.9, Windows 11, and the versions in `uv.lock`:
 
-**Safety:** Synthetic test material only — not for engineering design, construction, commissioning, or operation.
+```powershell
+py -3.13 --version
+uv python install 3.13
+uv sync --locked --dev
+uv run pidfactory --help
+uv run pidfactory doctor
+uv run pidfactory demo --offline --seed 42 --out runs/demo
+uv run pidfactory validate --run runs/demo
+uv run pidfactory evaluate --run runs/demo --provider mock --out runs/demo/evaluations/mock
+uv run pidfactory report --run runs/demo
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+```
+
+`python -m pidfactory ...` is equivalent to `pidfactory ...` after `uv sync`.
+
+## What the demo produces
+
+```text
+runs/demo/
+  manifest.json                 counts, diversity, canonical hashes, environment
+  tasks.jsonl                   one JSON object per benchmark task
+  graphs/*.json                 persisted semantic graphs for independent re-validation
+  diagrams/*.svg, *.png         rendered source and evaluation images
+  pairs/*.svg, *.png, *.json    layout-invariant and topology-counterfactual variants
+  validations/*.json            per-task four-layer validation reports
+  validation_report.json        result of the independent `validate` command
+  evaluations/mock/             responses.jsonl, failures.jsonl, metrics.json, metrics.csv
+  report/index.html             local static report with a MOCK DATA banner
+```
+
+Run `generate` for a larger, reproducible run:
+
+```powershell
+uv run pidfactory generate --config examples/config.yaml --seed 42 --count 30 --out runs/sample
+uv run pidfactory validate --run runs/sample
+uv run pidfactory report --run runs/sample
+```
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `pidfactory doctor` | Inspect Python, libraries, Cairo PNG smoke test, fonts; no network calls |
+| `pidfactory generate --config ... --seed ... --count ... --out ...` | Generate and validate a run with a finite attempt budget |
+| `pidfactory validate --run ...` | Independently rerun graph/geometry/image/oracle/task validation |
+| `pidfactory inspect --run ... --task <id>` | Print task provenance, oracle program and pair summary |
+| `pidfactory evaluate --run ... --provider mock --out ...` | Deterministic fake responses through the real scoring pipeline |
+| `pidfactory report --run ...` | Build local HTML/JSON/CSV report and example gallery |
+| `pidfactory demo --offline --seed ... --out ...` | Generate → validate → mock-evaluate → report end to end |
+| `pidfactory self-test` | Replay every pattern, render SVG/PNG and check determinism |
+
+Structured failures are printed as JSON with a stable `error.code` and a nonzero exit code. Important codes include `attempt_budget_exhausted`, `validation_failed`, `live_provider_not_permitted`, and `budget_exceeded`.
+
+## Benchmark design
+
+- Six synthetic pattern families: transfer, split/merge, bypass, measurement/control, exchanger bypass, and explicit line crossing.
+- Typed semantic graph with separate process, measurement and signal edge classes. A crossing coordinate is **not** a junction.
+- Project-owned simplified symbols and legend; no proprietary standards figures are copied.
+- Nine executable question families with graph-derived answers: count, tag, direct connection, path/reachability, bypass, branch, instrument, control, and crossing.
+- Four validation layers: semantic graph, SVG geometry + raster QA, oracle cross-checks, and task/leakage integrity.
+- Canonical hashing excludes timestamps and run paths. The same seed/config/code/graphics stack reproduces semantic, render and task hashes.
+- Layout-invariant pairs mirror the drawing while preserving the answer; topology counterfactuals remove one bypass branch and flip the answer.
+
+## Interpreting evaluation results
+
+`evaluate --provider mock` produces **fake deterministic responses**, not model results. `metrics.json` reports:
+
+- `label`: always `MOCK` for this adapter.
+- `model`: `mock/deterministic-v1`.
+- `denominators.scored`: correct + incorrect only.
+- `denominators.excluded`: abstentions, invalid responses and request errors.
+- `accuracy_scored`: correct / scored, or `null` when nothing is scored.
+- `state_counts`: correct, incorrect, abstain, invalid_response, request_error, unscorable.
+- `real_models_evaluated`: `0`, with the explicit statement `No real multimodal models were evaluated in this run.`
+
+The mock answer pattern is deterministic by task index: correct, wrong, abstain, malformed, simulated request error, then repeat. It exists to exercise every scoring branch and to prove that wrong, abstain, invalid and error responses are separated from correct answers.
+
+Do not interpret mock accuracy as a measurement of any VLM.
+
+## Optional live model evaluation
+
+This build intentionally bundles **no live provider SDK adapter**. Live evaluation requires all of:
+
+```powershell
+uv run pidfactory evaluate --run runs/sample --provider <provider> --model <model-id> --allow-network --allow-spend --max-usd 1.00
+```
+
+Without all three flags, the command fails before any network call with `live_provider_not_permitted`. Even with them, the current placeholder adapter fails with `live_provider_adapter_unavailable`. Implement and audit a provider-specific adapter, including response schema, cost accounting, retries and privacy review, before any paid evaluation. Never put API keys in command-line arguments or commit `.env` files.
+
+## Reported evidence and known gaps
+
+- Verified commands, exit codes, hashes, counts and artifact paths are recorded in `docs/VALIDATION_EVIDENCE.md`.
+- Static checks and 47 tests pass locally; CI runs the same gates plus an offline demo and validation.
+- A contact sheet for one image per pattern is generated for human audit. The coding agent could not view images directly in this environment, so **human visual sign-off is still required**; automated geometry and raster QA passed but do not certify legibility.
+- pyDEXPI is permitted by the owner (`docs/DECISIONS.md`, ADR-001) but is not bundled: the current deterministic, project-owned graph format already satisfies the P0/P1 requirements.
+- Live model adapters, cost cache, human domain-review coverage, and standards certification are not implemented or claimed.
+
+## Repository layout
+
+```text
+src/pidfactory/domain/     typed schema, graph queries, patterns, seeding, legend
+src/pidfactory/layout/     geometry, planner, orthogonal routing
+src/pidfactory/...         config, oracle, validators, renderer, pairs, tasks, evaluation, report, CLI
+tests/unit/                focused unit tests
+tests/property/            Hypothesis and metamorphic tests
+tests/integration/         CLI end-to-end tests
+tests/negative/            real graph/SVG/image mutations with expected rejection codes
+docs/VALIDATION_EVIDENCE.md  actual run evidence
+```
+
+See `docs/DECISIONS.md`, `docs/EXECUTION_PLAN.md`, and `docs/LIBRARY_NOTICES.md` for scope and dependency decisions.
