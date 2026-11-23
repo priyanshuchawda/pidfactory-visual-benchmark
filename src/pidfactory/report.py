@@ -10,7 +10,7 @@ from typing import Any
 
 from pidfactory.errors import ValidationError
 from pidfactory.shortcuts import screen_shortcuts
-from pidfactory.tasks import load_manifest, load_tasks
+from pidfactory.tasks import load_manifest, load_pair_tasks, load_tasks
 
 
 def _load_metrics(eval_dirs: list[Path]) -> list[dict[str, Any]]:
@@ -163,7 +163,7 @@ def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None =
     quota = manifest.get("family_quota", {})
     family_html = _family_rows(quota)
     pair_html, pair_metrics = _pair_details(eval_dirs)
-    shortcut = screen_shortcuts(tasks)
+    shortcut = screen_shortcuts([*tasks, *load_pair_tasks(run_dir)])
     difficulty_proxy = _difficulty_proxy(tasks)
     difficulty_rows = "\n".join(
         f"<tr><td>{html.escape(key)}</td><td>{item['min']}</td><td>{item['max']}</td>"
@@ -248,7 +248,8 @@ Mock labels below are deterministic fake responses used only to exercise the sco
 <h2>Difficulty proxy and shortcut screen</h2>
 <p class="small">Difficulty values are a structural proxy computed from the synthetic
 graph and question demands. They are not calibrated human or model difficulty.
-The no-image screen is necessary but not sufficient evidence that visual reasoning is required.</p>
+The no-image screen covers main tasks and scored pair variants and is necessary but not
+sufficient evidence that visual reasoning is required.</p>
 <table>
 <tr><th>Factor</th><th>Min</th><th>Max</th><th>Mean</th></tr>
 {difficulty_rows}

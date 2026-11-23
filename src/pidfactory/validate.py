@@ -11,6 +11,7 @@ from collections import Counter
 from enum import StrEnum
 from io import BytesIO
 from typing import Any
+from xml.etree import ElementTree
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from pidfactory.domain.graph import process_projection
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.domain.symbol_legend import SYMBOL_LEGEND_VERSION
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
 from pidfactory.layout.quality import FATAL_VISUAL_CODES
 from pidfactory.oracle import QuestionSpec, normalize_answer
@@ -40,6 +42,7 @@ REJECTION_CODES = {
     "junction_not_rendered",
     "line_style_ambiguous",
     "label_out_of_bounds",
+    "raster_text_route_collision",
     "component_out_of_bounds",
     "svg_parse_failed",
     "missing_svg_text",
@@ -380,13 +383,16 @@ def validate_geometry(
             )
         )
 
-    checks.append(
-        _check(
-            "svg_has_viewbox",
-            "viewBox" in svg_text and str(int(width)) in svg_text,
-            "svg_parse_failed",
-        )
-    )
+    view_box_ok = False
+    try:
+        root = ElementTree.fromstring(svg_text)
+        parts = (root.get("viewBox") or "").replace(",", " ").split()
+        if len(parts) == 4:
+            values = [float(part) for part in parts]
+            view_box_ok = values[2] > 0 and values[3] > 0
+    except (ElementTree.ParseError, ValueError):
+        view_box_ok = False
+    checks.append(_check("svg_has_viewbox", view_box_ok, "svg_parse_failed"))
 
     return ValidationReport(layer="geometry", checks=tuple(checks))
 
@@ -397,6 +403,7 @@ def validate_image(
     width: int,
     height: int,
     geometry: GeometryIR,
+    view_box: ViewBox | None = None,
 ) -> ValidationReport:
     """Layer B (raster): PNG decodes, matches size, and is not blank."""
     checks: list[CheckResult] = []
@@ -429,15 +436,23 @@ def validate_image(
     )
     checks.append(_check("png_not_blank", distinct > 16, "png_blank", f"distinct={distinct}"))
 
-    scale_x = width / geometry.canvas.width
-    scale_y = height / geometry.canvas.height
+    frame = view_box or compute_content_view_box(geometry, png_width=width, png_height=height)
+    scale_x = width / frame.width
+    scale_y = height / frame.height
+
+    def pixel_x(value: float) -> float:
+        return (value - frame.x) * scale_x
+
+    def pixel_y(value: float) -> float:
+        return (value - frame.y) * scale_y
+
     bad_box = [
         label.owner_id
         for label in geometry.labels
-        if label.rect.x * scale_x < 0
-        or label.rect.y * scale_y < 0
-        or (label.rect.x + label.rect.width) * scale_x > width
-        or (label.rect.y + label.rect.height) * scale_y > height
+        if pixel_x(label.rect.x) < 0
+        or pixel_y(label.rect.y) < 0
+        or pixel_x(label.rect.x + label.rect.width) > width
+        or pixel_y(label.rect.y + label.rect.height) > height
     ]
     checks.append(
         _check("raster_labels_in_frame", not bad_box, "label_out_of_bounds", str(bad_box))
@@ -451,10 +466,10 @@ def validate_image(
         unreadable: list[str] = []
         for label in geometry.labels:
             rect = label.rect
-            left = max(0, int(rect.x * scale_x) - 2)
-            top = max(0, int(rect.y * scale_y) - 2)
-            right = min(gray.width, int((rect.x + rect.width) * scale_x) + 2)
-            bottom = min(gray.height, int((rect.y + rect.height) * scale_y) + 2)
+            left = max(0, int(pixel_x(rect.x)) - 2)
+            top = max(0, int(pixel_y(rect.y)) - 2)
+            right = min(gray.width, int(pixel_x(rect.x + rect.width)) + 2)
+            bottom = min(gray.height, int(pixel_y(rect.y + rect.height)) + 2)
             if right <= left or bottom <= top:
                 unreadable.append(label.owner_id)
                 continue

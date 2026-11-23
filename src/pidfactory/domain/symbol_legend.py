@@ -40,8 +40,8 @@ COMPONENT_CAPTION: dict[ComponentType, str] = {
     ComponentType.VALVE: "Valve",
     ComponentType.CONTROL_VALVE: "Control valve",
     ComponentType.EXCHANGER: "Exchanger",
-    ComponentType.INLET: "Process inlet",
-    ComponentType.OUTLET: "Process outlet",
+    ComponentType.INLET: "Off-page process boundary (inlet)",
+    ComponentType.OUTLET: "Off-page process boundary (outlet)",
     ComponentType.PRESSURE_TRANSMITTER: "Pressure transmitter",
     ComponentType.CONTROLLER: "Controller",
 }
@@ -51,7 +51,8 @@ LEGEND_TEXT: tuple[str, ...] = (
     "Green dotted: measurement association",
     "Blue dashed: control signal",
     "Filled dot = connected junction",
-    "Small X = line crossing, NOT connected",
+    "Open circle = line crossing, NOT connected",
+    "Double bar = off-page process boundary; pipe ends at outer bar",
     "Design arrows show the declared drawing direction only",
     "SYNTHETIC — NOT FOR ENGINEERING USE",
 )

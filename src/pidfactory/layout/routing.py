@@ -23,6 +23,7 @@ from pidfactory.layout.geometry import (
     compute_crossings,
     estimate_text_width,
     segment_intersection,
+    segment_rect_overlap_midpoint,
 )
 from pidfactory.layout.planner import pattern_waypoints, plan_boxes, plan_junctions
 
@@ -31,6 +32,8 @@ _MIN_PORT_STUB = 4.0
 _ROUTE_CLEARANCE = 10.0
 _HARD_HIT_TOLERANCE = 2.0
 _LABEL_PADDING = 2.0
+_OWNER_CONTACT_RADIUS = 18.0
+_CROSSING_LABEL_CLEARANCE = 10.0
 _CANVAS_MARGIN = 6.0
 _MAX_ASTAR_EXPANSIONS = 12_000
 
@@ -507,11 +510,56 @@ def _rect_hits_segment(rect: Rect, segment: Segment) -> bool:
     return False
 
 
+def _owner_anchor_points(
+    graph: DiagramGraph,
+    owner_id: str,
+    junctions: dict[str, Point],
+    port_points: dict[str, Point],
+) -> tuple[Point, ...]:
+    """Points where the owner is allowed to touch its own label."""
+    anchors: list[Point] = []
+    if owner_id in junctions:
+        anchors.append(junctions[owner_id])
+    for port in graph.port_map().values():
+        if port.component_id == owner_id and port.id in port_points:
+            anchors.append(port_points[port.id])
+    return tuple(anchors)
+
+
+def _label_segment_penalty(
+    graph: DiagramGraph,
+    owner_id: str,
+    anchors: tuple[Point, ...],
+    rect: Rect,
+    segments: tuple[Segment, ...],
+) -> int:
+    """Count route strokes a label would obscure beyond its own attachment."""
+    penalty = 0
+    for segment in segments:
+        if not _rect_hits_segment(rect, segment):
+            continue
+        connection = graph.connection_map()[segment.edge_id]
+        owners = {
+            graph.endpoint_owner_id(connection.source),
+            graph.endpoint_owner_id(connection.target),
+        }
+        if owner_id in owners:
+            overlap = segment_rect_overlap_midpoint(rect, segment)
+            if overlap is not None and any(
+                overlap.distance_to(anchor) <= _OWNER_CONTACT_RADIUS for anchor in anchors
+            ):
+                continue
+        penalty += 1
+    return penalty
+
+
 def _place_labels(
     graph: DiagramGraph,
     boxes: dict[str, Rect],
     junctions: dict[str, Point],
     segments: tuple[Segment, ...],
+    crossings: tuple[CrossingPoint, ...],
+    port_points: dict[str, Point],
     font_size: int,
     canvas: Rect,
 ) -> tuple[tuple[LabelBox, ...], int, tuple[str, ...]]:
@@ -529,6 +577,7 @@ def _place_labels(
         width = estimate_text_width(tag, font_size)
         height = 18.0
         candidates = _label_candidates(owner_box, width, height, canvas)
+        anchors = _owner_anchor_points(graph, owner_id, junctions, port_points)
         if not candidates:
             conflicts.append(owner_id)
             placed.append(LabelBox(text=tag, rect=owner_box, owner_id=owner_id))
@@ -555,15 +604,18 @@ def _place_labels(
                     Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0), padding=_LABEL_PADDING
                 )
             )
+            penalty += _label_segment_penalty(graph, owner_id, anchors, rect, segments)
             penalty += sum(
                 1
-                for segment in segments
-                if owner_id
-                not in {
-                    graph.endpoint_owner_id(graph.connection_map()[segment.edge_id].source),
-                    graph.endpoint_owner_id(graph.connection_map()[segment.edge_id].target),
-                }
-                and _rect_hits_segment(rect, segment)
+                for crossing in crossings
+                if rect.overlaps(
+                    Rect(
+                        crossing.point.x - _CROSSING_LABEL_CLEARANCE,
+                        crossing.point.y - _CROSSING_LABEL_CLEARANCE,
+                        2 * _CROSSING_LABEL_CLEARANCE,
+                        2 * _CROSSING_LABEL_CLEARANCE,
+                    )
+                )
             )
             if best_penalty is None or penalty < best_penalty:
                 best_penalty = penalty
@@ -720,8 +772,16 @@ def build_geometry(
         routes[connection.id] = points
         segments.extend(_segments(points, connection.id, connection.kind))
 
+    raw_crossings = compute_crossings(tuple(segments), junctions)
     labels, label_retries, label_conflicts = _place_labels(
-        graph, boxes, junctions, tuple(segments), font_size, canvas
+        graph,
+        boxes,
+        junctions,
+        tuple(segments),
+        raw_crossings,
+        port_points,
+        font_size,
+        canvas,
     )
     diagnostics["label_retries"] = label_retries
     diagnostics["label_conflicts"] = list(label_conflicts)
@@ -730,7 +790,6 @@ def build_geometry(
     assert isinstance(evaluations_total, int) and isinstance(expansions_total, int)
     diagnostics["routing_work_units"] = evaluations_total + expansions_total
 
-    raw_crossings = compute_crossings(tuple(segments), junctions)
     declared = graph.metadata.get("crossing_ids", [])
     declared_ids = (
         [item for item in declared if isinstance(item, str)] if isinstance(declared, list) else []

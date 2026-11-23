@@ -33,6 +33,23 @@ def test_tag_renamed_graph_is_one_topology_class() -> None:
     assert summary["tag_distinct_is_topology_distinct"] is False
 
 
+def test_layout_variation_is_counted_separately_from_topology() -> None:
+    original = compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0)
+    hints = original.metadata.get("layout_hints", {})
+    moved_hints = {
+        key: [float(value[0]) + 80, float(value[1]) + 60]
+        for key, value in hints.items()
+        if isinstance(value, (list, tuple)) and len(value) == 2
+    }
+    moved = original.model_copy(
+        update={"metadata": {**original.metadata, "layout_hints": moved_hints}}
+    )
+    summary = diversity_summary([original, moved], graph_hashes=["a", "b"])
+    assert summary["topology_distinct_graph_count"] == 1
+    assert summary["layout_distinct_graph_count"] == 2
+    assert summary["topology_and_layout_distinct_count"] == 2
+
+
 def test_hard_negative_pairs_share_a_coarse_signature() -> None:
     graphs = [
         compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0),
@@ -76,6 +93,42 @@ def test_edge_kind_change_is_a_distinct_topology() -> None:
     )
     summary = diversity_summary([original, changed], graph_hashes=["a", "b"])
     assert summary["topology_distinct_graph_count"] == 2
+
+
+def test_tag_regularity_detects_arithmetic_sequences() -> None:
+    from pidfactory.domain.schema import Component, ComponentType, Port
+
+    def tagged(value: int) -> Component:
+        return Component(
+            id=f"C{value}",
+            type=ComponentType.VALVE,
+            tag=f"XV-{value:03d}",
+            ports=(
+                Port(
+                    id=f"C{value}-in", component_id=f"C{value}", role="process_in", medium="process"
+                ),
+            ),
+        )
+
+    graphs = [
+        compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0).model_copy(
+            update={"components": (tagged(101), tagged(102), tagged(103))}
+        )
+    ]
+    regularity = diversity_summary(graphs, graph_hashes=["regular"])["tag_regularity"]
+    assert regularity["arithmetic_sequences"]
+    assert regularity["arithmetic_sequences"][0]["step"] == 1
+    assert regularity["numeric_suffix_fraction"] == 1.0
+    assert "not a VLM test" in regularity["limitation"]
+
+
+def test_structural_distributions_are_present_and_scoped() -> None:
+    graph = compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0)
+    distributions = diversity_summary([graph], graph_hashes=["one"])["structural_distributions"]
+    assert distributions["degree_histogram"]
+    assert distributions["longest_path_depth_histogram"]
+    assert distributions["declared_crossing_count_histogram"]
+    assert "not calibrated to VLM difficulty" in distributions["limitation"]
 
 
 def test_analyze_diversity_cli_writes_honest_counts(tmp_path: Path) -> None:

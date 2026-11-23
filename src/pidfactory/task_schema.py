@@ -10,6 +10,7 @@ from pidfactory.canonical import canonical_hash
 from pidfactory.config import GENERATOR_VERSION
 from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.schema import DiagramGraph
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
 from pidfactory.oracle import QuestionSpec
 
@@ -61,20 +62,29 @@ def _image_regions(
     *,
     png_width: int,
     png_height: int,
+    view_box: ViewBox | None = None,
 ) -> list[dict[str, Any]]:
-    scale_x = png_width / geometry.canvas.width
-    scale_y = png_height / geometry.canvas.height
+    frame = view_box or compute_content_view_box(
+        geometry, png_width=png_width, png_height=png_height
+    )
+    scale_x = png_width / frame.width
+    scale_y = png_height / frame.height
+
+    def pixel(point_x: float, point_y: float) -> tuple[float, float]:
+        return ((point_x - frame.x) * scale_x, (point_y - frame.y) * scale_y)
+
     regions: list[dict[str, Any]] = []
     for owner_id in sorted(set(spec.component_ids)):
         box = geometry.component_boxes.get(owner_id)
         if box is None:
             continue
+        left, top = pixel(box.x, box.y)
         regions.append(
             {
                 "owner_id": owner_id,
                 "box": [
-                    round(box.x * scale_x, 2),
-                    round(box.y * scale_y, 2),
+                    round(left, 2),
+                    round(top, 2),
                     round(box.width * scale_x, 2),
                     round(box.height * scale_y, 2),
                 ],
@@ -99,12 +109,13 @@ def _image_regions(
             continue
         half_width = 12.0 * scale_x
         half_height = 12.0 * scale_y
+        left, top = pixel(point.x - 12.0, point.y - 12.0)
         regions.append(
             {
                 "owner_id": owner_id,
                 "box": [
-                    round((point.x - 12.0) * scale_x, 2),
-                    round((point.y - 12.0) * scale_y, 2),
+                    round(left, 2),
+                    round(top, 2),
                     round(2 * half_width, 2),
                     round(2 * half_height, 2),
                 ],
@@ -132,6 +143,7 @@ def build_task(
     task_id_suffix: str = "",
     rewrite_history: list[dict[str, object]] | None = None,
     complexity: dict[str, object] | None = None,
+    view_box: ViewBox | None = None,
 ) -> BenchmarkTask:
     """Build a canonical task record from validated artifacts."""
     base_key = f"{graph.id}|{spec.family.value}|{spec.program}|{spec.prompt}|{spec.answer}"
@@ -140,6 +152,9 @@ def build_task(
         task_id = f"{task_id}-{task_id_suffix}"
     path = image_ref.replace("\\", "/")
     diagram_id = path.rsplit("/", 1)[-1].removesuffix(".png")
+    frame = view_box or compute_content_view_box(
+        geometry, png_width=png_width, png_height=png_height
+    )
     return BenchmarkTask(
         task_id=task_id,
         diagram_id=diagram_id,
@@ -156,7 +171,7 @@ def build_task(
             "component_ids": list(spec.component_ids),
             "edge_ids": list(spec.edge_ids),
             "image_regions": _image_regions(
-                geometry, spec, png_width=png_width, png_height=png_height
+                geometry, spec, png_width=png_width, png_height=png_height, view_box=frame
             ),
         },
         validation={
@@ -173,6 +188,7 @@ def build_task(
             "profile": graph.profile,
             "image_profile": render_profile,
             "legend_version": graph.legend_version,
+            "view_box": list(frame.as_tuple()),
             "pattern_id": graph.pattern_id.value,
             "rule_profile": graph.metadata.get("rule_profile", ""),
             "rewrite_history": rewrite_history or [],

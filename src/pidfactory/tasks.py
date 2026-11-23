@@ -27,7 +27,7 @@ from pidfactory.domain.grammar import (
     compose_graph_detailed,
 )
 from pidfactory.domain.rewrites import RULE_PROFILE
-from pidfactory.domain.schema import DiagramGraph, QuestionFamily
+from pidfactory.domain.schema import Connection, DiagramGraph, QuestionFamily
 from pidfactory.errors import GenerationError
 from pidfactory.layout.quality import VisualQualityReport
 from pidfactory.oracle import QuestionSpec, generate_question
@@ -49,6 +49,8 @@ from pidfactory.task_schema import BenchmarkTask, build_task
 from pidfactory.validate import ValidationReport, validate_task
 
 LAYOUT_CANDIDATES: tuple[str, ...] = ("base", "alt-a", "alt-b", "alt-c")
+MAX_LAYOUT_PAIRS = 5
+MAX_TOPOLOGY_PAIRS = 5
 CounterfactualSpecs = tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]]
 
 
@@ -212,8 +214,8 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         targets=family_targets(config.count, config.families) if config.balance_families else {}
     )
 
-    layout_pair_id: str | None = None
-    counterfactual_pair_id: str | None = None
+    layout_pair_count = 0
+    counterfactual_pair_count = 0
     pending_counterfactual: (
         tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]] | None
     ) = None
@@ -297,7 +299,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 layout_key=layout_key,
             )
             candidate_counterfactual = None
-            if counterfactual_pair_id is None:
+            if counterfactual_pair_count < MAX_TOPOLOGY_PAIRS:
                 cf = make_counterfactual_specs(candidate_graph)
                 if cf is not None:
                     candidate_counterfactual = cf
@@ -316,7 +318,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             if candidate_spec is None:
                 layout_reasons.append(f"{layout_key}:no_applicable_question_family")
                 continue
-            if candidate_counterfactual is None and quota.is_retryable_miss(
+            if quota.is_retryable_miss(
                 candidate_spec.family.value, preferred_value, stats.family_counts
             ):
                 quota_miss_family = candidate_spec.family.value
@@ -421,6 +423,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             render_profile=config.image_profile,
             rewrite_history=rewrite_history,
             complexity=complexity.as_dict(),
+            view_box=artifacts.view_box,
         )
         task_report = validate_task(
             provisional_task.to_dict(),
@@ -450,8 +453,8 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         staged_pair_artifacts: list[RenderArtifacts] = []
         staged_pair_records: list[dict[str, Any]] = []
         staged_pair_quality: list[VisualQualityReport] = []
-        if layout_pair_id is None and pattern not in COUNTERFACTUAL_PATTERNS:
-            candidate_pair_id = "pair-layout-001"
+        if layout_pair_count < MAX_LAYOUT_PAIRS and pattern not in COUNTERFACTUAL_PATTERNS:
+            candidate_pair_id = f"pair-layout-{layout_pair_count + 1:03d}"
             layout_result: PairResult | None = make_layout_variant(
                 artifacts, spec, config, candidate_pair_id
             )
@@ -480,33 +483,35 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     )
                     quality_reports.pop(svg_ref, None)
                     continue
-                layout_pair_id = candidate_pair_id
+                layout_pair_count += 1
                 pair_updates.update(
-                    {"pair_id": layout_pair_id, "pair_type": layout_result.pair_type}
+                    {"pair_id": candidate_pair_id, "pair_type": layout_result.pair_type}
                 )
                 staged_pair_tasks.append(layout_result.task)
                 staged_pair_artifacts.append(layout_result.artifacts)
                 staged_pair_records.append(
                     _pair_record(
-                        layout_pair_id,
+                        candidate_pair_id,
                         task,
                         layout_result,
+                        artifacts.graph,
                         graph_hash_equal=True,
                         answer_equal=True,
                     )
                 )
                 staged_pair_quality.append(pair_quality)
 
-        if pending_counterfactual is not None and counterfactual_pair_id is None:
+        if pending_counterfactual is not None and counterfactual_pair_count < MAX_TOPOLOGY_PAIRS:
             base_spec, variant_spec, mutated_graph, changed_edges = pending_counterfactual
             if base_spec == spec:
-                candidate_pair_id = "pair-topology-001"
+                candidate_pair_id = f"pair-topology-{counterfactual_pair_count + 1:03d}"
                 cf_result = make_counterfactual_variant(
                     mutated_graph,
                     variant_spec,
                     config,
                     candidate_pair_id,
                     changed_edges,
+                    view_box=artifacts.view_box,
                 )
                 variant_ref = f"pairs/{cf_result.task.diagram_id}.svg"
                 pair_quality = audit_artifact_quality(
@@ -532,18 +537,19 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     )
                     quality_reports.pop(svg_ref, None)
                     continue
-                counterfactual_pair_id = candidate_pair_id
-                counterfactual_changes = changed_edges
+                counterfactual_pair_count += 1
+                counterfactual_changes = (*counterfactual_changes, *changed_edges)
                 pair_updates.update(
-                    {"pair_id": counterfactual_pair_id, "pair_type": cf_result.pair_type}
+                    {"pair_id": candidate_pair_id, "pair_type": cf_result.pair_type}
                 )
                 staged_pair_tasks.append(cf_result.task)
                 staged_pair_artifacts.append(cf_result.artifacts)
                 staged_pair_records.append(
                     _pair_record(
-                        counterfactual_pair_id,
+                        candidate_pair_id,
                         task,
                         cf_result,
+                        artifacts.graph,
                         graph_hash_equal=False,
                         answer_equal=False,
                     )
@@ -640,26 +646,69 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
     )
 
 
+def _connection_detail(connection: Connection) -> dict[str, object]:
+    """Serialize one exact semantic edge for a persisted pair diff."""
+    return {
+        "id": connection.id,
+        "kind": connection.kind.value,
+        "source": {"kind": connection.source.kind, "id": connection.source.id},
+        "target": {"kind": connection.target.kind, "id": connection.target.id},
+        "design_direction": connection.design_direction,
+        "service": connection.service,
+    }
+
+
+def _exact_graph_diff(base: DiagramGraph, variant: DiagramGraph) -> dict[str, object]:
+    """Persist exact removed/added edges and node sets, never a prose summary."""
+    base_edges = {edge.id: edge for edge in base.connections}
+    variant_edges = {edge.id: edge for edge in variant.connections}
+    removed = sorted(set(base_edges) - set(variant_edges))
+    added = sorted(set(variant_edges) - set(base_edges))
+    base_components = {item.id for item in base.components}
+    variant_components = {item.id for item in variant.components}
+    base_junctions = {item.id for item in base.junctions}
+    variant_junctions = {item.id for item in variant.junctions}
+    return {
+        "removed_connections": [_connection_detail(base_edges[key]) for key in removed],
+        "added_connections": [_connection_detail(variant_edges[key]) for key in added],
+        "removed_component_ids": sorted(base_components - variant_components),
+        "added_component_ids": sorted(variant_components - base_components),
+        "removed_junction_ids": sorted(base_junctions - variant_junctions),
+        "added_junction_ids": sorted(variant_junctions - base_junctions),
+    }
+
+
 def _pair_record(
     pair_id: str,
     base_task: BenchmarkTask,
     result: PairResult,
+    base_graph: DiagramGraph,
     *,
     graph_hash_equal: bool,
     answer_equal: bool,
 ) -> dict[str, Any]:
+    variant_task = result.task
     return {
         "pair_id": pair_id,
         "pair_type": result.pair_type,
         "base_task_id": base_task.task_id,
-        "variant_task_id": result.task.task_id,
+        "variant_task_id": variant_task.task_id,
         "base_graph_hash": base_task.provenance.get("graph_hash"),
-        "variant_graph_hash": result.task.provenance.get("graph_hash"),
+        "variant_graph_hash": variant_task.provenance.get("graph_hash"),
         "graph_hash_equal": graph_hash_equal,
         "answer_equal": answer_equal,
         "base_answer": base_task.answer,
-        "variant_answer": result.task.answer,
+        "variant_answer": variant_task.answer,
         "changed_edge_ids": list(result.changed_edge_ids),
+        "base_image_ref": base_task.image_ref,
+        "variant_image_ref": variant_task.image_ref,
+        "base_png_hash": base_task.provenance.get("png_hash"),
+        "variant_png_hash": variant_task.provenance.get("png_hash"),
+        "base_svg_hash": base_task.provenance.get("svg_hash"),
+        "variant_svg_hash": variant_task.provenance.get("svg_hash"),
+        "base_view_box": base_task.provenance.get("view_box"),
+        "variant_view_box": variant_task.provenance.get("view_box"),
+        "exact_graph_diff": _exact_graph_diff(base_graph, result.artifacts.graph),
     }
 
 
@@ -724,12 +773,17 @@ def _finalize(
     authorized_contacts = sum(
         report.authorized_port_contacts for report in quality_reports.values()
     )
+    pixel_scales_x = [report.pixel_scale_x for report in quality_reports.values()]
+    pixel_scales_y = [report.pixel_scale_y for report in quality_reports.values()]
     visual_quality_payload: dict[str, Any] = {
         "schema_version": "1.0",
         "profile": config.image_profile,
+        "pixel_scale_method": "per-diagram saved SVG viewBox at delivered PNG size",
         "pixel_scale": {
-            "x": config.image_width / config.svg_width,
-            "y": config.image_height / config.svg_height,
+            "min_x": min(pixel_scales_x, default=0.0),
+            "max_x": max(pixel_scales_x, default=0.0),
+            "min_y": min(pixel_scales_y, default=0.0),
+            "max_y": max(pixel_scales_y, default=0.0),
         },
         "aggregate": {
             "images": len(quality_reports),
@@ -831,6 +885,19 @@ def load_tasks(run_dir: Path) -> list[BenchmarkTask]:
         json.loads(line)
         for line in (run_dir / "tasks.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
+    ]
+    return [TaskModel.model_validate(record) for record in records]
+
+
+def load_pair_tasks(run_dir: Path) -> list[BenchmarkTask]:
+    """Load scored pair variants from an existing run."""
+    from pidfactory.task_schema import BenchmarkTask as TaskModel
+
+    path = run_dir / "pairs.jsonl"
+    if not path.is_file():
+        return []
+    records = [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
     return [TaskModel.model_validate(record) for record in records]
 

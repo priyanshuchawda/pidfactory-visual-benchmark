@@ -39,6 +39,11 @@ RULE_PROFILE = "educational_synthetic_v1"
 OPERATOR_VERSION = "1.0.0"
 
 
+def _tag_suffix(seed: int, attempt_index: int, rewrite_index: int) -> str:
+    """Stable nonsequential tag code; no visible attempt/retry counter leakage."""
+    return canonical_hash([seed, attempt_index, "tag", rewrite_index])[:4].upper()
+
+
 class RewriteRecord(BaseModel):
     """Immutable provenance for one attempted rewrite."""
 
@@ -371,7 +376,7 @@ def insert_inline_isolation_valve(
     tx, ty = hints[target_owner]
     used = _ids(graph)
     valve_id = _new_id(used, "XVRW")
-    tag = f"XV-RW{attempt_index:03d}-{rewrite_index:02d}"
+    tag = f"XV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}"
     valve = Component(
         id=valve_id,
         type=ComponentType.VALVE,
@@ -453,7 +458,7 @@ def insert_measurement_association(
     owner, port = rng.choice(sorted(candidates, key=lambda item: (item[0].id, item[1].id)))
     used = _ids(graph)
     transmitter_id = _new_id(used, "PTRW")
-    tag = f"PT-RW{attempt_index:03d}-{rewrite_index:02d}"
+    tag = f"PT-RW{_tag_suffix(seed, attempt_index, rewrite_index)}"
     transmitter = Component(
         id=transmitter_id,
         type=ComponentType.PRESSURE_TRANSMITTER,
@@ -540,7 +545,7 @@ def insert_inline_control_valve(
     tx, ty = hints[target_owner]
     used = _ids(graph)
     valve_id = _new_id(used, "CVVW")
-    tag = f"CV-RW{attempt_index:03d}-{rewrite_index:02d}"
+    tag = f"CV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}"
     valve = Component(
         id=valve_id,
         type=ComponentType.CONTROL_VALVE,
@@ -633,7 +638,7 @@ def attach_control_loop(
         return _reject(record, "control_endpoints_share_owner")
     used = _ids(graph)
     controller_id = _new_id(used, "PICRW")
-    tag = f"PIC-RW{attempt_index:03d}-{rewrite_index:02d}"
+    tag = f"PIC-RW{_tag_suffix(seed, attempt_index, rewrite_index)}"
     controller = Component(
         id=controller_id,
         type=ComponentType.CONTROLLER,
@@ -743,10 +748,10 @@ def insert_valve_bypass(
     merge_id = _new_id(used, "JWRWM")
     main_valve_id = _new_id(used, "XVRWM")
     bypass_valve_id = _new_id(used, "XVRWB")
-    tee_tag = f"JW-RW{attempt_index:03d}-{rewrite_index:02d}a"
-    merge_tag = f"JW-RW{attempt_index:03d}-{rewrite_index:02d}b"
-    main_tag = f"XV-RW{attempt_index:03d}-{rewrite_index:02d}m"
-    bypass_tag = f"XV-RW{attempt_index:03d}-{rewrite_index:02d}p"
+    tee_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}a"
+    merge_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}b"
+    main_tag = f"XV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}m"
+    bypass_tag = f"XV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}p"
     junctions = (
         Junction(id=tee_id, tag=tee_tag, kind="tee"),
         Junction(id=merge_id, tag=merge_tag, kind="merge"),

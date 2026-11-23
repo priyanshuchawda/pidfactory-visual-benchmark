@@ -32,6 +32,7 @@ from pidfactory.domain.symbol_legend import (
     SYMBOL_LEGEND_VERSION,
 )
 from pidfactory.errors import RenderError
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import CrossingPoint, GeometryIR, Point, Rect
 
 RenderProfile = Literal["benchmark_clean", "audit_preview"]
@@ -40,7 +41,8 @@ RENDER_PROFILES: tuple[RenderProfile, ...] = ("benchmark_clean", "audit_preview"
 SAFETY_NOTICE = "SYNTHETIC — NOT FOR ENGINEERING USE"
 COMPACT_LEGEND: tuple[str, ...] = (
     "Solid: process pipe   Dotted: measurement   Dashed: control signal",
-    "Filled dot: connected junction   Open marker: line crossing (not connected)",
+    "Filled dot: junction   Open marker: crossing (not connected)",
+    "Double bar: off-page process boundary (pipe ends at outer bar)",
 )
 
 
@@ -96,6 +98,28 @@ def _add_arrow(drawing: svgwrite.Drawing, start: Point, end: Point) -> None:
     drawing.add(drawing.polygon(points, fill="#111827", **{"data-role": "arrow"}))
 
 
+def _terminal_attachment(component_type: ComponentType, box: Rect) -> tuple[Point, float, str]:
+    """Return the visible bar that a terminal's process line must touch.
+
+    A double bar is an off-page process boundary. The *outer* bar is the public
+    attachment point and is always placed on the declared process port side:
+    right for an inlet, left for an outlet. The thin inner bar sits further
+    inside the symbol. This keeps the visible stroke and the logical port
+    anchor identical instead of relying on an invisible box boundary.
+    """
+    if component_type is ComponentType.INLET:
+        outer_x = box.x + box.width
+        inner_x = outer_x - 6.0
+        side = "right"
+    elif component_type is ComponentType.OUTLET:
+        outer_x = box.x
+        inner_x = outer_x + 6.0
+        side = "left"
+    else:  # pragma: no cover - guarded by callers
+        raise RenderError("unknown_terminal_type", f"Not a terminal: {component_type}")
+    return Point(outer_x, box.center.y), inner_x, side
+
+
 def _component_symbol(
     drawing: svgwrite.Drawing,
     component_type: ComponentType,
@@ -111,13 +135,16 @@ def _component_symbol(
         "stroke": stroke,
         "stroke-width": 2.0,
     }
-    glyph = drawing.g(
-        **{
-            "data-role": "glyph",
-            "data-id": component_id,
-            "data-box": ",".join(f"{value:g}" for value in box.as_list()),
-        }
-    )
+    glyph_attrs: dict[str, object] = {
+        "data-role": "glyph",
+        "data-id": component_id,
+        "data-box": ",".join(f"{value:g}" for value in box.as_list()),
+    }
+    if component_type in {ComponentType.INLET, ComponentType.OUTLET}:
+        anchor, _inner_x, side = _terminal_attachment(component_type, box)
+        glyph_attrs["data-terminal-anchor"] = f"{anchor.x:g},{anchor.y:g}"
+        glyph_attrs["data-terminal-side"] = side
+    glyph = drawing.g(**glyph_attrs)
 
     if component_type is ComponentType.VESSEL:
         glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))
@@ -164,22 +191,31 @@ def _component_symbol(
         glyph.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
         glyph.add(drawing.circle((cx, cy), min(box.width, box.height) / 3, **common))
     elif component_type in {ComponentType.INLET, ComponentType.OUTLET}:
+        anchor, inner_x, _side = _terminal_attachment(component_type, box)
         glyph.add(
             drawing.line(
-                (left, top),
-                (left, top + box.height),
+                (anchor.x, top),
+                (anchor.x, top + box.height),
                 stroke=stroke,
                 stroke_width=3,
-                **{"data-role": "glyph-detail"},
+                **{
+                    "data-role": "terminal-bar",
+                    "data-id": component_id,
+                    "data-terminal-kind": "outer",
+                },
             )
         )
         glyph.add(
             drawing.line(
-                (left + 6, top),
-                (left + 6, top + box.height),
+                (inner_x, top),
+                (inner_x, top + box.height),
                 stroke=stroke,
                 stroke_width=1.2,
-                **{"data-role": "glyph-detail"},
+                **{
+                    "data-role": "terminal-bar",
+                    "data-id": component_id,
+                    "data-terminal-kind": "inner",
+                },
             )
         )
     elif component_type is ComponentType.PRESSURE_TRANSMITTER:
@@ -250,21 +286,27 @@ def render_svg(
     font_size: int,
     profile: RenderProfile = "benchmark_clean",
     debug_overlays: bool = False,
+    view_box: ViewBox | None = None,
+    png_width: int = 1600,
+    png_height: int = 1000,
 ) -> str:
     """Render the drawing to a deterministic SVG string."""
     if profile not in RENDER_PROFILES:
         raise RenderError("unknown_render_profile", f"Unsupported profile: {profile!r}")
+    frame = view_box or compute_content_view_box(
+        geometry, png_width=png_width, png_height=png_height
+    )
     drawing = svgwrite.Drawing(
         size=(svg_width, svg_height),
-        viewBox=f"0 0 {svg_width} {svg_height}",
+        viewBox=frame.as_svg(),
         debug=False,
     )
-    drawing.add(drawing.rect((0, 0), (svg_width, svg_height), fill="#ffffff"))
+    drawing.add(drawing.rect((frame.x, frame.y), (frame.width, frame.height), fill="#ffffff"))
 
     drawing.add(
         drawing.text(
             SAFETY_NOTICE,
-            (20, 24),
+            (frame.x + 20, frame.y + 24),
             fill="#7f1d1d",
             font_size=11,
             font_family="DejaVu Sans, Arial, sans-serif",
@@ -276,7 +318,7 @@ def render_svg(
             drawing.text(
                 f"pattern={graph.pattern_id.value}  profile={graph.profile}  "
                 f"legend={SYMBOL_LEGEND_VERSION}",
-                (20, 42),
+                (frame.x + 20, frame.y + 42),
                 fill="#475569",
                 font_size=11,
                 font_family="DejaVu Sans, Arial, sans-serif",
@@ -378,11 +420,11 @@ def render_svg(
                 )
 
     legend_lines = COMPACT_LEGEND if profile == "benchmark_clean" else LEGEND_TEXT
-    legend_y = svg_height - 16 * len(legend_lines) - 12
+    legend_y = frame.y + frame.height - 16 * len(legend_lines) - 12
     drawing.add(
         drawing.line(
-            (20, legend_y - 10),
-            (svg_width - 20, legend_y - 10),
+            (frame.x + 20, legend_y - 10),
+            (frame.x + frame.width - 20, legend_y - 10),
             stroke="#cbd5e1",
             stroke_width=1,
             **{"data-role": "title-divider"},
@@ -392,7 +434,7 @@ def render_svg(
         drawing.add(
             drawing.text(
                 text,
-                (20, legend_y + index * 16),
+                (frame.x + 20, legend_y + index * 16),
                 fill="#334155",
                 font_size=10 if profile == "benchmark_clean" else 11,
                 font_family="DejaVu Sans, Arial, sans-serif",
@@ -404,7 +446,7 @@ def render_svg(
     drawing.add(
         drawing.text(
             sheet_id,
-            (svg_width - 20, svg_height - 16),
+            (frame.x + frame.width - 20, frame.y + frame.height - 16),
             fill="#475569",
             font_size=10,
             font_family="DejaVu Sans, Arial, sans-serif",
@@ -413,7 +455,7 @@ def render_svg(
         )
     )
 
-    swatch_x = svg_width - 210
+    swatch_x = frame.x + frame.width - 210
     for index, kind in enumerate(
         (EdgeKind.PROCESS_PIPE, EdgeKind.MEASUREMENT_LINK, EdgeKind.CONTROL_SIGNAL)
     ):
@@ -463,10 +505,26 @@ def parse_svg(svg_text: str) -> ElementTree.Element:
         ) from exc
 
 
+def parse_view_box(svg_text: str) -> ViewBox:
+    """Read the saved SVG viewBox; framing is part of the persisted bytes."""
+    root = parse_svg(svg_text)
+    parts = (root.get("viewBox") or "").replace(",", " ").split()
+    if len(parts) != 4:
+        raise RenderError("svg_view_box_invalid", "Saved SVG has no valid viewBox")
+    try:
+        values = tuple(float(part) for part in parts)
+    except ValueError as exc:
+        raise RenderError("svg_view_box_invalid", "Saved SVG viewBox is not numeric") from exc
+    if values[2] <= 0 or values[3] <= 0:
+        raise RenderError("svg_view_box_invalid", "Saved SVG viewBox has nonpositive extent")
+    return ViewBox(*values)
+
+
 __all__ = [
     "RENDER_PROFILES",
     "RenderProfile",
     "parse_svg",
+    "parse_view_box",
     "render_png",
     "render_svg",
 ]

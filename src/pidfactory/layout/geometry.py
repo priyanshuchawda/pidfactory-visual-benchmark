@@ -197,6 +197,138 @@ def compute_crossings(
     return tuple(found[key] for key in sorted(found))
 
 
+# Normalized DejaVu Sans Bold advances for ASCII 32..126, measured once from the
+# bundled renderer font at size 1000 and embedded so layout and validation use
+# identical deterministic metrics on every host. Values are advances, not ink
+# bounding boxes; the extra padding keeps labels clear of anti-aliased strokes.
+_DEJAVU_BOLD_ADVANCES: tuple[float, ...] = (
+    0.3481,
+    0.4561,
+    0.521,
+    0.8379,
+    0.6958,
+    1.002,
+    0.8721,
+    0.3062,
+    0.457,
+    0.457,
+    0.523,
+    0.8379,
+    0.3799,
+    0.415,
+    0.3799,
+    0.3652,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.6958,
+    0.3999,
+    0.3999,
+    0.8379,
+    0.8379,
+    0.8379,
+    0.5801,
+    1.0,
+    0.7739,
+    0.7622,
+    0.7339,
+    0.8301,
+    0.6831,
+    0.6831,
+    0.8208,
+    0.8369,
+    0.3721,
+    0.3721,
+    0.7749,
+    0.6372,
+    0.9951,
+    0.8369,
+    0.8501,
+    0.7329,
+    0.8501,
+    0.77,
+    0.7202,
+    0.6821,
+    0.812,
+    0.7739,
+    1.103,
+    0.771,
+    0.7241,
+    0.7251,
+    0.457,
+    0.3652,
+    0.457,
+    0.8379,
+    0.5,
+    0.5,
+    0.6748,
+    0.7158,
+    0.5928,
+    0.7158,
+    0.6782,
+    0.4351,
+    0.7158,
+    0.7119,
+    0.3428,
+    0.3428,
+    0.665,
+    0.3428,
+    1.042,
+    0.7119,
+    0.687,
+    0.7158,
+    0.7158,
+    0.4932,
+    0.5952,
+    0.478,
+    0.7119,
+    0.6519,
+    0.9238,
+    0.645,
+    0.6519,
+    0.582,
+    0.7119,
+    0.3652,
+    0.7119,
+    0.8379,
+)
+
+
+def segment_rect_overlap_midpoint(rect: Rect, segment: Segment) -> Point | None:
+    """Midpoint of the part of an axis-aligned segment inside ``rect``."""
+    x0, x1 = sorted((segment.start.x, segment.end.x))
+    y0, y1 = sorted((segment.start.y, segment.end.y))
+    if abs(y0 - y1) < 1e-6:
+        low, high = max(x0, rect.x), min(x1, rect.x + rect.width)
+        if high <= low or not rect.y <= y0 <= rect.y + rect.height:
+            return None
+        return Point((low + high) / 2, y0)
+    if abs(x0 - x1) < 1e-6:
+        low, high = max(y0, rect.y), min(y1, rect.y + rect.height)
+        if high <= low or not rect.x <= x0 <= rect.x + rect.width:
+            return None
+        return Point(x0, (low + high) / 2)
+    return None
+
+
+def distance_point_to_segment(point: Point, segment: Segment) -> float:
+    """Euclidean distance from a point to an axis-aligned segment."""
+    x0, x1 = sorted((segment.start.x, segment.end.x))
+    y0, y1 = sorted((segment.start.y, segment.end.y))
+    nearest_x = min(max(point.x, x0), x1)
+    nearest_y = min(max(point.y, y0), y1)
+    return point.distance_to(Point(nearest_x, nearest_y))
+
+
 def estimate_text_width(text: str, font_size: int) -> float:
-    """Conservative label width estimate shared by layout and validation."""
-    return len(text) * font_size * 0.62 + 8.0
+    """Deterministic label width using the renderer's embedded font metrics."""
+    advance = sum(
+        _DEJAVU_BOLD_ADVANCES[ord(char) - 32] if 32 <= ord(char) <= 126 else 0.85 for char in text
+    )
+    return advance * font_size + 8.0

@@ -17,7 +17,7 @@ from pidfactory.domain.schema import DiagramGraph
 from pidfactory.reviewpack import build_review_pack
 from pidfactory.runverifier import verify_run
 from pidfactory.shortcuts import screen_shortcuts
-from pidfactory.tasks import generate_run, load_tasks
+from pidfactory.tasks import generate_run, load_pair_tasks, load_tasks
 
 
 def _summarize_run(run: Path, *, holdout: bool) -> dict[str, Any]:
@@ -49,12 +49,29 @@ def _summarize_run(run: Path, *, holdout: bool) -> dict[str, Any]:
                 "tag_distinct_graph_count",
                 "topology_distinct_graph_count",
                 "topology_class_sizes",
+                "layout_distinct_graph_count",
+                "layout_class_sizes",
+                "topology_and_layout_distinct_count",
                 "hard_negative_pairs",
+                "tag_regularity",
+                "structural_distributions",
             )
         },
+        "pairs": {
+            "total": len(manifest.get("pairs", [])),
+            "by_type": {
+                pair_type: sum(
+                    1 for pair in manifest.get("pairs", []) if pair.get("pair_type") == pair_type
+                )
+                for pair_type in sorted(
+                    {pair.get("pair_type", "") for pair in manifest.get("pairs", [])}
+                )
+            },
+        },
         "shortcuts": {
-            "ok": screen_shortcuts(tasks)["ok"],
-            "flags_by_code": screen_shortcuts(tasks)["flags_by_code"],
+            "ok": screen_shortcuts([*tasks, *load_pair_tasks(run)])["ok"],
+            "flags_by_code": screen_shortcuts([*tasks, *load_pair_tasks(run)])["flags_by_code"],
+            "tasks_screened": len(tasks) + len(load_pair_tasks(run)),
         },
         "saved_run_verification_ok": verification.ok,
         "semantic_hashes": sorted(task.semantic_hash() for task in tasks),

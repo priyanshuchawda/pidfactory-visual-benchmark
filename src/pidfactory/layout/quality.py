@@ -19,8 +19,9 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict
 
-from pidfactory.domain.schema import DiagramGraph, EdgeKind, Endpoint
+from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.domain.symbol_legend import EDGE_STYLE
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import (
     GeometryIR,
     Point,
@@ -29,6 +30,7 @@ from pidfactory.layout.geometry import (
     collinear_overlap,
     compute_crossings,
     estimate_text_width,
+    segment_rect_overlap_midpoint,
 )
 
 FATAL_VISUAL_CODES: frozenset[str] = frozenset(
@@ -40,6 +42,7 @@ FATAL_VISUAL_CODES: frozenset[str] = frozenset(
         "label_glyph_collision",
         "label_pipe_occlusion",
         "junction_occluded",
+        "crossing_occluded",
         "false_junction",
         "undeclared_crossing",
         "illegal_collinear_overlap",
@@ -54,12 +57,17 @@ FATAL_VISUAL_CODES: frozenset[str] = frozenset(
         "port_anchor_mismatch",
         "svg_label_text_mismatch",
         "svg_label_position_mismatch",
+        "visible_terminal_missing",
+        "visible_terminal_discontinuity",
+        "visible_terminal_extra_stub",
     }
 )
 
 _POINT_TOLERANCE = 0.75
 _OVERLAP_TOLERANCE = 2.0
 _LABEL_PADDING = 2.0
+_OWNER_CONTACT_RADIUS = 18.0
+_CROSSING_LABEL_CLEARANCE = 10.0
 _MIN_LABEL_PIXEL_HEIGHT = 12.0
 _CANVAS_MARGIN = 4.0
 _JUNCTION_RADIUS = 6.0
@@ -134,6 +142,9 @@ class _ParsedSvg(BaseModel):
     junctions: dict[str, Point] = {}
     crossings: dict[str, Point] = {}
     labels: dict[str, tuple[str, Rect]] = {}
+    terminal_anchors: dict[str, Point] = {}
+    terminal_bars: dict[str, dict[str, tuple[float, float, float]]] = {}
+    terminal_bar_counts: dict[str, int] = {}
 
 
 def _local_name(tag: str) -> str:
@@ -170,6 +181,13 @@ def _box_from_text(value: str | None) -> Rect | None:
     if len(parts) != 4 or any(item is None for item in parts):
         return None
     return Rect(parts[0], parts[1], parts[2], parts[3])  # type: ignore[arg-type]
+
+
+def _pair_from_text(value: str | None) -> Point | None:
+    parts = [_float(item) for item in (value or "").split(",")]
+    if len(parts) != 2 or any(item is None for item in parts):
+        return None
+    return Point(parts[0], parts[1])  # type: ignore[arg-type]
 
 
 def _segments_of_route(
@@ -259,6 +277,21 @@ def _leaves_port_correctly(outward: Point | None, vector: Point) -> bool:
     return dot > _POINT_TOLERANCE and cross <= _POINT_TOLERANCE * abs(vector.x + vector.y)
 
 
+def _saved_view_box(
+    svg_text: str, geometry: GeometryIR, *, png_width: int, png_height: int
+) -> ViewBox:
+    """Read the persisted viewBox so pixel checks use the delivered raster scale."""
+    try:
+        root = ElementTree.fromstring(svg_text)
+        parts = (root.get("viewBox") or "").replace(",", " ").split()
+        values = tuple(float(part) for part in parts)
+        if len(values) == 4 and values[2] > 0 and values[3] > 0:
+            return ViewBox(*values)
+    except (ElementTree.ParseError, ValueError):
+        pass
+    return compute_content_view_box(geometry, png_width=png_width, png_height=png_height)
+
+
 def _parse_svg_geometry(
     svg_text: str, graph: DiagramGraph, geometry: GeometryIR, font_size: int
 ) -> _ParsedSvg:
@@ -274,6 +307,9 @@ def _parse_svg_geometry(
     junctions: dict[str, Point] = {}
     crossings: dict[str, Point] = {}
     labels: dict[str, tuple[str, Rect]] = {}
+    terminal_anchors: dict[str, Point] = {}
+    terminal_bars: dict[str, dict[str, tuple[float, float, float]]] = {}
+    terminal_bar_counts: dict[str, int] = {}
     known_labels = {label.owner_id: label for label in geometry.labels}
 
     for element in root.iter():
@@ -289,6 +325,29 @@ def _parse_svg_geometry(
             component_id = element.get("data-id", "")
             if component_id and box is not None:
                 glyph_boxes[component_id] = box
+            anchor = _pair_from_text(element.get("data-terminal-anchor"))
+            if component_id and anchor is not None:
+                terminal_anchors[component_id] = anchor
+        elif role == "terminal-bar" and name == "line":
+            component_id = element.get("data-id", "")
+            if component_id:
+                terminal_bar_counts[component_id] = terminal_bar_counts.get(component_id, 0) + 1
+            kind = element.get("data-terminal-kind", "")
+            x_value = _float(element.get("x1"))
+            y1_value = _float(element.get("y1"))
+            y2_value = _float(element.get("y2"))
+            if (
+                component_id
+                and kind in {"outer", "inner"}
+                and x_value is not None
+                and y1_value is not None
+                and y2_value is not None
+            ):
+                terminal_bars.setdefault(component_id, {})[kind] = (
+                    x_value,
+                    y1_value,
+                    y2_value,
+                )
         elif role == "port" and name == "circle":
             point = _attr_point(element, "cx", "cy")
             port_id = element.get("data-id", "")
@@ -329,6 +388,9 @@ def _parse_svg_geometry(
         junctions=junctions,
         crossings=crossings,
         labels=labels,
+        terminal_anchors=terminal_anchors,
+        terminal_bars=terminal_bars,
+        terminal_bar_counts=terminal_bar_counts,
     )
 
 
@@ -338,6 +400,8 @@ def _violation(
     *,
     scale_x: float,
     scale_y: float,
+    origin_x: float = 0.0,
+    origin_y: float = 0.0,
     svg_ref: str,
     edge_id: str = "",
     component_id: str = "",
@@ -365,7 +429,7 @@ def _violation(
         segments=segments,
         clearance=clearance,
         rendered_svg=svg_ref,
-        pixel_location=(location.x * scale_x, location.y * scale_y),
+        pixel_location=((location.x - origin_x) * scale_x, (location.y - origin_y) * scale_y),
     )
 
 
@@ -376,6 +440,8 @@ def _exemption(
     *,
     scale_x: float,
     scale_y: float,
+    origin_x: float = 0.0,
+    origin_y: float = 0.0,
     svg_ref: str,
     edge_id: str = "",
     component_id: str = "",
@@ -389,7 +455,7 @@ def _exemption(
         component_id=component_id,
         exemption_reason=reason,
         rendered_svg=svg_ref,
-        pixel_location=(point.x * scale_x, point.y * scale_y),
+        pixel_location=((point.x - origin_x) * scale_x, (point.y - origin_y) * scale_y),
     )
 
 
@@ -401,6 +467,18 @@ def endpoint_point(graph: DiagramGraph, geometry: GeometryIR, endpoint: Endpoint
     if port is None or port.component_id not in geometry.component_boxes:
         return None
     return geometry.component_boxes[port.component_id].port_point(port.side)
+
+
+def _label_owner_anchors(
+    graph: DiagramGraph, geometry: GeometryIR, owner_id: str
+) -> tuple[Point, ...]:
+    anchors: list[Point] = []
+    if owner_id in geometry.junction_points:
+        anchors.append(geometry.junction_points[owner_id])
+    for port in graph.port_map().values():
+        if port.component_id == owner_id and port.id in geometry.port_points:
+            anchors.append(geometry.port_points[port.id])
+    return tuple(anchors)
 
 
 def audit_svg_geometry(
@@ -416,8 +494,9 @@ def audit_svg_geometry(
     render_profile: str,
 ) -> VisualQualityReport:
     """Classify visual violations in the saved SVG against the saved graph."""
-    scale_x = png_width / geometry.canvas.width
-    scale_y = png_height / geometry.canvas.height
+    frame = _saved_view_box(svg_text, geometry, png_width=png_width, png_height=png_height)
+    scale_x = png_width / frame.width
+    scale_y = png_height / frame.height
     parsed = _parse_svg_geometry(svg_text, graph, geometry, font_size)
     violations: list[VisualViolation] = []
     exemptions: list[VisualViolation] = []
@@ -426,7 +505,16 @@ def audit_svg_geometry(
 
     def add(code: str, detail: str, **kwargs: Any) -> None:
         violations.append(
-            _violation(code, detail, scale_x=scale_x, scale_y=scale_y, svg_ref=svg_ref, **kwargs)
+            _violation(
+                code,
+                detail,
+                scale_x=scale_x,
+                scale_y=scale_y,
+                origin_x=frame.x,
+                origin_y=frame.y,
+                svg_ref=svg_ref,
+                **kwargs,
+            )
         )
 
     def exempt(code: str, reason: str, detail: str, point: Point, **kwargs: Any) -> None:
@@ -437,6 +525,8 @@ def audit_svg_geometry(
                 detail,
                 scale_x=scale_x,
                 scale_y=scale_y,
+                origin_x=frame.x,
+                origin_y=frame.y,
                 svg_ref=svg_ref,
                 point=point,
                 **kwargs,
@@ -572,6 +662,79 @@ def audit_svg_geometry(
                 component_id=component.id,
                 boxes=(_box_tuple(expected_box), _box_tuple(rendered_box)),
             )
+    # 3b. Visible terminal bars must coincide with the declared process port.
+    # Invisible anchors and data-box values alone cannot prove that a viewer sees
+    # a continuous line; this reads the actual stroked terminal-bar elements.
+    for component in graph.components:
+        if component.type not in {ComponentType.INLET, ComponentType.OUTLET}:
+            continue
+        ports = [item for item in graph.port_map().values() if item.component_id == component.id]
+        if len(ports) != 1 or component.id not in geometry.component_boxes:
+            add(
+                "visible_terminal_missing",
+                f"terminal {component.tag} has no unique declared process port",
+                component_id=component.id,
+            )
+            continue
+        port = ports[0]
+        expected_side = "right" if component.type is ComponentType.INLET else "left"
+        expected_anchor = geometry.component_boxes[component.id].port_point(port.side)
+        rendered_anchor = parsed.terminal_anchors.get(component.id)
+        bars = parsed.terminal_bars.get(component.id, {})
+        if rendered_anchor is None or set(bars) != {"outer", "inner"}:
+            add(
+                "visible_terminal_missing",
+                f"terminal {component.tag} is missing its visible double-bar glyph",
+                component_id=component.id,
+                point=expected_anchor,
+            )
+            continue
+        if parsed.terminal_bar_counts.get(component.id, 0) > 2:
+            add(
+                "visible_terminal_extra_stub",
+                f"terminal {component.tag} has extra visible bar strokes",
+                component_id=component.id,
+                point=expected_anchor,
+            )
+        outer_x, outer_top, outer_bottom = bars["outer"]
+        inner_x, inner_top, inner_bottom = bars["inner"]
+        discontinuity = (
+            port.side != expected_side
+            or rendered_anchor.distance_to(expected_anchor) > _POINT_TOLERANCE
+            or abs(outer_x - expected_anchor.x) > _POINT_TOLERANCE
+            or not outer_top - _POINT_TOLERANCE
+            <= expected_anchor.y
+            <= outer_bottom + _POINT_TOLERANCE
+            or not abs(outer_top - inner_top) <= _POINT_TOLERANCE
+            or not abs(outer_bottom - inner_bottom) <= _POINT_TOLERANCE
+            or (inner_x >= outer_x if expected_side == "right" else inner_x <= outer_x)
+        )
+        if discontinuity:
+            add(
+                "visible_terminal_discontinuity",
+                f"visible boundary bar of {component.tag} does not meet process port",
+                component_id=component.id,
+                other_id=port.id,
+                segments=(
+                    (
+                        outer_x,
+                        expected_anchor.y,
+                        expected_anchor.x,
+                        expected_anchor.y,
+                    ),
+                ),
+                clearance=abs(outer_x - expected_anchor.x),
+                point=expected_anchor,
+            )
+        else:
+            exempt(
+                "visible_terminal_contact",
+                "visible_bar_meets_declared_port",
+                f"double bar of {component.tag} meets port {port.id} at the outer bar",
+                expected_anchor,
+                component_id=component.id,
+            )
+
     for port in graph.port_map().values():
         rendered_port = parsed.ports.get(port.id)
         expected_port = geometry.port_points.get(port.id)
@@ -653,13 +816,18 @@ def audit_svg_geometry(
                     component_id=component.id,
                     boxes=(_box_tuple(rect), _box_tuple(geometry.component_boxes[component.id])),
                 )
+        owner_anchors = _label_owner_anchors(graph, geometry, owner)
         for segment in segments:
             segment_connection = connection_map.get(segment.edge_id)
             if segment_connection is not None and owner in {
                 graph.endpoint_owner_id(segment_connection.source),
                 graph.endpoint_owner_id(segment_connection.target),
             }:
-                continue
+                overlap = segment_rect_overlap_midpoint(rect, segment)
+                if overlap is not None and any(
+                    overlap.distance_to(anchor) <= _OWNER_CONTACT_RADIUS for anchor in owner_anchors
+                ):
+                    continue
             if _rect_hits_segment(rect, segment, _LABEL_PADDING):
                 add(
                     "label_pipe_occlusion",
@@ -683,6 +851,21 @@ def audit_svg_geometry(
                     label_id=owner,
                     other_id=junction_id,
                     boxes=(_box_tuple(rect), _box_tuple(dot)),
+                )
+        for crossing_id, point in parsed.crossings.items():
+            marker = Rect(
+                point.x - _CROSSING_LABEL_CLEARANCE,
+                point.y - _CROSSING_LABEL_CLEARANCE,
+                2 * _CROSSING_LABEL_CLEARANCE,
+                2 * _CROSSING_LABEL_CLEARANCE,
+            )
+            if rect.overlaps(marker, padding=_LABEL_PADDING):
+                add(
+                    "crossing_occluded",
+                    f"{text} obscures crossing marker {crossing_id}",
+                    label_id=owner,
+                    other_id=crossing_id,
+                    boxes=(_box_tuple(rect), _box_tuple(marker)),
                 )
         if (
             rect.x < _CANVAS_MARGIN
@@ -717,12 +900,12 @@ def audit_svg_geometry(
     matched_marker_ids: set[str] = set()
     available_markers = dict(parsed.crossings)
     for crossing in crossings:
-        marker_id, marker = min(
+        marker_id, marker_point = min(
             available_markers.items(),
             key=lambda item: item[1].distance_to(crossing.point),
             default=("", None),
         )
-        if marker is None or marker.distance_to(crossing.point) > _POINT_TOLERANCE:
+        if marker_point is None or marker_point.distance_to(crossing.point) > _POINT_TOLERANCE:
             add(
                 "undeclared_crossing",
                 f"unmarked non-connected crossing at {crossing.point}",

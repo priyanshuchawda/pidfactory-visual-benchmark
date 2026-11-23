@@ -27,7 +27,7 @@ from pidfactory.report import build_report
 from pidfactory.reviewpack import build_review_pack
 from pidfactory.runverifier import RunVerification, verify_run
 from pidfactory.shortcuts import screen_shortcuts
-from pidfactory.tasks import generate_run, load_manifest, load_tasks
+from pidfactory.tasks import generate_run, load_manifest, load_pair_tasks, load_tasks
 
 app = typer.Typer(
     add_completion=False,
@@ -331,9 +331,9 @@ def analyze_diversity(run: Path = typer.Option(Path("runs/sample"), "--run")) ->
 
 @app.command(name="screen-shortcuts")
 def screen_shortcuts_command(run: Path = typer.Option(Path("runs/sample"), "--run")) -> None:
-    """Screen saved tasks for answer leakage and trivial no-image baselines."""
+    """Screen all scored tasks (main and pair variants) for answer leakage."""
     try:
-        summary = screen_shortcuts(load_tasks(run))
+        summary = screen_shortcuts([*load_tasks(run), *load_pair_tasks(run)])
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         _fail(PidfactoryError("shortcut_screen_failed", str(exc), {"detail": type(exc).__name__}))
         return

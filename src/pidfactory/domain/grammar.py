@@ -39,7 +39,9 @@ def compose_graph_detailed(
 ) -> ComposedGraph:
     """Build one semantic graph with its complete rewrite history."""
     rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
-    base = BUILDERS[pattern](101 + rng.randrange(0, 90) * 10, rng).with_computed_occupancy()
+    # Nonsequential base numbers avoid a text-only shortcut from regular
+    # tag-number arithmetic across images while keeping replay deterministic.
+    base = BUILDERS[pattern](101 + rng.randrange(0, 9000), rng).with_computed_occupancy()
     if rewrite_steps <= 0:
         unchanged = base.model_copy(
             update={

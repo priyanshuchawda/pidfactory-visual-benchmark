@@ -30,20 +30,24 @@ from pidfactory.diversity import diversity_summary
 from pidfactory.domain.family_quota import family_targets
 from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.rewrites import RULE_PROFILE
-from pidfactory.domain.schema import DiagramGraph
+from pidfactory.domain.schema import ComponentType, DiagramGraph
 from pidfactory.errors import RenderError
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
 from pidfactory.layout.quality import audit_svg_geometry
 from pidfactory.layout.routing import build_geometry, endpoint_point
 from pidfactory.oracle import question_spec_from_task
 from pidfactory.pipeline import render_graph
-from pidfactory.render import parse_svg
+from pidfactory.raster_audit import audit_raster_text_routes
+from pidfactory.render import parse_svg, parse_view_box
 from pidfactory.task_schema import BenchmarkTask
 from pidfactory.validate import validate_image, validate_oracle, validate_task
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _CONTROLLED_DIRS = ("diagrams", "pairs", "graphs", "validations")
-_APPROVED_LINE_ROLES = frozenset({"crossing", "legend-swatch", "title-divider", "glyph-detail"})
+_APPROVED_LINE_ROLES = frozenset(
+    {"crossing", "legend-swatch", "title-divider", "glyph-detail", "terminal-bar"}
+)
 
 
 @dataclass(frozen=True)
@@ -150,8 +154,31 @@ def _near(first: tuple[float, float], second: tuple[float, float], tolerance: fl
     return abs(first[0] - second[0]) <= tolerance and abs(first[1] - second[1]) <= tolerance
 
 
+def _stored_view_box(task: BenchmarkTask) -> ViewBox | None:
+    raw = task.provenance.get("view_box")
+    if isinstance(raw, list) and len(raw) == 4:
+        try:
+            values = [float(value) for value in raw]
+            if values[2] > 0 and values[3] > 0:
+                return ViewBox(*values)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def _task_view_box(task: BenchmarkTask, geometry: GeometryIR, config: GeneratorConfig) -> ViewBox:
+    """Read the frame committed to the task, falling back to the deterministic frame."""
+    return _stored_view_box(task) or compute_content_view_box(
+        geometry, png_width=config.image_width, png_height=config.image_height
+    )
+
+
 def validate_saved_svg(
-    svg_text: str, graph: DiagramGraph, geometry: GeometryIR
+    svg_text: str,
+    graph: DiagramGraph,
+    geometry: GeometryIR,
+    *,
+    expected_view_box: ViewBox | None = None,
 ) -> list[tuple[str, str]]:
     """Check that saved SVG vector objects actually match the saved graph."""
     problems: list[tuple[str, str]] = []
@@ -159,6 +186,20 @@ def validate_saved_svg(
         root = parse_svg(svg_text)
     except RenderError as exc:
         return [("svg_parse_failed", str(exc))]
+    if expected_view_box is not None:
+        try:
+            saved_view_box = parse_view_box(svg_text)
+        except RenderError as exc:
+            return [("view_box_mismatch", str(exc))]
+        expected_frame = expected_view_box.as_tuple()
+        actual_frame = saved_view_box.as_tuple()
+        if any(
+            abs(left - right) > 0.02
+            for left, right in zip(expected_frame, actual_frame, strict=True)
+        ):
+            problems.append(
+                ("view_box_mismatch", f"expected={expected_frame} saved={actual_frame}")
+            )
     elements = list(root.iter())
 
     def tagged(role: str) -> list[ElementTree.Element]:
@@ -174,13 +215,14 @@ def validate_saved_svg(
         "junction": set(graph.junction_map()),
         "crossing": {crossing.id for crossing in geometry.crossings},
     }
-    for role, expected in expected_sets.items():
+    for role, expected_ids in expected_sets.items():
         actual = ids(role)
-        if actual != expected:
+        if actual != expected_ids:
             problems.append(
                 (
                     "svg_structure_invalid",
-                    f"{role}: missing={sorted(expected - actual)} extra={sorted(actual - expected)}",
+                    f"{role}: missing={sorted(expected_ids - actual)} "
+                    f"extra={sorted(actual - expected_ids)}",
                 )
             )
 
@@ -214,6 +256,37 @@ def validate_saved_svg(
     lines = [element for element in elements if _local_name(element.tag) == "line"]
     if any(element.get("data-role") not in _APPROVED_LINE_ROLES for element in lines):
         problems.append(("extra_graphical_connection", "undeclared line in saved SVG"))
+
+    terminal_bars = tagged("terminal-bar")
+    for component in graph.components:
+        if component.type not in {ComponentType.INLET, ComponentType.OUTLET}:
+            continue
+        bars = [item for item in terminal_bars if item.get("data-id") == component.id]
+        kinds = sorted(item.get("data-terminal-kind", "") for item in bars)
+        if kinds != ["inner", "outer"]:
+            problems.append(
+                ("visible_terminal_invalid", f"{component.id}: expected two visible bars")
+            )
+            continue
+        ports = [port for port in graph.port_map().values() if port.component_id == component.id]
+        if len(ports) != 1 or component.id not in geometry.component_boxes:
+            problems.append(("visible_terminal_invalid", f"{component.id}: no unique process port"))
+            continue
+        anchor = geometry.component_boxes[component.id].port_point(ports[0].side)
+        outer = next(item for item in bars if item.get("data-terminal-kind") == "outer")
+        bar_x = float(outer.get("x1", "nan"))
+        bar_top = float(outer.get("y1", "nan"))
+        bar_bottom = float(outer.get("y2", "nan"))
+        if not (
+            _near((bar_x, anchor.y), (anchor.x, anchor.y))
+            and bar_top - 1.0 <= anchor.y <= bar_bottom + 1.0
+        ):
+            problems.append(
+                (
+                    "visible_terminal_discontinuity",
+                    f"{component.id}: visible bar does not meet the declared port",
+                )
+            )
 
     edges_by_id = {
         element.get("data-id", ""): element for element in tagged("edge") if element.get("data-id")
@@ -273,20 +346,22 @@ def validate_saved_svg(
     return sorted(set(problems))
 
 
-def _unreadable_labels(png: bytes, geometry: GeometryIR, config: GeneratorConfig) -> list[str]:
+def _unreadable_labels(
+    png: bytes, geometry: GeometryIR, config: GeneratorConfig, frame: ViewBox
+) -> list[str]:
     """Conservative raster check: every declared label must leave dark pixels."""
-    scale_x = config.image_width / geometry.canvas.width
-    scale_y = config.image_height / geometry.canvas.height
+    scale_x = config.image_width / frame.width
+    scale_y = config.image_height / frame.height
     unreadable: list[str] = []
     try:
         with Image.open(BytesIO(png)) as image:
             gray = image.convert("L")
             for label in geometry.labels:
                 rect = label.rect
-                left = max(0, int(rect.x * scale_x) - 2)
-                top = max(0, int(rect.y * scale_y) - 2)
-                right = min(gray.width, int((rect.x + rect.width) * scale_x) + 2)
-                bottom = min(gray.height, int((rect.y + rect.height) * scale_y) + 2)
+                left = max(0, int((rect.x - frame.x) * scale_x) - 2)
+                top = max(0, int((rect.y - frame.y) * scale_y) - 2)
+                right = min(gray.width, int((rect.x + rect.width - frame.x) * scale_x) + 2)
+                bottom = min(gray.height, int((rect.y + rect.height - frame.y) * scale_y) + 2)
                 if right <= left or bottom <= top:
                     unreadable.append(label.owner_id)
                     continue
@@ -438,7 +513,8 @@ def _verify_task_files(
             path=relative_paths["graph"],
         )
 
-    for code, detail in validate_saved_svg(svg_text, graph, geometry):
+    frame = _task_view_box(task, geometry, config)
+    for code, detail in validate_saved_svg(svg_text, graph, geometry, expected_view_box=frame):
         result.add(code, detail, task_id=task_id, path=relative_paths["svg"])
 
     image_report = validate_image(
@@ -446,10 +522,11 @@ def _verify_task_files(
         width=config.image_width,
         height=config.image_height,
         geometry=geometry,
+        view_box=frame,
     )
     for code in image_report.failed_codes():
         result.add(code, task_id=task_id, path=relative_paths["png"])
-    for owner_id in _unreadable_labels(png_bytes, geometry, config):
+    for owner_id in _unreadable_labels(png_bytes, geometry, config, frame):
         result.add("png_label_unreadable", owner_id, task_id=task_id, path=relative_paths["png"])
 
     spec = question_spec_from_task(task)
@@ -500,6 +577,8 @@ def _verify_visual_quality(
     recomputed_raw_intersections = 0
     recomputed_authorized = 0
     recomputed_crossings = 0
+    raster_images = 0
+    raster_overlap_pixels = 0
     for task, directory in (
         *((item, "diagrams") for item in main_tasks),
         *((item, "pairs") for item in pair_tasks),
@@ -557,6 +636,31 @@ def _verify_visual_quality(
         recomputed_raw_intersections += recomputed.raw_segment_pair_intersections
         recomputed_authorized += recomputed.authorized_port_contacts
         recomputed_crossings += recomputed.declared_crossings
+
+        raster = audit_raster_text_routes(
+            svg_path.read_text(encoding="utf-8"),
+            graph,
+            geometry,
+            diagram_id=stem,
+            png_width=config.image_width,
+            png_height=config.image_height,
+            font_size=config.font_size,
+        )
+        raster_images += 1
+        raster_overlap_pixels += raster.overlap_pixels
+        if not raster.ok:
+            result.add(
+                "raster_text_route_collision",
+                f"overlap_pixels={raster.overlap_pixels} labels="
+                + ",".join(item.text for item in raster.collisions),
+                task_id=task.task_id,
+                path=svg_ref,
+            )
+    result.details["raster_text_route"] = {
+        "images": raster_images,
+        "overlap_pixels": raster_overlap_pixels,
+        "ok": raster_overlap_pixels == 0,
+    }
 
     aggregate = saved.get("aggregate", {})
     if not isinstance(aggregate, dict):
@@ -662,6 +766,7 @@ def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerifica
                     png_height=config.image_height,
                     profile=str(task.provenance.get("image_profile", "benchmark_clean")),  # type: ignore[arg-type]
                     debug_overlays=bool(config.debug_overlays),
+                    view_box=_stored_view_box(task),
                 )
             except Exception as exc:  # cross-check must not crash verification
                 result.add("render_cross_check_failed", str(exc)[:200], task_id=task.task_id)
@@ -833,7 +938,23 @@ def _verify_pairs(
             or record.get("variant_answer") != variant.answer
         ):
             result.add("pair_inconsistent", "answer mismatch", task_id=base.task_id)
+        expected_provenance = {
+            "base_image_ref": base.image_ref,
+            "variant_image_ref": variant.image_ref,
+            "base_png_hash": base.provenance.get("png_hash"),
+            "variant_png_hash": variant.provenance.get("png_hash"),
+            "base_svg_hash": base.provenance.get("svg_hash"),
+            "variant_svg_hash": variant.provenance.get("svg_hash"),
+            "base_view_box": base.provenance.get("view_box"),
+            "variant_view_box": variant.provenance.get("view_box"),
+        }
+        for key, expected in expected_provenance.items():
+            if record.get(key) != expected:
+                result.add("pair_inconsistent", key, task_id=base.task_id)
         pair_type = str(record.get("pair_type", ""))
+        diff = record.get("exact_graph_diff")
+        if not isinstance(diff, dict):
+            result.add("pair_inconsistent", "exact_graph_diff missing", task_id=base.task_id)
         if pair_type == "layout_invariant" and not (graph_hash_equal and answer_equal):
             result.add("pair_inconsistent", "layout pair changed semantics", task_id=base.task_id)
         if pair_type == "topology_counterfactual":
@@ -858,6 +979,22 @@ def _verify_pairs(
                     result.add(
                         "pair_inconsistent", "changed edges not removed", task_id=base.task_id
                     )
+                if isinstance(diff, dict):
+                    described: set[str] = set()
+                    for key in ("removed_connections", "added_connections"):
+                        values = diff.get(key)
+                        if isinstance(values, list):
+                            described.update(
+                                str(item.get("id"))
+                                for item in values
+                                if isinstance(item, dict) and "id" in item
+                            )
+                    if not set(changed) <= described:
+                        result.add(
+                            "pair_inconsistent",
+                            "changed edge not in exact diff",
+                            task_id=base.task_id,
+                        )
     if seen_variants != set(pair_by_id):
         result.add("pair_unreferenced", str(sorted(set(pair_by_id) - seen_variants)))
 

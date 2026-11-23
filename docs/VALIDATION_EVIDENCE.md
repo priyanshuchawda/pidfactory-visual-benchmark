@@ -439,3 +439,82 @@ All 66 saved tasks passed the no-image shortcut screen. The holdout was reserved
 ### Next highest risk
 
 Human review of the contact sheet and independent machine-vision/geometry verification are the remaining acceptance gates. After that, a separately authorized, capped live evaluation could be attempted; none was performed here.
+
+## Milestones M10-M14 — targeted visual repairs and partial final evidence (2026-11-24)
+
+The owner requested an immediate GitHub push for manual review, so the full pytest run and the remaining CLI gate sequence were stopped rather than reported as passed. This section records only checks that actually completed. `VISUAL_AUTOMATED` remains `PENDING_FINAL_GATES`; no human, domain-expert, standards, live-model or spend claim is made.
+
+### Implemented modules
+
+- `src/pidfactory/render.py`, `layout/geometry.py`, `layout/quality.py`, `runverifier.py` — visible terminal attachment contract and saved-byte terminal gates.
+- `src/pidfactory/layout/geometry.py`, `layout/routing.py`, `raster_audit.py`, `validate.py` — deterministic font metrics, owner-only label/route contacts, crossing occlusion rejection and final-resolution raster collision evidence.
+- `src/pidfactory/layout/framing.py`, `pipeline.py`, `render.py`, `task_schema.py` — deterministic content-aware `viewBox` framing persisted in tasks, pairs, validators and overlays.
+- `src/pidfactory/reviewpack.py`, `tasks.py`, `cli.py`, `report.py`, `scripts/multiseed_evidence.py` — exact Q/A exports, audit-only gallery and overlays, pair cards, exact graph diffs/hashes/viewBoxes, and shortcut screening over all scored tasks.
+- `src/pidfactory/diversity.py`, `domain/grammar.py`, `domain/rewrites.py` — nonsequential tags, tag-regularity screening, structural distributions and layout-class counts.
+- `tests/negative/test_visible_terminals.py`, `tests/negative/test_raster_collisions.py`, `tests/unit/test_framing.py`, plus expanded review-pack, diversity and family-quota tests.
+
+### Commands actually completed or explicitly stopped
+
+| Step | Command | Exit | Seconds | Status |
+|---|---|---|---|---|
+| sync_lint_types | uv sync --locked --dev; uv run ruff check .; uv run ruff format --check .; uv run mypy | 0 | 1.37 | COMPLETED |
+| targeted_visual_tests | uv run pytest -q tests/unit/test_reviewpack.py | 0 | 1.88 | COMPLETED |
+| targeted_m10_m14_suite | uv run pytest -q (visual/quota suite) | 0 | 871.05 | COMPLETED_BEFORE_FINAL_REVIEWPACK_FIX |
+| full_pytest | uv run pytest -q | None | None | INTERRUPTED_BY_OWNER_REQUEST |
+| doctor | uv run pidfactory doctor | 0 | 1.99 | COMPLETED |
+| self-test | uv run pidfactory self-test | 0 | 3.99 | COMPLETED |
+| offline_demo | uv run pidfactory demo --offline --seed 42 --out runs/demo_final | 0 | 105.59 | COMPLETED |
+| generate_final | uv run pidfactory generate --seed 42 --count 18 --balance-families --out runs/m14_main42 | 0 | 65.65 | COMPLETED |
+| validate_final | uv run pidfactory validate --run runs/m14_main42 | 0 | 52.53 | COMPLETED |
+| analyze_diversity_final | uv run pidfactory analyze-diversity --run runs/m14_main42 | 0 | 1.79 | COMPLETED |
+| review_pack_final | uv run pidfactory review-pack --run runs/m14_main42 | 0 | 17.66 | COMPLETED |
+| screen_shortcuts_final | uv run pidfactory screen-shortcuts --run runs/m14_main42 | 0 | 1.8 | COMPLETED |
+
+The full `uv run pytest -q` job and the CLI gate runner were interrupted by the owner-requested push. Their earlier partial output is not presented as a completed pass. Replay comparison, multiseed/holdout, mock evaluation and final HTML report are therefore deferred.
+
+### Final seed-42 generation and static gates
+
+- `runs/m14_main42`: 18 accepted tasks in 48 attempts; 30 bounded rejections ({"family_quota_miss": 29, "layout_infeasible": 1}).
+- Family quotas: 9/9 met, two tasks per family. Patterns: {"bypass": 1, "crossing": 6, "exchanger_bypass": 1, "measurement_control": 2, "split_merge": 5, "transfer": 3}. Complexity proxy: {"hard": 6, "moderate": 12}.
+- Saved visual quality: {"authorized_port_contacts": 234, "classified_fatal_violations": 0, "fatal_counts_by_code": {}, "images": 25, "raw_box_segment_contacts": 0, "zero_fatal": true} across 25 images. Delivered pixel scale: x 1.534-1.914, y 1.534-1.914.
+- Review-pack raster measurements: {"clipped_labels": 0, "images": 25, "labels_measured": 170, "low_contrast_labels": 0, "pair_question_records": 7, "question_records": 25}. A pair-variant label frame bug was fixed before the final pack, which now reports zero low-contrast and zero clipped labels.
+- Pair contracts: 7 pairs ({"layout_invariant": 5, "topology_counterfactual": 2}), each with exact image refs, SVG/PNG hashes, shared viewBoxes, answer relation and edge-level graph diff.
+- Validation report: {"details": {"generator_version": "0.1.0", "semantic_hash_manifest": "51a4824e18ff460f0a9aa66c1cb62a3d394032cf872c58924d179e2990fe1c6c", "semantic_hash_recomputed": "51a4824e18ff460f0a9aa66c1cb62a3d394032cf872c58924d179e2990fe1c6c"}, "failures": [], "ok": true, "pairs_checked": 7, "run_dir_name": "m14_main42", "tasks_checked": 18}.
+- Shortcut screen over 25 scored tasks: `ok = true`, findings [].
+
+### Diversity
+
+- Tag-distinct graphs: 18; topology-distinct: 14; layout-distinct: 18; topology-and-layout-distinct: 18.
+- Topology class sizes: [5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]. Layout class sizes: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1].
+- Tag regularity: {"arithmetic_sequences": [], "limitation": "No arithmetic sequence is evidence that tag numbers cannot encode other nonvisual cues; this is a deterministic screen, not a VLM test.", "numeric_suffix_fraction": 0.898438, "tags_total": 128, "tags_with_numeric_suffix": 115}.
+- Structural distributions: {"branch_node_count_histogram": {"0": 6, "1": 12}, "cycle_node_count_histogram": {"0": 18}, "declared_crossing_count_histogram": {"0": 17, "1": 1}, "degree_histogram": {"1": 44, "2": 64, "3": 20}, "limitation": "Typed graph proxies only; path depth is undefined for cyclic projections and is not calibrated to VLM difficulty.", "longest_path_depth_histogram": {"3": 2, "4": 11, "5": 2, "6": 2, "7": 1}}.
+- Layout signature method: 20px-quantized layout_hints plus layout_key; visual arrangement proxy, not an isomorphism proof or a VLM-difficulty measurement.
+
+### Refreshed visual review bundle
+
+`docs/evidence/visual_repair_bundle/` contains 25 exact Q/A rows, 25 refreshed model-facing PNGs, 8 before/after comparison sheets, 7 audit-only pair cards, the full review pack, contact sheets, source-review material and a blinded answer-withheld package. `EVIDENCE_MANIFEST.json` records the partial gate status, command outcomes, statuses and key artifact hashes.
+
+Original-review comparisons use representative refreshed diagrams with different IDs; they are not seed replays. The original AI review remains `COMPLETED_WITH_BLOCKERS` and is not sign-off for the refreshed output.
+
+### Status and untested claims
+
+| Status | Value |
+|---|---|
+| VISUAL_AUTOMATED | PENDING_FINAL_GATES |
+| AI_VISUAL_REVIEW | COMPLETED_WITH_BLOCKERS |
+| HUMAN_SIGNOFF | PENDING |
+| DOMAIN_EXPERT_SIGNOFF | PENDING |
+| LIVE_VLM_EVALUATION | NOT_STARTED |
+| BLIND_IMAGE_ONLY_REVIEW | BLOCKED_NO_IMAGE_CAPABLE_REVIEWER |
+
+1. Full pytest, replay comparison, multiseed/holdout, mock evaluation and final report generation were not completed for this final source state; they are deferred by owner instruction.
+2. No human visual sign-off was performed. Neither the current agent nor a separate subagent could ingest PNG pixels; the blind image-only review is blocked and no disagreement rate is claimed.
+3. No post-repair visual inspection of every supported pattern was performed. Owner manual review is pending.
+4. No independent machine-vision proof of rendered geometry exists. SVG structure, structural probes and raster masks are not human legibility judgement.
+5. No live model call, audited provider adapter, credentials or spend authorization exists. No final mock metrics are claimed in this pass.
+6. Difficulty, layout classes and tag regularity are uncalibrated structural proxies, not VLM-difficulty measurements.
+7. No ISO, ISA, PIP or DEXPI conformity, process-safety validation or industrial-deployment claim is made. The double-bar boundary symbol is a project-defined convention only.
+
+### Next highest risk
+
+Owner manual inspection of `docs/evidence/visual_repair_bundle/AI_VISUAL_REVIEW_REQUEST.md` and the refreshed images, followed later by completion of the deferred automated gates and, only with separate authorization, a capped live evaluation.

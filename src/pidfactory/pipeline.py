@@ -6,10 +6,12 @@ from dataclasses import dataclass
 
 from pidfactory.canonical import sha256_hex
 from pidfactory.domain.schema import DiagramGraph
+from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
 from pidfactory.layout.quality import VisualQualityReport, audit_svg_geometry
 from pidfactory.layout.routing import build_geometry, reconcile_crossing_declarations
 from pidfactory.oracle import QuestionSpec
+from pidfactory.raster_audit import audit_raster_text_routes
 from pidfactory.render import RenderProfile, render_png, render_svg
 from pidfactory.validate import (
     CheckResult,
@@ -34,6 +36,7 @@ class RenderArtifacts:
     png_hash: str
     render_profile: RenderProfile = "benchmark_clean"
     debug_overlays: bool = False
+    view_box: ViewBox | None = None
 
 
 def prepare_graph_geometry(
@@ -82,6 +85,7 @@ def render_graph(
     png_height: int,
     profile: RenderProfile = "benchmark_clean",
     debug_overlays: bool = False,
+    view_box: ViewBox | None = None,
 ) -> RenderArtifacts:
     """Build geometry, SVG and PNG for one graph."""
     geometry = build_geometry(
@@ -91,6 +95,9 @@ def render_graph(
         font_size=font_size,
         layout_key=graph.layout_key,
     )
+    frame = view_box or compute_content_view_box(
+        geometry, png_width=png_width, png_height=png_height
+    )
     svg_text = render_svg(
         graph,
         geometry,
@@ -99,6 +106,9 @@ def render_graph(
         font_size=font_size,
         profile=profile,
         debug_overlays=debug_overlays,
+        view_box=frame,
+        png_width=png_width,
+        png_height=png_height,
     )
     png_bytes = render_png(svg_text, width=png_width, height=png_height)
     return RenderArtifacts(
@@ -110,6 +120,7 @@ def render_graph(
         png_hash=sha256_hex(png_bytes),
         render_profile=profile,
         debug_overlays=debug_overlays,
+        view_box=frame,
     )
 
 
@@ -133,6 +144,35 @@ def audit_artifact_quality(
         font_size=font_size,
         render_profile=artifacts.render_profile,
     )
+
+
+def _raster_report(
+    artifacts: RenderArtifacts,
+    *,
+    png_width: int,
+    png_height: int,
+    font_size: int,
+) -> ValidationReport:
+    """Reject text/route ink collisions at the exact delivered PNG resolution."""
+    raster = audit_raster_text_routes(
+        artifacts.svg_text,
+        artifacts.graph,
+        artifacts.geometry,
+        diagram_id=artifacts.graph.id,
+        png_width=png_width,
+        png_height=png_height,
+        font_size=font_size,
+    )
+    check = CheckResult(
+        name="raster_text_route_clear",
+        status=CheckStatus.PASSED if raster.ok else CheckStatus.FAILED,
+        code="" if raster.ok else "raster_text_route_collision",
+        detail=(
+            f"overlap_pixels={raster.overlap_pixels};labels="
+            + ",".join(item.text for item in raster.collisions)
+        ),
+    )
+    return ValidationReport(layer="raster", checks=(check,))
 
 
 def validate_artifacts(
@@ -192,6 +232,10 @@ def validate_artifacts(
             width=png_width,
             height=png_height,
             geometry=artifacts.geometry,
+            view_box=artifacts.view_box,
         ),
         "visual_quality": ValidationReport(layer="visual_quality", checks=visual_checks),
+        "raster": _raster_report(
+            artifacts, png_width=png_width, png_height=png_height, font_size=font_size
+        ),
     }

@@ -13,7 +13,8 @@ from pidfactory.domain.family_quota import (
     next_preferred_family,
 )
 from pidfactory.domain.schema import QuestionFamily
-from pidfactory.tasks import generate_run
+from pidfactory.shortcuts import screen_shortcuts
+from pidfactory.tasks import generate_run, load_pair_tasks, load_tasks
 
 
 def test_targets_are_equal_integer_shares_summing_to_count() -> None:
@@ -69,6 +70,8 @@ def test_balanced_generation_meets_every_family_target(tmp_path: Path) -> None:
     assert sum(quota["achieved"].values()) == 18
     saved = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert saved["family_quota"] == quota
+    screen = screen_shortcuts([*load_tasks(out), *load_pair_tasks(out)])
+    assert screen["ok"], screen["findings"]
 
 
 def test_unbalanced_generation_keeps_empty_quota_state(tmp_path: Path) -> None:

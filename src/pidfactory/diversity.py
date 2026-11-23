@@ -32,8 +32,10 @@ is already represented by the junction/edge topology.
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 from typing import Any
 
 import networkx as nx
@@ -174,6 +176,82 @@ def topology_classes(graphs: Sequence[DiagramGraph]) -> list[list[int]]:
     return classes
 
 
+_TAG_SUFFIX = re.compile(r"^(.*?)(\d+)$")
+
+
+def _tag_regularity(graphs: Sequence[DiagramGraph]) -> dict[str, Any]:
+    """Audit numeric tag sequences that could support a text-only shortcut."""
+    by_prefix: dict[str, set[int]] = defaultdict(set)
+    numeric = 0
+    total = 0
+    for graph in graphs:
+        tags = [component.tag for component in graph.components]
+        tags.extend(junction.tag for junction in graph.junctions)
+        for tag in tags:
+            total += 1
+            match = _TAG_SUFFIX.match(tag)
+            if match is None:
+                continue
+            numeric += 1
+            by_prefix[match.group(1)].add(int(match.group(2)))
+    sequences: list[dict[str, Any]] = []
+    for prefix, values in sorted(by_prefix.items()):
+        if len(values) < 3:
+            continue
+        ordered = sorted(values)
+        steps = {second - first for first, second in pairwise(ordered)}
+        if len(steps) == 1 and next(iter(steps)) > 0:
+            sequences.append(
+                {
+                    "prefix": prefix,
+                    "count": len(ordered),
+                    "step": next(iter(steps)),
+                    "values": ordered[:8],
+                }
+            )
+    return {
+        "tags_total": total,
+        "tags_with_numeric_suffix": numeric,
+        "numeric_suffix_fraction": round(numeric / total, 6) if total else 0.0,
+        "arithmetic_sequences": sequences,
+        "limitation": (
+            "No arithmetic sequence is evidence that tag numbers cannot encode "
+            "other nonvisual cues; this is a deterministic screen, not a VLM test."
+        ),
+    }
+
+
+def _structural_distributions(graphs: Sequence[DiagramGraph]) -> dict[str, Any]:
+    """Report graph-derived distribution proxies with explicit scope limits."""
+    degrees: Counter[int] = Counter()
+    path_depths: Counter[int] = Counter()
+    branches: Counter[int] = Counter()
+    cycles: Counter[int] = Counter()
+    crossings: Counter[int] = Counter()
+    for graph in graphs:
+        projected = typed_graph(graph)
+        degrees.update(degree for _, degree in projected.degree())
+        branches.update({sum(1 for _, degree in projected.out_degree() if degree > 1): 1})
+        cycle_nodes = {node for cycle in nx.simple_cycles(projected) for node in cycle}
+        cycles.update({len(cycle_nodes): 1})
+        if nx.is_directed_acyclic_graph(projected):
+            path_depths.update({nx.dag_longest_path_length(projected): 1})
+        raw_crossings = graph.metadata.get("crossing_ids", [])
+        crossing_count = len(raw_crossings) if isinstance(raw_crossings, list) else 0
+        crossings.update({crossing_count: 1})
+    return {
+        "degree_histogram": dict(sorted(degrees.items())),
+        "longest_path_depth_histogram": dict(sorted(path_depths.items())),
+        "branch_node_count_histogram": dict(sorted(branches.items())),
+        "cycle_node_count_histogram": dict(sorted(cycles.items())),
+        "declared_crossing_count_histogram": dict(sorted(crossings.items())),
+        "limitation": (
+            "Typed graph proxies only; path depth is undefined for cyclic projections "
+            "and is not calibrated to VLM difficulty."
+        ),
+    }
+
+
 def diversity_summary(
     graphs: Sequence[DiagramGraph],
     *,
@@ -187,6 +265,26 @@ def diversity_summary(
         raise ValueError("representative_ids must have the same length as graphs")
     classes = topology_classes(graphs)
     sizes = sorted((len(group) for group in classes), reverse=True)
+    layout_groups: dict[tuple[object, ...], list[int]] = defaultdict(list)
+    for index, graph in enumerate(graphs):
+        raw_hints = graph.metadata.get("layout_hints", {})
+        quantized: list[tuple[str, int, int]] = []
+        if isinstance(raw_hints, dict):
+            for key, value in raw_hints.items():
+                if isinstance(key, str) and isinstance(value, (list, tuple)) and len(value) == 2:
+                    try:
+                        quantized.append(
+                            (key, round(float(value[0]) / 20), round(float(value[1]) / 20))
+                        )
+                    except (TypeError, ValueError):
+                        continue
+        layout_groups[(graph.layout_key, tuple(sorted(quantized)))].append(index)
+    layout_sizes = sorted((len(group) for group in layout_groups.values()), reverse=True)
+    combined: set[tuple[int, tuple[object, ...]]] = set()
+    for topology_index, group in enumerate(classes):
+        for member in group:
+            signature = next(key for key, members in layout_groups.items() if member in members)
+            combined.add((topology_index, signature))
     signatures: dict[tuple[int, int, int], list[int]] = defaultdict(list)
     for index, graph in enumerate(graphs):
         signatures[(len(graph.components), len(graph.junctions), len(graph.connections))].append(
@@ -223,9 +321,18 @@ def diversity_summary(
         "tag_distinct_graph_count": len(set(graph_hashes)),
         "topology_distinct_graph_count": len(classes),
         "topology_class_sizes": sizes,
+        "layout_distinct_graph_count": len(layout_groups),
+        "layout_class_sizes": layout_sizes,
+        "topology_and_layout_distinct_count": len(combined),
+        "layout_signature_method": (
+            "20px-quantized layout_hints plus layout_key; visual arrangement proxy, "
+            "not an isomorphism proof or a VLM-difficulty measurement"
+        ),
         "topology_classes": details,
         "hard_negative_pairs": len(hard_negatives),
         "hard_negative_examples": hard_negatives[:12],
+        "tag_regularity": _tag_regularity(graphs),
+        "structural_distributions": _structural_distributions(graphs),
         "tag_distinct_is_topology_distinct": len(set(graph_hashes)) == len(classes),
         "method": (
             "invariant WL-4 prefilter + exact NetworkX typed MultiDiGraph isomorphism "

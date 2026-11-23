@@ -13,6 +13,7 @@ from pidfactory.domain.graph import (
     reachable_by_enumeration,
 )
 from pidfactory.domain.schema import DiagramGraph, PatternId, QuestionFamily
+from pidfactory.layout.framing import ViewBox
 from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.pipeline import RenderArtifacts, prepare_graph_geometry, render_graph
 from pidfactory.task_schema import BenchmarkTask, build_task
@@ -34,7 +35,9 @@ def _rewrite_history(graph: DiagramGraph) -> list[dict[str, object]]:
     return [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
 
 
-def _render_variant(graph: DiagramGraph, config: GeneratorConfig) -> RenderArtifacts:
+def _render_variant(
+    graph: DiagramGraph, config: GeneratorConfig, view_box: ViewBox | None = None
+) -> RenderArtifacts:
     return render_graph(
         graph,
         svg_width=config.svg_width,
@@ -44,6 +47,7 @@ def _render_variant(graph: DiagramGraph, config: GeneratorConfig) -> RenderArtif
         png_height=config.image_height,
         profile=config.image_profile,
         debug_overlays=config.debug_overlays,
+        view_box=view_box,
     )
 
 
@@ -76,7 +80,7 @@ def make_layout_variant(
             pass
         elif marker_id not in {junction.id for junction in mirrored.junctions}:
             return None
-    artifacts = _render_variant(mirrored, config)
+    artifacts = _render_variant(mirrored, config, view_box=base.view_box)
     task = build_task(
         graph=mirrored,
         spec=spec,
@@ -93,6 +97,7 @@ def make_layout_variant(
         pair_type="layout_invariant",
         rewrite_history=_rewrite_history(mirrored),
         complexity=compute_complexity(mirrored, artifacts.geometry).as_dict(),
+        view_box=artifacts.view_box,
     )
     return PairResult(
         task=task,
@@ -243,6 +248,7 @@ def make_counterfactual_variant(
     config: GeneratorConfig,
     pair_id: str,
     changed_edge_ids: tuple[str, ...],
+    view_box: ViewBox | None = None,
 ) -> PairResult:
     """Render and package the topology-changed variant of a bypass task."""
     mutated_graph, _ = prepare_graph_geometry(
@@ -251,7 +257,7 @@ def make_counterfactual_variant(
         svg_height=config.svg_height,
         font_size=config.font_size,
     )
-    artifacts = _render_variant(mutated_graph, config)
+    artifacts = _render_variant(mutated_graph, config, view_box=view_box)
     task = build_task(
         graph=mutated_graph,
         spec=variant_spec,
@@ -268,6 +274,7 @@ def make_counterfactual_variant(
         pair_type="topology_counterfactual",
         rewrite_history=_rewrite_history(mutated_graph),
         complexity=compute_complexity(mutated_graph, artifacts.geometry).as_dict(),
+        view_box=artifacts.view_box,
     )
     return PairResult(
         task=task,

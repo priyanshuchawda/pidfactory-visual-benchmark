@@ -160,3 +160,43 @@
 - **Decision:** `_image_regions()` now emits a small pixel-scaled box around `junction_id`/`marker_id` points from the saved geometry in addition to component boxes. Semantic task hashing is unchanged because visual evidence is image-dependent metadata. A unit test builds a split/merge marker task and asserts that the region exists and that the shortcut screen passes.
 - **Consequence:** Final multiseed evidence reports zero shortcut flags on all 54 training and 12 holdout tasks, while still preserving the negative detection test for genuinely missing declarations.
 
+## ADR-021 - Visible terminal attachment is a saved-byte contract
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** The independent 20-image review found a repeated 64 px visual gap between inlet double-bar glyphs and the first process stroke. Logical ports and invisible boxes were correct, so graph and port-anchor checks could not detect the defect. The legend also did not explicitly define the double-bar convention.
+- **Decision:** `_terminal_attachment()` derives the visible glyph placement from each terminal's declared process-side port. Inlet outer bars use the right edge and outlet outer bars use the left edge. Glyphs emit `data-terminal-anchor` / `data-terminal-side`; bars emit `data-role="terminal-bar"`, `data-id` and `data-terminal-kind`. The saved-SVG classifier now emits `visible_terminal_missing`, `visible_terminal_discontinuity` or `visible_terminal_extra_stub` for missing, moved or invented strokes, with an explicit `visible_terminal_contact` exemption for the authorized attachment point. The legend defines double bars as a project-owned off-page process boundary; no ISO/ISA/PIP/DEXPI conformity is claimed.
+- **Consequence:** The four reproduced inlet examples and outlet/control examples now attach visible bars to the process stroke in generated artifacts. The final seed-42 run reports zero terminal fatals across 25 images. Negative tests move or remove a terminal bar while preserving the invisible port metadata and are rejected. This is structural evidence about the saved SVG, not human legibility sign-off.
+
+## ADR-022 - Final-resolution text/route collision evidence
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** Dense rewritten measurement/control and crossing diagrams passed saved-SVG box checks while the review observed long tags crossing unrelated pipes. The previous width heuristic and routing objective did not treat actual glyph extents and non-owner pipes as a joint hard constraint.
+- **Decision:** `layout/geometry.py` uses deterministic embedded DejaVu Sans Bold advance metrics for label widths. `layout/routing.py` scores nearby labels and crossings more strictly, explicitly rejects `crossing_occluded`, and keeps owner-only contacts as the sole label/route exception. `raster_audit.py` separately measures real-font text ink against route ink in the delivered 1600x1000 PNG using the same saved `viewBox`; generation, `validate` and `verify_run` share the typed result. Rejected layouts record `label_pair_overlap`, `label_pipe_occlusion` or `crossing_occluded`-style reasons rather than silently lowering the score.
+- **Consequence:** Old sampled raster overlaps of 44 px and 20 px became 0 in structural probes; the final seed-42 run reports `classified_fatal_violations = 0` over 25 images. A local font-metric approximation and a raster mask are evidence, not an independent machine-vision proof or a human readability judgement. The original failing-before-fixing sequence used reproduction probes first and persisted tests afterward; that limitation is recorded rather than presented as strict TDD.
+
+## ADR-023 - Dynamic framing with pair-shared viewBoxes
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** The reviewed images wasted substantial canvas around sparse diagrams, while naive cropping risked clipping labels and changing counterfactual framing. A percentage-sized background rectangle also produced false raster text/route hits once the `viewBox` moved.
+- **Decision:** `layout/framing.py` computes a deterministic content frame from measured geometry, labels, legend and reserved margins. The exact `viewBox` is persisted in the SVG, task provenance, raster audit, validators and overlays, and is reused by both members of a pair. The model-facing background is painted over the exact frame, not a percentage rectangle tied to the old viewport.
+- **Consequence:** Final delivered PNGs have measured scales of 1.534-1.914 SVG units per PNG pixel in x and y. The false background-induced raster collisions disappeared. Framing is a proxy for usable image area and is not proof of legibility after provider downscaling.
+
+## ADR-024 - Inspectable, exact visual-review evidence
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** The original review had no question text, answer key, oracle arguments or graph diff beside the images, so image-to-answer correctness could not be checked. Pair cards also lacked exact before/after provenance.
+- **Decision:** `reviewpack.py` writes an audit-only gallery, exact `audit_questions.json` / `audit_questions.csv` rows, evidence overlays, per-image pixel measurements and overlay hashes. Manifest pair records now carry base/variant image refs, PNG/SVG hashes, shared `viewBox`es and exact removed/added connections and node IDs. Visible tags use deterministic nonsequential suffixes and base numbers. `diversity.py` reports tag regularity, degree/path-depth/branch/cycle/crossing histograms and layout-class sizes with explicit limitations. Pair label measurements read either `diagrams/` or `pairs/` so mirrored variants use their saved frame.
+- **Consequence:** The final seed-42 run exposes 25 exact Q/A rows (18 main, 7 scored pair variants), seven pair cards, and zero detected arithmetic tag sequences. A blind image-only package is provided without answers, but no reviewer in this environment had image input; the blind result and disagreement rate remain explicitly unavailable. Tag and layout regularity screens cannot prove the absence of text-only cues.
+
+## ADR-025 - Screen the scored set and preserve family quotas
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** `screen-shortcuts` flagged five main bypass answers all equal to `True`, although the scored set also contains bypass counterfactual variants with answer `False`. A generation-time polarity guard was prototyped and reverted because it repeatedly broke the previously green 9/9 family quota.
+- **Decision:** The screen now covers main tasks plus scored pair variants in the CLI, report and multiseed evidence. The quota-miss retry condition was corrected so surplus counterfactual-based questions cannot bypass family scheduling. No answer-polarity rejection was added to generation; the honest screen operates on the complete evaluation set.
+- **Consequence:** The final seed-42 run has 25 scored tasks screened with zero flags and 9/9 family targets met (two tasks per family). Passing this heuristic is necessary but not sufficient to prove that visual reasoning is required.
+
