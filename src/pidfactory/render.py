@@ -2,26 +2,46 @@
 
 The renderer consumes only the semantic graph and the geometry IR. It owns its
 symbols and legend (original educational glyphs), and never copies standard
-figures. The SVG is written with stable element ordering so its bytes are
-reproducible for a fixed graphics stack.
+figures. The SVG is written with stable element ordering and stable ``data-*``
+IDs so saved bytes can be verified independently of renderer intent.
+
+Two profiles share the same graph and layout:
+
+``benchmark_clean``
+    Model-facing image. Compact neutral legend, no pattern/seed/difficulty/
+    answer metadata, no long captions inside glyphs.
+
+``audit_preview``
+    Separate diagnostic asset. Adds generator annotations and optional debug
+    overlays (port IDs, edge IDs); it is never sent to an evaluated model.
 """
 
 from __future__ import annotations
 
+from typing import Literal
 from xml.etree import ElementTree
 
 import cairosvg
 import svgwrite
 
+from pidfactory.canonical import canonical_hash
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind
 from pidfactory.domain.symbol_legend import (
-    COMPONENT_CAPTION,
     EDGE_STYLE,
     LEGEND_TEXT,
     SYMBOL_LEGEND_VERSION,
 )
 from pidfactory.errors import RenderError
 from pidfactory.layout.geometry import CrossingPoint, GeometryIR, Point, Rect
+
+RenderProfile = Literal["benchmark_clean", "audit_preview"]
+RENDER_PROFILES: tuple[RenderProfile, ...] = ("benchmark_clean", "audit_preview")
+
+SAFETY_NOTICE = "SYNTHETIC — NOT FOR ENGINEERING USE"
+COMPACT_LEGEND: tuple[str, ...] = (
+    "Solid: process pipe   Dotted: measurement   Dashed: control signal",
+    "Filled dot: connected junction   Open marker: line crossing (not connected)",
+)
 
 
 def _stroke_for(kind: EdgeKind) -> tuple[str, float, str]:
@@ -33,7 +53,12 @@ def _stroke_for(kind: EdgeKind) -> tuple[str, float, str]:
     )
 
 
-def _add_polyline(drawing: svgwrite.Drawing, points: tuple[Point, ...], kind: EdgeKind) -> None:
+def _add_polyline(
+    drawing: svgwrite.Drawing,
+    points: tuple[Point, ...],
+    kind: EdgeKind,
+    edge_id: str,
+) -> None:
     color, width, dash = _stroke_for(kind)
     attributes: dict[str, object] = {
         "fill": "none",
@@ -41,6 +66,7 @@ def _add_polyline(drawing: svgwrite.Drawing, points: tuple[Point, ...], kind: Ed
         "stroke-width": width,
         "stroke-linejoin": "round",
         "stroke-linecap": "round",
+        **{"data-role": "edge", "data-id": edge_id},
     }
     if dash:
         attributes["stroke-dasharray"] = dash
@@ -67,15 +93,16 @@ def _add_arrow(drawing: svgwrite.Drawing, start: Point, end: Point) -> None:
         (base_x + px * 5, base_y + py * 5),
         (base_x - px * 5, base_y - py * 5),
     ]
-    drawing.add(drawing.polygon(points, fill="#111827"))
+    drawing.add(drawing.polygon(points, fill="#111827", **{"data-role": "arrow"}))
 
 
 def _component_symbol(
     drawing: svgwrite.Drawing,
     component_type: ComponentType,
     box: Rect,
-    tag: str,
+    component_id: str,
 ) -> None:
+    """Draw an original simplified glyph with no text inside its interior."""
     cx, cy = box.center.x, box.center.y
     left, top = box.x, box.y
     stroke = "#111827"
@@ -84,27 +111,22 @@ def _component_symbol(
         "stroke": stroke,
         "stroke-width": 2.0,
     }
+    glyph = drawing.g(**{"data-role": "glyph", "data-id": component_id})
+
     if component_type is ComponentType.VESSEL:
-        drawing.add(
-            drawing.rect(
-                (left, top),
-                (box.width, box.height),
-                rx=18,
-                ry=18,
-                **common,
-            )
-        )
-        drawing.add(
+        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))
+        glyph.add(
             drawing.line(
                 (left + 10, top + 18),
                 (left + box.width - 10, top + 18),
                 stroke=stroke,
                 stroke_width=1,
+                **{"data-role": "glyph-detail"},
             )
         )
     elif component_type is ComponentType.PUMP:
-        drawing.add(drawing.circle((cx, cy), box.width / 2.4, **common))
-        drawing.add(
+        glyph.add(drawing.circle((cx, cy), box.width / 2.4, **common))
+        glyph.add(
             drawing.polygon(
                 [
                     (cx - box.width / 6, cy - box.height / 5),
@@ -115,28 +137,15 @@ def _component_symbol(
             )
         )
     elif component_type in {ComponentType.VALVE, ComponentType.CONTROL_VALVE}:
-        drawing.add(
+        glyph.add(drawing.polygon([(left, top), (left, top + box.height), (cx, cy)], **common))
+        glyph.add(
             drawing.polygon(
-                [
-                    (left, top),
-                    (left, top + box.height),
-                    (cx, cy),
-                ],
-                **common,
-            )
-        )
-        drawing.add(
-            drawing.polygon(
-                [
-                    (left + box.width, top),
-                    (left + box.width, top + box.height),
-                    (cx, cy),
-                ],
+                [(left + box.width, top), (left + box.width, top + box.height), (cx, cy)],
                 **common,
             )
         )
         if component_type is ComponentType.CONTROL_VALVE:
-            drawing.add(
+            glyph.add(
                 drawing.rect(
                     (cx - 11, top - 14),
                     (22, 12),
@@ -146,14 +155,40 @@ def _component_symbol(
                 )
             )
     elif component_type is ComponentType.EXCHANGER:
-        drawing.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
-        drawing.add(drawing.circle((cx, cy), min(box.width, box.height) / 3, **common))
+        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
+        glyph.add(drawing.circle((cx, cy), min(box.width, box.height) / 3, **common))
     elif component_type in {ComponentType.INLET, ComponentType.OUTLET}:
-        drawing.add(drawing.rect((left, top), (box.width, box.height), rx=4, ry=4, **common))
+        glyph.add(
+            drawing.line(
+                (left, top),
+                (left, top + box.height),
+                stroke=stroke,
+                stroke_width=3,
+                **{"data-role": "glyph-detail"},
+            )
+        )
+        glyph.add(
+            drawing.line(
+                (left + 6, top),
+                (left + 6, top + box.height),
+                stroke=stroke,
+                stroke_width=1.2,
+                **{"data-role": "glyph-detail"},
+            )
+        )
     elif component_type is ComponentType.PRESSURE_TRANSMITTER:
-        drawing.add(drawing.circle((cx, cy), min(box.width, box.height) / 2.2, **common))
+        glyph.add(drawing.circle((cx, cy), min(box.width, box.height) / 2.2, **common))
+        glyph.add(
+            drawing.line(
+                (cx - 8, cy),
+                (cx + 8, cy),
+                stroke=stroke,
+                stroke_width=1.4,
+                **{"data-role": "glyph-detail"},
+            )
+        )
     elif component_type is ComponentType.CONTROLLER:
-        drawing.add(
+        glyph.add(
             drawing.polygon(
                 [
                     (left + 10, top),
@@ -166,17 +201,38 @@ def _component_symbol(
                 **common,
             )
         )
-    drawing.add(
-        drawing.text(
-            COMPONENT_CAPTION[component_type],
-            (cx, cy + 4),
-            fill="#0f172a",
-            font_size=10,
-            font_family="DejaVu Sans, Arial, sans-serif",
-            text_anchor="middle",
+    drawing.add(glyph)
+
+
+def _draw_crossing(
+    drawing: svgwrite.Drawing, crossing: CrossingPoint, profile: RenderProfile
+) -> None:
+    x, y = crossing.point.x, crossing.point.y
+    if profile == "benchmark_clean":
+        # Neutral convention: an open marker breaks one line visually. A filled
+        # dot elsewhere always means a real junction. No answer-coloured marker.
+        drawing.add(
+            drawing.circle(
+                (x, y),
+                6,
+                fill="#ffffff",
+                stroke="#64748b",
+                stroke_width=1.2,
+                **{"data-role": "crossing", "data-id": crossing.id},
+            )
         )
-    )
-    _ = tag
+    else:
+        # Audit/simple-control convention retained for diagnostics only.
+        for second in (-1, 1):
+            drawing.add(
+                drawing.line(
+                    (x - 7, y + 7 * second),
+                    (x + 7, y - 7 * second),
+                    stroke="#dc2626",
+                    stroke_width=2.2,
+                    **{"data-role": "crossing", "data-id": crossing.id},
+                )
+            )
 
 
 def render_svg(
@@ -186,45 +242,45 @@ def render_svg(
     svg_width: int,
     svg_height: int,
     font_size: int,
+    profile: RenderProfile = "benchmark_clean",
+    debug_overlays: bool = False,
 ) -> str:
     """Render the drawing to a deterministic SVG string."""
+    if profile not in RENDER_PROFILES:
+        raise RenderError("unknown_render_profile", f"Unsupported profile: {profile!r}")
     drawing = svgwrite.Drawing(
         size=(svg_width, svg_height),
         viewBox=f"0 0 {svg_width} {svg_height}",
         debug=False,
     )
-    drawing.add(
-        drawing.rect(
-            (0, 0),
-            (svg_width, svg_height),
-            fill="#ffffff",
-        )
-    )
+    drawing.add(drawing.rect((0, 0), (svg_width, svg_height), fill="#ffffff"))
 
     drawing.add(
         drawing.text(
-            "SYNTHETIC P&ID — NOT FOR ENGINEERING USE",
-            (24, 34),
-            fill="#b91c1c",
-            font_size=font_size + 2,
-            font_family="DejaVu Sans, Arial, sans-serif",
-            font_weight="bold",
-        )
-    )
-    drawing.add(
-        drawing.text(
-            f"pattern={graph.pattern_id.value}  profile={graph.profile}  legend={SYMBOL_LEGEND_VERSION}",
-            (24, 56),
-            fill="#475569",
+            SAFETY_NOTICE,
+            (20, 24),
+            fill="#7f1d1d",
             font_size=11,
             font_family="DejaVu Sans, Arial, sans-serif",
         )
     )
 
+    if profile == "audit_preview":
+        drawing.add(
+            drawing.text(
+                f"pattern={graph.pattern_id.value}  profile={graph.profile}  "
+                f"legend={SYMBOL_LEGEND_VERSION}",
+                (20, 42),
+                fill="#475569",
+                font_size=11,
+                font_family="DejaVu Sans, Arial, sans-serif",
+            )
+        )
+
     for connection in sorted(graph.connections, key=lambda item: item.id):
         points = geometry.routes.get(connection.id)
         if points:
-            _add_polyline(drawing, points, connection.kind)
+            _add_polyline(drawing, points, connection.kind, connection.id)
 
     for connection in sorted(graph.connections, key=lambda item: item.id):
         if connection.kind is not EdgeKind.PROCESS_PIPE:
@@ -243,8 +299,23 @@ def render_svg(
             _add_arrow(drawing, before, arrow_tip)
 
     for component in sorted(graph.components, key=lambda item: item.id):
-        box = geometry.component_boxes[component.id]
-        _component_symbol(drawing, component.type, box, component.tag)
+        _component_symbol(
+            drawing, component.type, geometry.component_boxes[component.id], component.id
+        )
+
+    # Invisible, stable port anchors let the verifier check that every saved
+    # edge terminates on the intended declared port.
+    for port in sorted(graph.port_map().values(), key=lambda item: item.id):
+        point = geometry.port_points[port.id]
+        drawing.add(
+            drawing.circle(
+                (point.x, point.y),
+                0.1,
+                fill="none",
+                stroke="none",
+                **{"data-role": "port", "data-id": port.id},
+            )
+        )
 
     for junction in sorted(graph.junctions, key=lambda item: item.id):
         point = geometry.junction_points[junction.id]
@@ -253,31 +324,12 @@ def render_svg(
                 (point.x, point.y),
                 6,
                 fill="#111827",
-                **{"data-role": "junction"},
+                **{"data-role": "junction", "data-id": junction.id},
             )
         )
 
-    crossing: CrossingPoint
     for crossing in geometry.crossings:
-        x, y = crossing.point.x, crossing.point.y
-        drawing.add(
-            drawing.line(
-                (x - 7, y - 7),
-                (x + 7, y + 7),
-                stroke="#dc2626",
-                stroke_width=2.2,
-                **{"data-role": "crossing"},
-            )
-        )
-        drawing.add(
-            drawing.line(
-                (x - 7, y + 7),
-                (x + 7, y - 7),
-                stroke="#dc2626",
-                stroke_width=2.2,
-                **{"data-role": "crossing"},
-            )
-        )
+        _draw_crossing(drawing, crossing, profile)
 
     for label in geometry.labels:
         drawing.add(
@@ -289,28 +341,71 @@ def render_svg(
                 font_family="DejaVu Sans, Arial, sans-serif",
                 font_weight="bold",
                 text_anchor="middle",
+                **{"data-role": "label", "data-id": label.owner_id},
             )
         )
 
-    legend_y = svg_height - 16 * len(LEGEND_TEXT) - 12
+    if debug_overlays and profile == "audit_preview":
+        for port_id, point in sorted(geometry.port_points.items()):
+            drawing.add(
+                drawing.text(
+                    port_id,
+                    (point.x + 4, point.y - 4),
+                    fill="#7c3aed",
+                    font_size=9,
+                    font_family="DejaVu Sans, Arial, sans-serif",
+                    **{"data-role": "debug-port"},
+                )
+            )
+        for edge_id, points in sorted(geometry.routes.items()):
+            if points:
+                middle = points[len(points) // 2]
+                drawing.add(
+                    drawing.text(
+                        edge_id,
+                        (middle.x + 3, middle.y + 12),
+                        fill="#7c3aed",
+                        font_size=9,
+                        font_family="DejaVu Sans, Arial, sans-serif",
+                        **{"data-role": "debug-edge"},
+                    )
+                )
+
+    legend_lines = COMPACT_LEGEND if profile == "benchmark_clean" else LEGEND_TEXT
+    legend_y = svg_height - 16 * len(legend_lines) - 12
     drawing.add(
         drawing.line(
-            (24, legend_y - 10),
-            (svg_width - 24, legend_y - 10),
+            (20, legend_y - 10),
+            (svg_width - 20, legend_y - 10),
             stroke="#cbd5e1",
             stroke_width=1,
+            **{"data-role": "title-divider"},
         )
     )
-    for index, text in enumerate(LEGEND_TEXT):
+    for index, text in enumerate(legend_lines):
         drawing.add(
             drawing.text(
                 text,
-                (24, legend_y + index * 16),
+                (20, legend_y + index * 16),
                 fill="#334155",
-                font_size=11,
+                font_size=10 if profile == "benchmark_clean" else 11,
                 font_family="DejaVu Sans, Arial, sans-serif",
+                **{"data-role": "legend-text"},
             )
         )
+
+    sheet_id = f"SHEET-{canonical_hash(graph.id)[:6].upper()}"
+    drawing.add(
+        drawing.text(
+            sheet_id,
+            (svg_width - 20, svg_height - 16),
+            fill="#475569",
+            font_size=10,
+            font_family="DejaVu Sans, Arial, sans-serif",
+            text_anchor="end",
+            **{"data-role": "sheet-id"},
+        )
+    )
 
     swatch_x = svg_width - 210
     for index, kind in enumerate(
@@ -360,3 +455,12 @@ def parse_svg(svg_text: str) -> ElementTree.Element:
         raise RenderError(
             "svg_parse_failed", "Renderer produced invalid SVG.", {"detail": str(exc)}
         ) from exc
+
+
+__all__ = [
+    "RENDER_PROFILES",
+    "RenderProfile",
+    "parse_svg",
+    "render_png",
+    "render_svg",
+]

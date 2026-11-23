@@ -13,6 +13,7 @@ from typing import Any
 
 from pidfactory.canonical import canonical_hash, sha256_hex
 from pidfactory.config import GENERATOR_VERSION, GeneratorConfig
+from pidfactory.diversity import diversity_summary
 from pidfactory.domain.grammar import choose_pattern, compose_graph
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import GenerationError
@@ -204,6 +205,8 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 font_size=config.font_size,
                 png_width=config.image_width,
                 png_height=config.image_height,
+                profile=config.image_profile,
+                debug_overlays=config.debug_overlays,
             )
         except Exception as exc:
             rejected_records.append(
@@ -246,6 +249,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             seed=config.seed,
             png_width=config.image_width,
             png_height=config.image_height,
+            render_profile=config.image_profile,
         )
         task_report = validate_task(
             provisional_task.to_dict(),
@@ -440,9 +444,14 @@ def _finalize(
         "pairs": pair_records,
         "counterfactual_changed_edge_ids": list(counterfactual_changes),
         "diversity": {
+            # Kept for backward compatibility; this counts tag-bearing hashes.
             "distinct_graphs": len({task.provenance.get("graph_hash") for task in tasks}),
             "distinct_question_families": len({task.question_family for task in tasks}),
             "distinct_patterns": len(stats.pattern_counts),
+            **diversity_summary(
+                [entry.artifacts.graph for entry in accepted],
+                graph_hashes=[task.provenance.get("graph_hash", "") for task in tasks],
+            ),
         },
         "canonical": {
             "semantic_hash": canonical_hash(semantic_hashes),
@@ -451,15 +460,15 @@ def _finalize(
         },
         "environment": _environment(),
     }
-    (out_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2),
-        encoding="utf-8",
+    # Write canonical bytes explicitly: text-mode write_text translates "\n" to
+    # "\r\n" on Windows, which would make the self-hash platform-dependent.
+    manifest_bytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode(
+        "utf-8"
     )
-    manifest_bytes = (out_dir / "manifest.json").read_bytes()
+    (out_dir / "manifest.json").write_bytes(manifest_bytes)
     manifest["manifest_sha256"] = sha256_hex(manifest_bytes)
-    (out_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2),
-        encoding="utf-8",
+    (out_dir / "manifest.json").write_bytes(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
     )
     return RunResult(
         manifest=manifest,

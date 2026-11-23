@@ -54,8 +54,9 @@ uv run pidfactory report --run runs/sample
 | Command | Purpose |
 |---|---|
 | `pidfactory doctor` | Inspect Python, libraries, Cairo PNG smoke test, fonts; no network calls |
-| `pidfactory generate --config ... --seed ... --count ... --out ...` | Generate and validate a run with a finite attempt budget |
-| `pidfactory validate --run ...` | Independently rerun graph/geometry/image/oracle/task validation |
+| `pidfactory generate --config ... --seed ... --count ... --out ...` | Generate and validate a run with a finite attempt budget; `--image-profile benchmark_clean\|audit_preview` and `--debug-overlays` are available |
+| `pidfactory validate --run ...` | Verify the **saved bytes** of graphs, SVG, PNG, tasks, pairs and provenance; never substitutes regenerated files |
+| `pidfactory analyze-diversity --run ...` | Report tag-distinct vs typed-topology-distinct graph counts |
 | `pidfactory inspect --run ... --task <id>` | Print task provenance, oracle program and pair summary |
 | `pidfactory evaluate --run ... --provider mock --out ...` | Deterministic fake responses through the real scoring pipeline |
 | `pidfactory report --run ...` | Build local HTML/JSON/CSV report and example gallery |
@@ -70,8 +71,10 @@ Structured failures are printed as JSON with a stable `error.code` and a nonzero
 - Typed semantic graph with separate process, measurement and signal edge classes. A crossing coordinate is **not** a junction.
 - Project-owned simplified symbols and legend; no proprietary standards figures are copied.
 - Nine executable question families with graph-derived answers: count, tag, direct connection, path/reachability, bypass, branch, instrument, control, and crossing.
-- Four validation layers: semantic graph, SVG geometry + raster QA, oracle cross-checks, and task/leakage integrity.
+- Four validation layers: semantic graph, SVG geometry + raster QA, fail-closed oracle recomputation, and task/leakage integrity. `validate` checks the actual persisted files and pairs before any regeneration cross-check.
 - Canonical hashing excludes timestamps and run paths. The same seed/config/code/graphics stack reproduces semantic, render and task hashes.
+- Two rendering profiles: `benchmark_clean` (model-facing; compact legend, no pattern/seed/task/answer metadata) and `audit_preview` (diagnostics only).
+- Diversity is reported honestly: `tag_distinct_graph_count` (tag-bearing graph hashes) is **not** the same as `topology_distinct_graph_count` (typed-isomorphism classes). On the 30-task baseline the counts were 30 vs 6.
 - Layout-invariant pairs mirror the drawing while preserving the answer; topology counterfactuals remove one bypass branch and flip the answer.
 
 ## Interpreting evaluation results
@@ -103,7 +106,7 @@ Without all three flags, the command fails before any network call with `live_pr
 ## Reported evidence and known gaps
 
 - Verified commands, exit codes, hashes, counts and artifact paths are recorded in `docs/VALIDATION_EVIDENCE.md`.
-- Static checks and 47 tests pass locally; CI runs the same gates plus an offline demo and validation.
+- Static checks and 76 tests pass locally; CI runs the same gates plus an offline demo and saved-run validation.
 - A contact sheet for one image per pattern is generated for human audit. The coding agent could not view images directly in this environment, so **human visual sign-off is still required**; automated geometry and raster QA passed but do not certify legibility.
 - pyDEXPI is permitted by the owner (`docs/DECISIONS.md`, ADR-001) but is not bundled: the current deterministic, project-owned graph format already satisfies the P0/P1 requirements.
 - Live model adapters, cost cache, human domain-review coverage, and standards certification are not implemented or claimed.

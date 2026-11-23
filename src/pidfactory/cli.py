@@ -11,8 +11,8 @@ from typing import Any
 import typer
 from rich.console import Console
 
-from pidfactory.canonical import sha256_hex
-from pidfactory.config import GENERATOR_VERSION, GeneratorConfig, load_config
+from pidfactory.config import GENERATOR_VERSION, load_config
+from pidfactory.diversity import diversity_summary
 from pidfactory.domain.grammar import compose_graph
 from pidfactory.domain.schema import DiagramGraph, PatternId
 from pidfactory.errors import PidfactoryError
@@ -23,10 +23,9 @@ from pidfactory.evaluate import (
     evaluate_tasks,
 )
 from pidfactory.oracle import question_spec_from_task
-from pidfactory.pipeline import render_graph, validate_artifacts
 from pidfactory.report import build_report
+from pidfactory.runverifier import RunVerification, verify_run
 from pidfactory.tasks import generate_run, load_manifest, load_tasks
-from pidfactory.validate import validate_task
 
 app = typer.Typer(
     add_completion=False,
@@ -103,11 +102,21 @@ def generate(
     count: int = typer.Option(10, "--count", min=1),
     out: Path = typer.Option(Path("runs/sample"), "--out"),
     max_attempts: int | None = typer.Option(None, "--max-attempts", min=1),
+    image_profile: str = typer.Option(
+        "benchmark_clean", "--image-profile", help="benchmark_clean or audit_preview"
+    ),
+    debug_overlays: bool = typer.Option(False, "--debug-overlays/--no-debug-overlays"),
 ) -> None:
     """Generate diagrams, tasks, oracle answers, and validation reports."""
     try:
         cfg = load_config(
-            config, seed=seed, count=count, max_attempts=max_attempts, output_dir=str(out)
+            config,
+            seed=seed,
+            count=count,
+            max_attempts=max_attempts,
+            output_dir=str(out),
+            image_profile=image_profile,
+            debug_overlays=debug_overlays,
         )
         result = generate_run(cfg, out)
         console.print(
@@ -122,86 +131,41 @@ def generate(
 
 @app.command()
 def validate(run: Path = typer.Option(Path("runs/sample"), "--run")) -> None:
-    """Independently rerun all validators on a saved run."""
-    try:
-        manifest = load_manifest(run)
-        cfg = GeneratorConfig.model_validate(manifest["config"])
-        tasks = load_tasks(run)
-        failures: list[dict[str, Any]] = []
-        checked = 0
-        for task in tasks:
-            graph_path = run / "graphs" / f"{task.diagram_id}.json"
-            if not graph_path.is_file():
-                failures.append({"task_id": task.task_id, "code": "graph_missing"})
-                continue
-            graph = DiagramGraph.model_validate(json.loads(graph_path.read_text(encoding="utf-8")))
-            spec = question_spec_from_task(task)
-            artifacts = render_graph(
-                graph,
-                svg_width=cfg.svg_width,
-                svg_height=cfg.svg_height,
-                font_size=cfg.font_size,
-                png_width=cfg.image_width,
-                png_height=cfg.image_height,
-            )
-            svg_path = run / "diagrams" / f"{task.diagram_id}.svg"
-            png_path = run / "diagrams" / f"{task.diagram_id}.png"
-            if not svg_path.is_file() or not png_path.is_file():
-                failures.append({"task_id": task.task_id, "code": "artifact_missing"})
-                continue
-            saved_svg = svg_path.read_text(encoding="utf-8")
-            saved_png = png_path.read_bytes()
-            if saved_svg != artifacts.svg_text:
-                failures.append({"task_id": task.task_id, "code": "svg_hash_mismatch"})
-            if saved_png != artifacts.png_bytes:
-                failures.append({"task_id": task.task_id, "code": "png_hash_mismatch"})
-            reports = validate_artifacts(
-                artifacts,
-                spec,
-                png_width=cfg.image_width,
-                png_height=cfg.image_height,
-            )
-            task_report = validate_task(
-                task.to_dict(),
-                spec=spec,
-                image_ref=task.image_ref,
-                seen_fingerprints=set(),
-            )
-            for layer_name, layer_report in reports.items():
-                for code in layer_report.failed_codes():
-                    failures.append({"task_id": task.task_id, "layer": layer_name, "code": code})
-            for code in task_report.failed_codes():
-                failures.append({"task_id": task.task_id, "layer": "task", "code": code})
-            checked += 1
+    """Independently verify the *saved bytes* of a run, including pairs.
 
-        report = {
-            "run_dir_name": run.name,
-            "tasks_checked": checked,
-            "failures": failures,
-            "ok": not failures,
-            "semantic_hash_recomputed": sha256_hex(
-                json.dumps(
-                    sorted(task.semantic_hash() for task in tasks),
-                    sort_keys=True,
-                    separators=(",", ":"),
-                ).encode("utf-8")
-            ),
-            "semantic_hash_manifest": manifest.get("canonical", {}).get("semantic_hash"),
-        }
-        if report["semantic_hash_recomputed"] != report["semantic_hash_manifest"]:
-            failures.append({"code": "semantic_hash_mismatch"})
-            report["failures"] = failures
-            report["ok"] = False
-        (run / "validation_report.json").write_text(
-            json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2),
-            encoding="utf-8",
-        )
-        if failures:
+    This never regenerates a substitute for submitted evidence. Regeneration is
+    only a secondary cross-check after the saved SVG/PNG/graphs have passed all
+    structural, hash, geometry and oracle checks on their own.
+    """
+    try:
+        verification = verify_run(run)
+        report = _verification_report(run, verification)
+        _write_validation_report(run, report)
+        if not verification.ok:
             console.print_json(data=report)
             raise typer.Exit(3)
-        console.print(f"[green]VALIDATION PASS[/green] — {checked} tasks checked -> {run}")
+        console.print(
+            f"[green]VALIDATION PASS[/green] — {verification.tasks_checked} tasks, "
+            f"{verification.pairs_checked} pair variants checked -> {run}"
+        )
     except PidfactoryError as exc:
         _fail(exc)
+
+
+def _verification_report(run: Path, verification: RunVerification) -> dict[str, Any]:
+    """Adapt a RunVerification into the existing CLI report shape."""
+    result = verification.to_dict()
+    result["run_dir_name"] = run.name
+    result["tasks_checked"] = verification.tasks_checked
+    return result
+
+
+def _write_validation_report(run: Path, report: dict[str, Any]) -> None:
+    """Persist the validation report without touching submitted evidence files."""
+    (run / "validation_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
 
 
 @app.command()
@@ -272,6 +236,39 @@ def evaluate(
         )
         if show_answers:
             console.print_json(data={"records": result.records})
+    except PidfactoryError as exc:
+        _fail(exc)
+
+
+@app.command(name="analyze-diversity")
+def analyze_diversity(run: Path = typer.Option(Path("runs/sample"), "--run")) -> None:
+    """Distinguish tag-renamed graphs from genuinely distinct topologies."""
+    try:
+        tasks = load_tasks(run)
+        graphs: list[DiagramGraph] = []
+        graph_hashes: list[str] = []
+        for task in tasks:
+            graph_path = run / "graphs" / f"{task.diagram_id}.json"
+            if not graph_path.is_file():
+                raise PidfactoryError(
+                    "graph_missing",
+                    f"Missing saved graph for {task.task_id}.",
+                    {"path": str(graph_path)},
+                )
+            graphs.append(
+                DiagramGraph.model_validate(json.loads(graph_path.read_text(encoding="utf-8")))
+            )
+            graph_hashes.append(str(task.provenance.get("graph_hash", "")))
+        summary = diversity_summary(graphs, graph_hashes=graph_hashes)
+        output = {
+            "run_dir_name": run.name,
+            "tasks_analyzed": len(tasks),
+            **summary,
+        }
+        (run / "diversity.json").write_text(
+            json.dumps(output, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+        )
+        console.print_json(data=output)
     except PidfactoryError as exc:
         _fail(exc)
 
@@ -348,48 +345,14 @@ def self_test() -> None:
 
 def validate_impl(run: Path) -> dict[str, Any]:
     """Callable validation core reused by the CLI and demo."""
-    manifest = load_manifest(run)
-    cfg = GeneratorConfig.model_validate(manifest["config"])
-    tasks = load_tasks(run)
-    failures: list[dict[str, Any]] = []
-    for task in tasks:
-        graph_path = run / "graphs" / f"{task.diagram_id}.json"
-        if not graph_path.is_file():
-            failures.append({"task_id": task.task_id, "code": "graph_missing"})
-            continue
-        graph = DiagramGraph.model_validate(json.loads(graph_path.read_text(encoding="utf-8")))
-        spec = question_spec_from_task(task)
-        artifacts = render_graph(
-            graph,
-            svg_width=cfg.svg_width,
-            svg_height=cfg.svg_height,
-            font_size=cfg.font_size,
-            png_width=cfg.image_width,
-            png_height=cfg.image_height,
-        )
-        reports = validate_artifacts(
-            artifacts, spec, png_width=cfg.image_width, png_height=cfg.image_height
-        )
-        for layer_name, layer_report in reports.items():
-            failures.extend(
-                {"task_id": task.task_id, "layer": layer_name, "code": code}
-                for code in layer_report.failed_codes()
-            )
-    result: dict[str, Any] = {
-        "tasks_checked": len(tasks),
-        "failures": failures,
-        "ok": not failures,
-    }
-    report = result
-    (run / "validation_report.json").write_text(
-        json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2),
-        encoding="utf-8",
-    )
-    if failures:
+    verification = verify_run(run)
+    report = _verification_report(run, verification)
+    _write_validation_report(run, report)
+    if not verification.ok:
         raise PidfactoryError(
             "validation_failed",
-            "Demo validation found failures.",
-            {"count": len(failures)},
+            "Saved-run verification found failures.",
+            {"count": len(verification.failures)},
             exit_code=3,
         )
     return report

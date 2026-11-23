@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -31,6 +31,8 @@ class GeneratorConfig(BaseModel):
     svg_width: int = Field(default=1200, ge=600, le=4096)
     svg_height: int = Field(default=750, ge=400, le=4096)
     font_size: int = Field(default=14, ge=12, le=24)
+    image_profile: Literal["benchmark_clean", "audit_preview"] = "benchmark_clean"
+    debug_overlays: bool = False
     output_dir: str = ""
 
     @field_validator("patterns", "families")

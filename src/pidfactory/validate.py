@@ -14,16 +14,17 @@ from typing import Any
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
-from pidfactory.domain.graph import (
-    enumerate_process_paths,
-    process_projection,
-    reachable,
-    reachable_by_enumeration,
-)
+from pidfactory.domain.graph import process_projection
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.domain.symbol_legend import SYMBOL_LEGEND_VERSION
 from pidfactory.layout.geometry import GeometryIR
-from pidfactory.oracle import QuestionSpec
+from pidfactory.oracle import QuestionSpec, normalize_answer
+from pidfactory.oracle_registry import (
+    OracleArgumentError,
+    UnknownOracleProgram,
+    evaluate_oracle,
+    oracle_family,
+)
 
 REJECTION_CODES = {
     "duplicate_id",
@@ -48,6 +49,9 @@ REJECTION_CODES = {
     "answer_leakage",
     "unsupported_external_evidence",
     "near_duplicate",
+    "unknown_oracle_program",
+    "oracle_argument_invalid",
+    "png_label_unreadable",
 }
 
 
@@ -330,7 +334,7 @@ def validate_geometry(
         checks.append(
             _check(
                 "crossing_markers_rendered",
-                crossing_markers >= 2 * len(declared),
+                crossing_markers >= len(declared),
                 "junction_not_rendered",
                 f"segments={crossing_markers} crossings={len(declared)}",
             )
@@ -410,55 +414,116 @@ def validate_image(
 
 
 def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport:
-    """Layer C: typed answer program and independent cross-checks."""
-    checks: list[CheckResult] = []
+    """Layer C: recompute every reference answer; unknown programs fail closed."""
+    from pidfactory.domain.graph import enumerate_process_paths
 
-    if spec.program in {"reachable_process", "exists_path_avoiding"}:
-        arguments = dict(spec.arguments)
+    checks: list[CheckResult] = []
+    try:
+        result = evaluate_oracle(graph, spec.program, spec.arguments)
+    except UnknownOracleProgram as exc:
+        checks.append(_check("oracle_program_known", False, "unknown_oracle_program", str(exc)))
+        return ValidationReport(layer="oracle", checks=tuple(checks))
+    except OracleArgumentError as exc:
+        checks.extend(
+            [
+                _check("oracle_program_known", True, "unknown_oracle_program"),
+                _check("oracle_arguments_valid", False, "oracle_argument_invalid", str(exc)),
+            ]
+        )
+        return ValidationReport(layer="oracle", checks=tuple(checks))
+    checks.extend(
+        [
+            _check("oracle_program_known", True, "unknown_oracle_program"),
+            _check("oracle_arguments_valid", True, "oracle_argument_invalid"),
+        ]
+    )
+
+    checks.append(
+        _check(
+            "oracle_answer_matches",
+            result.answer == spec.answer,
+            "oracle_mismatch",
+            f"recomputed={result.answer!r} stored={spec.answer!r}",
+        )
+    )
+    checks.append(
+        _check(
+            "oracle_answer_type_matches",
+            result.answer_type is spec.answer_type,
+            "oracle_mismatch",
+            f"recomputed={result.answer_type.value} stored={spec.answer_type.value}",
+        )
+    )
+    checks.append(
+        _check(
+            "oracle_family_matches",
+            oracle_family(spec.program) is spec.family,
+            "oracle_mismatch",
+            f"program={spec.program} family={spec.family.value}",
+        )
+    )
+
+    expected = normalize_answer(result.answer, result.answer_type)
+    inconsistent = [
+        item
+        for item in spec.accepted_answers
+        if normalize_answer(item, spec.answer_type) != expected
+    ]
+    checks.append(
+        _check(
+            "accepted_answers_consistent",
+            not inconsistent and bool(spec.accepted_answers),
+            "oracle_mismatch",
+            str(inconsistent),
+        )
+    )
+
+    known_ids = set(graph.component_map()) | set(graph.junction_map())
+    unknown_ids = sorted(set(spec.component_ids) - known_ids)
+    checks.append(
+        _check(
+            "oracle_component_references_exist",
+            not unknown_ids,
+            "unknown_reference",
+            str(unknown_ids),
+        )
+    )
+    known_edges = set(graph.connection_map())
+    unknown_edges = sorted(set(spec.edge_ids) - known_edges)
+    checks.append(
+        _check(
+            "oracle_edge_references_exist",
+            not unknown_edges,
+            "unknown_reference",
+            str(unknown_edges),
+        )
+    )
+    missing_evidence = sorted(
+        (set(result.component_ids) - set(spec.component_ids))
+        | (set(result.edge_ids) - set(spec.edge_ids))
+    )
+    checks.append(
+        _check(
+            "oracle_evidence_declared",
+            not missing_evidence,
+            "unknown_reference",
+            str(missing_evidence),
+        )
+    )
+
+    if spec.program == "reachable_process":
+        arguments = spec.arguments
         source = str(arguments.get("source_id", ""))
         target = str(arguments.get("target_id", ""))
-        avoid_value = arguments.get("avoid_id")
-        avoid = [str(avoid_value)] if avoid_value else []
-        primary = reachable(graph, source, target, avoid=avoid)
-        independent = reachable_by_enumeration(graph, source, target, avoid=avoid)
+        paths = enumerate_process_paths(graph, source, target, max_paths=2)
         checks.append(
             _check(
-                "reachability_cross_check",
-                primary == independent == spec.answer,
-                "oracle_mismatch",
-                f"bfs={primary} enumeration={independent} answer={spec.answer}",
+                "path_question_unambiguous",
+                len(paths) <= 1 or spec.answer_type.value == "boolean",
+                "ambiguous_question",
+                f"bounded_paths={len(paths)}",
             )
         )
-        if spec.program == "reachable_process":
-            paths = enumerate_process_paths(graph, source, target, max_paths=2)
-            checks.append(
-                _check(
-                    "path_question_unambiguous",
-                    len(paths) <= 1 or spec.answer_type.value == "boolean",
-                    "ambiguous_question",
-                    f"bounded_paths={len(paths)}",
-                )
-            )
-    elif spec.program == "direct_process_connection":
-        args = spec.arguments
-        from pidfactory.domain.graph import direct_connection
-
-        node_a = str(args.get("node_a", ""))
-        node_b = str(args.get("node_b", ""))
-        expected = bool(direct_connection(graph, node_a, node_b))
-        checks.append(
-            _check("direct_connection_oracle", expected == spec.answer, "oracle_mismatch")
-        )
-    elif spec.program == "count_components":
-        from pidfactory.domain.graph import count_components
-        from pidfactory.domain.schema import ComponentType
-
-        expected_count = count_components(
-            graph, ComponentType(str(spec.arguments.get("component_type")))
-        )
-        checks.append(_check("count_oracle", expected_count == spec.answer, "oracle_mismatch"))
-    else:
-        checks.append(CheckResult(name="program_supported", status=CheckStatus.PASSED))
 
     checks.append(
         _check(

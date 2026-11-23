@@ -9,7 +9,7 @@ from pidfactory.domain.schema import DiagramGraph
 from pidfactory.layout.geometry import GeometryIR
 from pidfactory.layout.routing import build_geometry
 from pidfactory.oracle import QuestionSpec
-from pidfactory.render import render_png, render_svg
+from pidfactory.render import RenderProfile, render_png, render_svg
 from pidfactory.validate import (
     ValidationReport,
     validate_geometry,
@@ -29,6 +29,8 @@ class RenderArtifacts:
     svg_hash: str
     png_bytes: bytes
     png_hash: str
+    render_profile: RenderProfile = "benchmark_clean"
+    debug_overlays: bool = False
 
 
 def render_graph(
@@ -39,6 +41,8 @@ def render_graph(
     font_size: int,
     png_width: int,
     png_height: int,
+    profile: RenderProfile = "benchmark_clean",
+    debug_overlays: bool = False,
 ) -> RenderArtifacts:
     """Build geometry, SVG and PNG for one graph."""
     geometry = build_geometry(
@@ -54,6 +58,8 @@ def render_graph(
         svg_width=svg_width,
         svg_height=svg_height,
         font_size=font_size,
+        profile=profile,
+        debug_overlays=debug_overlays,
     )
     png_bytes = render_png(svg_text, width=png_width, height=png_height)
     return RenderArtifacts(
@@ -63,6 +69,8 @@ def render_graph(
         svg_hash=sha256_hex(svg_text.encode("utf-8")),
         png_bytes=png_bytes,
         png_hash=sha256_hex(png_bytes),
+        render_profile=profile,
+        debug_overlays=debug_overlays,
     )
 
 

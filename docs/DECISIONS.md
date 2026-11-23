@@ -39,3 +39,19 @@
 - **Context:** Automated SVG/raster checks and a per-pattern contact sheet were produced, but the coding agent's image-reading tool reported no image-input support.
 - **Decision:** Do not claim visual legibility certification from OCR or geometry checks alone. Publish the contact sheet and record human visual audit as an outstanding acceptance item.
 - **Consequence:** The factory is useful and internally validated, but image readability and domain plausibility require a human reviewer before any external benchmark claim.
+
+## ADR-006 — Validate persisted bytes, never regenerated substitutes
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** The original `validate` command regenerated artifacts from saved graphs and compared them. That cannot detect a saved image that differs from its declared hash, a corrupted paired variant, a path-traversal `image_ref`, or inconsistent pair metadata; it also overwrote a report file inside the submitted run.
+- **Decision:** `verify_run` inspects the actual saved manifest, tasks, graphs, SVG, PNG and pair files first, with containment/symlink checks, SHA-256 provenance checks, stable SVG `data-*` IDs, endpoint-anchor checks, independent oracle recomputation, and pair-consistency checks. Regeneration is only a secondary cross-check after saved bytes pass. Validation writes a separate `validation_report.json` but never modifies submitted evidence. All oracle programs are registered and fail closed.
+- **Consequence:** Tampering is detected with named codes. A party able to rewrite every file including the manifest self-hash can still forge a self-consistent run; this layer is integrity QA, not cryptographic authorship.
+
+## ADR-007 — Diversity must distinguish tags from topology
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** The baseline reported "30 distinct graphs" using a tag-bearing semantic graph hash. Tag renaming alone created new hashes, so that number overstated structural variety and would support pseudoreplicated benchmark claims.
+- **Decision:** Publish both `tag_distinct_graph_count` and `topology_distinct_graph_count`. The latter groups graphs by WL-4 bucketing and confirms each class with typed NetworkX `MultiDiGraph` isomorphism, ignoring tags/IDs/layout while preserving component types, junctions, port roles/mediums and edge kinds. The legacy `distinct_graphs` field remains only for backward compatibility.
+- **Consequence:** The measured 30-task baseline is honestly reported as 30 tag-distinct but 6 topology-distinct graphs. Increasing structural variety requires real compositional rewrites, not renames.

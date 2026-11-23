@@ -1,0 +1,617 @@
+"""Independent verification of a saved run's actual bytes.
+
+The verifier reads exactly the files a reviewer would receive. It never treats a
+regenerated artifact as a substitute for the saved SVG/PNG: hashes, vector
+structure, raster dimensions and oracle answers are checked on saved bytes first.
+Regeneration is only a secondary cross-check (``cross_check_render``).
+
+Limitations are deliberate: someone who can rewrite every file (including the
+manifest self-hash) can forge a self-consistent run. This layer detects missing,
+corrupted, tampered, misplaced and internally inconsistent evidence, not
+cryptographic authorship.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+from PIL import Image
+
+from pidfactory.canonical import canonical_hash, sha256_hex
+from pidfactory.config import GeneratorConfig
+from pidfactory.domain.graph import semantic_graph_hash
+from pidfactory.domain.schema import DiagramGraph
+from pidfactory.errors import RenderError
+from pidfactory.layout.geometry import GeometryIR
+from pidfactory.layout.routing import build_geometry, endpoint_point
+from pidfactory.oracle import question_spec_from_task
+from pidfactory.pipeline import render_graph
+from pidfactory.render import parse_svg
+from pidfactory.task_schema import BenchmarkTask
+from pidfactory.validate import validate_image, validate_oracle, validate_task
+
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_CONTROLLED_DIRS = ("diagrams", "pairs", "graphs", "validations")
+_APPROVED_LINE_ROLES = frozenset({"crossing", "legend-swatch", "title-divider", "glyph-detail"})
+
+
+@dataclass(frozen=True)
+class RunFailure:
+    """One structured, actionable verification failure."""
+
+    code: str
+    detail: str = ""
+    task_id: str | None = None
+    path: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "detail": self.detail,
+            "task_id": self.task_id,
+            "path": self.path,
+        }
+
+
+@dataclass
+class RunVerification:
+    """Aggregate result of verifying one saved run."""
+
+    ok: bool = True
+    failures: list[RunFailure] = field(default_factory=list)
+    tasks_checked: int = 0
+    pairs_checked: int = 0
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def add(
+        self,
+        code: str,
+        detail: str = "",
+        *,
+        task_id: str | None = None,
+        path: str | None = None,
+    ) -> None:
+        self.failures.append(RunFailure(code, detail, task_id, path))
+        self.ok = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "failures": [failure.to_dict() for failure in self.failures],
+            "tasks_checked": self.tasks_checked,
+            "pairs_checked": self.pairs_checked,
+            "details": self.details,
+        }
+
+
+def _safe_relative(root: Path, relative: str, expected_prefix: str) -> Path | None:
+    """Resolve *relative* under *root*, refusing traversal and symlink escapes."""
+    if not isinstance(relative, str) or not relative or "\\" in relative or ":" in relative:
+        return None
+    parts = relative.split("/")
+    if parts[0] != expected_prefix or len(parts) < 2:
+        return None
+    if any(not part or part in {".", ".."} or not _SAFE_NAME.fullmatch(part) for part in parts):
+        return None
+    cursor = root
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return None
+    candidate = root.joinpath(*parts).resolve()
+    return candidate if candidate.is_relative_to(root) else None
+
+
+def _safe_stem(value: str) -> bool:
+    return bool(isinstance(value, str) and _SAFE_NAME.fullmatch(value))
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _points(element: ElementTree.Element) -> list[tuple[float, float]]:
+    raw = element.get("points", "")
+    result: list[tuple[float, float]] = []
+    for pair in raw.split():
+        x_str, _, y_str = pair.partition(",")
+        try:
+            result.append((float(x_str), float(y_str)))
+        except ValueError:
+            return []
+    return result
+
+
+def _attr_point(element: ElementTree.Element, x_name: str, y_name: str) -> tuple[float, float]:
+    try:
+        return (float(element.get(x_name, "")), float(element.get(y_name, "")))
+    except ValueError:
+        return (float("nan"), float("nan"))
+
+
+def _near(first: tuple[float, float], second: tuple[float, float], tolerance: float = 0.5) -> bool:
+    return abs(first[0] - second[0]) <= tolerance and abs(first[1] - second[1]) <= tolerance
+
+
+def validate_saved_svg(
+    svg_text: str, graph: DiagramGraph, geometry: GeometryIR
+) -> list[tuple[str, str]]:
+    """Check that saved SVG vector objects actually match the saved graph."""
+    problems: list[tuple[str, str]] = []
+    try:
+        root = parse_svg(svg_text)
+    except RenderError as exc:
+        return [("svg_parse_failed", str(exc))]
+    elements = list(root.iter())
+
+    def tagged(role: str) -> list[ElementTree.Element]:
+        return [element for element in elements if element.get("data-role") == role]
+
+    def ids(role: str) -> set[str]:
+        return {element.get("data-id", "") for element in tagged(role) if element.get("data-id")}
+
+    expected_sets = {
+        "glyph": set(graph.component_map()),
+        "port": set(graph.port_map()),
+        "edge": set(graph.connection_map()),
+        "junction": set(graph.junction_map()),
+        "crossing": {crossing.id for crossing in geometry.crossings},
+    }
+    for role, expected in expected_sets.items():
+        actual = ids(role)
+        if actual != expected:
+            problems.append(
+                (
+                    "svg_structure_invalid",
+                    f"{role}: missing={sorted(expected - actual)} extra={sorted(actual - expected)}",
+                )
+            )
+
+    expected_labels = {
+        **{component.id: component.tag for component in graph.components},
+        **{junction.id: junction.tag for junction in graph.junctions},
+    }
+    label_elements = {
+        element.get("data-id", ""): element.get("text") or (element.text or "").strip()
+        for element in tagged("label")
+    }
+    if set(label_elements) != set(expected_labels):
+        problems.append(
+            (
+                "svg_structure_invalid",
+                f"labels: missing={sorted(set(expected_labels) - set(label_elements))}",
+            )
+        )
+    for owner_id, expected_text in expected_labels.items():
+        if owner_id in label_elements and label_elements[owner_id] != expected_text:
+            problems.append(
+                (
+                    "missing_svg_text",
+                    f"{owner_id}: expected {expected_text!r} found {label_elements[owner_id]!r}",
+                )
+            )
+
+    polylines = [element for element in elements if _local_name(element.tag) == "polyline"]
+    if any(element.get("data-role") != "edge" for element in polylines):
+        problems.append(("extra_graphical_connection", "undeclared polyline in saved SVG"))
+    lines = [element for element in elements if _local_name(element.tag) == "line"]
+    if any(element.get("data-role") not in _APPROVED_LINE_ROLES for element in lines):
+        problems.append(("extra_graphical_connection", "undeclared line in saved SVG"))
+
+    edges_by_id = {
+        element.get("data-id", ""): element for element in tagged("edge") if element.get("data-id")
+    }
+    for connection in graph.connections:
+        element = edges_by_id.get(connection.id)
+        if element is None:
+            continue
+        points = _points(element)
+        if len(points) < 2:
+            problems.append(("svg_endpoint_mismatch", f"{connection.id}: fewer than two points"))
+            continue
+        expected_start = endpoint_point(
+            graph, geometry.component_boxes, geometry.junction_points, connection.source
+        )
+        expected_end = endpoint_point(
+            graph, geometry.component_boxes, geometry.junction_points, connection.target
+        )
+        if not _near(points[0], (expected_start.x, expected_start.y)) or not _near(
+            points[-1], (expected_end.x, expected_end.y)
+        ):
+            problems.append(
+                (
+                    "svg_endpoint_mismatch",
+                    f"{connection.id}: {points[0]}->{points[-1]} expected "
+                    f"({expected_start.x:g},{expected_start.y:g})->"
+                    f"({expected_end.x:g},{expected_end.y:g})",
+                )
+            )
+
+    for role, expected_points in (
+        ("port", geometry.port_points),
+        ("junction", geometry.junction_points),
+    ):
+        for element in tagged(role):
+            anchor_id = element.get("data-id", "")
+            point = expected_points.get(anchor_id)
+            if point is None:
+                continue
+            actual_point = _attr_point(element, "cx", "cy")
+            if not _near(actual_point, (point.x, point.y)):
+                problems.append(
+                    ("svg_endpoint_mismatch", f"{role} {anchor_id}: anchor coordinate differs")
+                )
+
+    crossing_points = {crossing.id: crossing.point for crossing in geometry.crossings}
+    for element in tagged("crossing"):
+        crossing_id = element.get("data-id", "")
+        point = crossing_points.get(crossing_id)
+        if point is not None:
+            actual_point = _attr_point(element, "cx", "cy")
+            if not _near(actual_point, (point.x, point.y)):
+                problems.append(
+                    ("svg_endpoint_mismatch", f"crossing {crossing_id}: marker coordinate differs")
+                )
+
+    return sorted(set(problems))
+
+
+def _unreadable_labels(png: bytes, geometry: GeometryIR, config: GeneratorConfig) -> list[str]:
+    """Conservative raster check: every declared label must leave dark pixels."""
+    scale_x = config.image_width / geometry.canvas.width
+    scale_y = config.image_height / geometry.canvas.height
+    unreadable: list[str] = []
+    try:
+        with Image.open(BytesIO(png)) as image:
+            gray = image.convert("L")
+            for label in geometry.labels:
+                rect = label.rect
+                left = max(0, int(rect.x * scale_x) - 2)
+                top = max(0, int(rect.y * scale_y) - 2)
+                right = min(gray.width, int((rect.x + rect.width) * scale_x) + 2)
+                bottom = min(gray.height, int((rect.y + rect.height) * scale_y) + 2)
+                if right <= left or bottom <= top:
+                    unreadable.append(label.owner_id)
+                    continue
+                crop = gray.crop((left, top, right, bottom))
+                extrema = crop.getextrema()
+                minimum = extrema[0] if isinstance(extrema, tuple) else extrema
+                if isinstance(minimum, int) and minimum > 160:
+                    unreadable.append(label.owner_id)
+    except Exception:  # pragma: no cover - decode already checked separately
+        return []
+    return sorted(unreadable)
+
+
+def _verify_manifest(root: Path, result: RunVerification) -> dict[str, Any] | None:
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        result.add("manifest_missing", path="manifest.json")
+        return None
+    try:
+        # Decode raw bytes so Windows CRLF translation cannot alter the content
+        # whose hash we recompute below.
+        manifest: dict[str, Any] = json.loads(manifest_path.read_bytes().decode("utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        result.add("manifest_invalid", str(exc), path="manifest.json")
+        return None
+    if manifest.get("schema_version") != "1.0":
+        result.add("manifest_unsupported", path="manifest.json")
+    stored_hash = manifest.pop("manifest_sha256", None)
+    recomputed = sha256_hex(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+    )
+    if stored_hash != recomputed:
+        result.add("manifest_hash_mismatch", f"stored={stored_hash} recomputed={recomputed}")
+    manifest["manifest_sha256"] = stored_hash
+    return manifest
+
+
+def _verify_task_files(
+    root: Path,
+    task: BenchmarkTask,
+    *,
+    directory: str,
+    config: GeneratorConfig,
+    result: RunVerification,
+) -> DiagramGraph | None:
+    task_id = task.task_id
+    if not _safe_stem(task.diagram_id):
+        result.add("unsafe_evidence_path", task.diagram_id, task_id=task_id)
+        return None
+    stem = task.diagram_id
+    expected_ref = f"{directory}/{stem}.png"
+    if task.image_ref != expected_ref or not _safe_relative(root, task.image_ref, directory):
+        result.add("unsafe_image_ref", task.image_ref, task_id=task_id)
+        return None
+
+    relative_paths = {
+        "graph": f"graphs/{stem}.json",
+        "svg": f"{directory}/{stem}.svg",
+        "png": task.image_ref,
+    }
+    paths: dict[str, Path] = {}
+    for kind, relative in relative_paths.items():
+        resolved = _safe_relative(root, relative, relative.split("/", 1)[0])
+        if resolved is None or not resolved.is_file():
+            result.add("artifact_missing", relative, task_id=task_id, path=relative)
+            return None
+        paths[kind] = resolved
+
+    try:
+        graph = DiagramGraph.model_validate(json.loads(paths["graph"].read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        result.add("graph_invalid", str(exc)[:200], task_id=task_id, path=relative_paths["graph"])
+        return None
+
+    if semantic_graph_hash(graph) != task.provenance.get("graph_hash"):
+        result.add("graph_hash_mismatch", task_id=task_id, path=relative_paths["graph"])
+
+    svg_text = paths["svg"].read_text(encoding="utf-8")
+    if sha256_hex(svg_text.encode("utf-8")) != task.provenance.get("svg_hash"):
+        result.add("svg_hash_mismatch", task_id=task_id, path=relative_paths["svg"])
+    png_bytes = paths["png"].read_bytes()
+    if sha256_hex(png_bytes) != task.provenance.get("png_hash"):
+        result.add("png_hash_mismatch", task_id=task_id, path=relative_paths["png"])
+
+    try:
+        geometry = build_geometry(
+            graph,
+            svg_width=config.svg_width,
+            svg_height=config.svg_height,
+            font_size=config.font_size,
+            layout_key=graph.layout_key,
+        )
+    except (ValueError, KeyError) as exc:
+        result.add("geometry_invalid", str(exc)[:200], task_id=task_id)
+        return graph
+
+    for code, detail in validate_saved_svg(svg_text, graph, geometry):
+        result.add(code, detail, task_id=task_id, path=relative_paths["svg"])
+
+    image_report = validate_image(
+        png_bytes,
+        width=config.image_width,
+        height=config.image_height,
+        geometry=geometry,
+    )
+    for code in image_report.failed_codes():
+        result.add(code, task_id=task_id, path=relative_paths["png"])
+    for owner_id in _unreadable_labels(png_bytes, geometry, config):
+        result.add("png_label_unreadable", owner_id, task_id=task_id, path=relative_paths["png"])
+
+    spec = question_spec_from_task(task)
+    for code in validate_oracle(graph, spec).failed_codes():
+        result.add(code, task_id=task_id)
+    for code in validate_task(
+        task.to_dict(),
+        spec=spec,
+        image_ref=task.image_ref,
+        seen_fingerprints=None,
+    ).failed_codes():
+        result.add(code, task_id=task_id)
+
+    return graph
+
+
+def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerification:
+    """Verify all saved evidence in *run_dir* without modifying submitted files."""
+    result = RunVerification()
+    root = run_dir.resolve()
+    if not root.is_dir():
+        result.add("run_not_directory", str(run_dir))
+        return result
+
+    manifest = _verify_manifest(root, result)
+    if manifest is None:
+        return result
+    try:
+        config = GeneratorConfig.model_validate(manifest["config"])
+    except (KeyError, ValueError) as exc:
+        result.add("config_invalid", str(exc)[:200])
+        return result
+
+    try:
+        main_records = _read_jsonl(root / "tasks.jsonl")
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        result.add("tasks_invalid", str(exc)[:200], path="tasks.jsonl")
+        return result
+    pairs_path = root / "pairs.jsonl"
+    pair_records = _read_jsonl(pairs_path) if pairs_path.is_file() else []
+    try:
+        main_tasks = [BenchmarkTask.model_validate(record) for record in main_records]
+        pair_tasks = [BenchmarkTask.model_validate(record) for record in pair_records]
+    except ValueError as exc:
+        result.add("task_schema_invalid", str(exc)[:200])
+        return result
+
+    all_ids = [task.task_id for task in (*main_tasks, *pair_tasks)]
+    if len(all_ids) != len(set(all_ids)):
+        result.add("duplicate_task_id")
+    result.tasks_checked = len(main_tasks)
+    result.pairs_checked = len(pair_tasks)
+
+    graphs_by_id: dict[str, DiagramGraph] = {}
+    for task, directory in (
+        *((item, "diagrams") for item in main_tasks),
+        *((item, "pairs") for item in pair_tasks),
+    ):
+        graph = _verify_task_files(root, task, directory=directory, config=config, result=result)
+        if graph is not None:
+            graphs_by_id[task.diagram_id] = graph
+
+    _verify_evidence_policy(root, main_tasks, pair_tasks, result)
+    _verify_pairs(manifest, main_tasks, pair_tasks, graphs_by_id, result)
+
+    recomputed_semantic = canonical_hash(sorted(task.semantic_hash() for task in main_tasks))
+    if recomputed_semantic != manifest.get("canonical", {}).get("semantic_hash"):
+        result.add("semantic_hash_mismatch")
+    recomputed_render = canonical_hash(
+        sorted(task.provenance.get("png_hash") for task in main_tasks)
+    )
+    if recomputed_render != manifest.get("canonical", {}).get("render_hash"):
+        result.add("render_hash_mismatch")
+
+    if cross_check_render and result.ok:
+        for task, directory in (
+            *((item, "diagrams") for item in main_tasks),
+            *((item, "pairs") for item in pair_tasks),
+        ):
+            graph = graphs_by_id.get(task.diagram_id)
+            if graph is None:
+                continue
+            try:
+                artifacts = render_graph(
+                    graph,
+                    svg_width=config.svg_width,
+                    svg_height=config.svg_height,
+                    font_size=config.font_size,
+                    png_width=config.image_width,
+                    png_height=config.image_height,
+                    profile=str(task.provenance.get("image_profile", "benchmark_clean")),  # type: ignore[arg-type]
+                    debug_overlays=bool(config.debug_overlays),
+                )
+            except Exception as exc:  # cross-check must not crash verification
+                result.add("render_cross_check_failed", str(exc)[:200], task_id=task.task_id)
+                continue
+            if artifacts.svg_hash != task.provenance.get(
+                "svg_hash"
+            ) or artifacts.png_hash != task.provenance.get("png_hash"):
+                result.add("render_cross_check_mismatch", task_id=task.task_id)
+            _ = directory
+
+    result.details = {
+        "semantic_hash_recomputed": recomputed_semantic,
+        "semantic_hash_manifest": manifest.get("canonical", {}).get("semantic_hash"),
+        "generator_version": manifest.get("generator_version"),
+    }
+    return result
+
+
+def _verify_evidence_policy(
+    root: Path,
+    main_tasks: list[BenchmarkTask],
+    pair_tasks: list[BenchmarkTask],
+    result: RunVerification,
+) -> None:
+    expected: set[str] = {"manifest.json", "tasks.jsonl"}
+    if pair_tasks:
+        expected.add("pairs.jsonl")
+    for tasks, directory in ((main_tasks, "diagrams"), (pair_tasks, "pairs")):
+        for task in tasks:
+            if not _safe_stem(task.diagram_id):
+                continue
+            stem = task.diagram_id
+            expected.update(
+                {
+                    f"{directory}/{stem}.svg",
+                    f"{directory}/{stem}.png",
+                    f"graphs/{stem}.json",
+                }
+            )
+    for task in main_tasks:
+        if _safe_stem(task.task_id):
+            expected.add(f"validations/{task.task_id}.json")
+    for directory in _CONTROLLED_DIRS:
+        folder = root / directory
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("*"):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            if relative not in expected:
+                result.add("unexpected_evidence", relative, path=relative)
+
+    for task in main_tasks:
+        validation_path = root / "validations" / f"{task.task_id}.json"
+        if not validation_path.is_file():
+            continue
+        try:
+            payload = json.loads(validation_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            result.add("validation_metadata_invalid", str(exc)[:200], task_id=task.task_id)
+            continue
+        if payload.get("task_id") != task.task_id or payload.get("accepted") is not True:
+            result.add("validation_metadata_conflict", task_id=task.task_id)
+
+
+def _verify_pairs(
+    manifest: dict[str, Any],
+    main_tasks: list[BenchmarkTask],
+    pair_tasks: list[BenchmarkTask],
+    graphs_by_id: dict[str, DiagramGraph],
+    result: RunVerification,
+) -> None:
+    main_by_id = {task.task_id: task for task in main_tasks}
+    pair_by_id = {task.task_id: task for task in pair_tasks}
+    records = manifest.get("pairs", [])
+    if not isinstance(records, list):
+        result.add("pair_metadata_invalid")
+        return
+    seen_variants: set[str] = set()
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            result.add("pair_metadata_invalid", str(index))
+            continue
+        base = main_by_id.get(str(record.get("base_task_id")))
+        variant = pair_by_id.get(str(record.get("variant_task_id")))
+        if base is None or variant is None:
+            result.add("pair_task_missing", str(record))
+            continue
+        if variant.task_id in seen_variants:
+            result.add("pair_duplicate", variant.task_id)
+        seen_variants.add(variant.task_id)
+        graph_hash_equal = base.provenance.get("graph_hash") == variant.provenance.get("graph_hash")
+        answer_equal = base.answer == variant.answer
+        if record.get("graph_hash_equal") is not graph_hash_equal:
+            result.add("pair_inconsistent", "graph_hash_equal", task_id=base.task_id)
+        if record.get("answer_equal") is not answer_equal:
+            result.add("pair_inconsistent", "answer_equal", task_id=base.task_id)
+        if (
+            record.get("base_answer") != base.answer
+            or record.get("variant_answer") != variant.answer
+        ):
+            result.add("pair_inconsistent", "answer mismatch", task_id=base.task_id)
+        pair_type = str(record.get("pair_type", ""))
+        if pair_type == "layout_invariant" and not (graph_hash_equal and answer_equal):
+            result.add("pair_inconsistent", "layout pair changed semantics", task_id=base.task_id)
+        if pair_type == "topology_counterfactual":
+            if graph_hash_equal or answer_equal:
+                result.add("pair_inconsistent", "counterfactual did not flip", task_id=base.task_id)
+            base_graph = graphs_by_id.get(base.diagram_id)
+            variant_graph = graphs_by_id.get(variant.diagram_id)
+            changed = record.get("changed_edge_ids")
+            if (
+                base_graph is None
+                or variant_graph is None
+                or not isinstance(changed, list)
+                or not changed
+            ):
+                result.add(
+                    "pair_inconsistent", "missing changed-edge evidence", task_id=base.task_id
+                )
+            else:
+                base_edges = set(base_graph.connection_map())
+                variant_edges = set(variant_graph.connection_map())
+                if not set(changed) <= base_edges - variant_edges:
+                    result.add(
+                        "pair_inconsistent", "changed edges not removed", task_id=base.task_id
+                    )
+    if seen_variants != set(pair_by_id):
+        result.add("pair_unreferenced", str(sorted(set(pair_by_id) - seen_variants)))
+
+
+__all__ = ["RunFailure", "RunVerification", "validate_saved_svg", "verify_run"]

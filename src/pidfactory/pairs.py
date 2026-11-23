@@ -31,6 +31,8 @@ def _render_variant(graph: DiagramGraph, config: GeneratorConfig) -> RenderArtif
         font_size=config.font_size,
         png_width=config.image_width,
         png_height=config.image_height,
+        profile=config.image_profile,
+        debug_overlays=config.debug_overlays,
     )
 
 
@@ -54,6 +56,7 @@ def make_layout_variant(
         png_width=config.image_width,
         png_height=config.image_height,
         task_id_suffix="mirror",
+        render_profile=config.image_profile,
         pair_id=pair_id,
         pair_type="layout_invariant",
     )
@@ -205,6 +208,7 @@ def make_counterfactual_variant(
         png_width=config.image_width,
         png_height=config.image_height,
         task_id_suffix="counterfactual",
+        render_profile=config.image_profile,
         pair_id=pair_id,
         pair_type="topology_counterfactual",
     )
