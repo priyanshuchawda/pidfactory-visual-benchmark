@@ -33,6 +33,21 @@ def test_tag_renamed_graph_is_one_topology_class() -> None:
     assert summary["tag_distinct_is_topology_distinct"] is False
 
 
+def test_hard_negative_pairs_share_a_coarse_signature() -> None:
+    graphs = [
+        compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0),
+        compose_graph(PatternId.BYPASS, seed=42, attempt_index=0),
+        compose_graph(PatternId.CROSSING, seed=42, attempt_index=0),
+    ]
+    summary = diversity_summary(
+        graphs, graph_hashes=["a", "b", "c"], representative_ids=["t1", "b1", "x1"]
+    )
+    assert isinstance(summary["hard_negative_pairs"], int)
+    for example in summary["hard_negative_examples"]:
+        assert len(example["signature"]) == 3
+        assert example["first"] != example["second"]
+
+
 def test_different_patterns_are_distinct_topologies() -> None:
     first = compose_graph(PatternId.TRANSFER, seed=42, attempt_index=0)
     second = compose_graph(PatternId.BYPASS, seed=42, attempt_index=0)

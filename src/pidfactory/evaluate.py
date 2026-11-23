@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -170,6 +171,41 @@ class EvaluationResult:
     metrics: dict[str, Any]
 
 
+def preflight_evaluation(
+    tasks: Sequence[BenchmarkTask],
+    *,
+    adapter: MockAdapter | LiveProviderAdapter,
+    max_usd: float,
+    usd_per_task_ceiling: float = 0.05,
+) -> dict[str, Any]:
+    """Refuse an evaluation whose worst-case spend cannot fit the hard cap.
+
+    Mock evaluation is always free. Live adapters additionally require the
+    explicit opt-in flags enforced by :class:`LiveProviderAdapter`; this check
+    happens before any request is attempted.
+    """
+    is_mock = isinstance(adapter, MockAdapter)
+    worst_case = 0.0 if is_mock else round(len(tasks) * max(0.0, usd_per_task_ceiling), 6)
+    ok = is_mock or (max_usd > 0 and worst_case <= max_usd)
+    result: dict[str, Any] = {
+        "label": "MOCK" if is_mock else "LIVE",
+        "tasks": len(tasks),
+        "usd_per_task_ceiling": 0.0 if is_mock else usd_per_task_ceiling,
+        "worst_case_usd": worst_case,
+        "max_usd": max_usd,
+        "ok": ok,
+        "network_allowed": not is_mock,
+        "spend_allowed": not is_mock,
+    }
+    if not ok:
+        raise ProviderError(
+            "budget_preflight_failed",
+            "Worst-case estimated spend exceeds the configured cap; no request was sent.",
+            result,
+        )
+    return result
+
+
 def evaluate_tasks(
     tasks: list[BenchmarkTask],
     *,
@@ -179,7 +215,11 @@ def evaluate_tasks(
     max_usd: float = 0.0,
 ) -> EvaluationResult:
     """Run scoring over tasks and persist traceable, mock-labeled artifacts."""
+    preflight = preflight_evaluation(tasks, adapter=adapter, max_usd=max_usd)
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "preflight.json").write_text(
+        json.dumps(preflight, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    )
     records: list[dict[str, Any]] = []
     total_cost = 0.0
     for index, task in enumerate(tasks):
@@ -235,6 +275,7 @@ def evaluate_tasks(
         "model": adapter.model,
         "run_dir_name": run_dir.name,
         "max_usd": max_usd,
+        "preflight": preflight,
         "total_estimated_cost_usd": round(total_cost, 6),
         "denominators": {
             "tasks_total": len(records),

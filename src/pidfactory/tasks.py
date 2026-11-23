@@ -29,6 +29,7 @@ from pidfactory.domain.grammar import (
 from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import DiagramGraph, QuestionFamily
 from pidfactory.errors import GenerationError
+from pidfactory.layout.quality import VisualQualityReport
 from pidfactory.oracle import QuestionSpec, generate_question
 from pidfactory.pairs import (
     COUNTERFACTUAL_PATTERNS,
@@ -39,12 +40,16 @@ from pidfactory.pairs import (
 )
 from pidfactory.pipeline import (
     RenderArtifacts,
+    audit_artifact_quality,
     prepare_graph_geometry,
     render_graph,
     validate_artifacts,
 )
 from pidfactory.task_schema import BenchmarkTask, build_task
 from pidfactory.validate import ValidationReport, validate_task
+
+LAYOUT_CANDIDATES: tuple[str, ...] = ("base", "alt-a", "alt-b", "alt-c")
+CounterfactualSpecs = tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]]
 
 
 @dataclass
@@ -61,6 +66,7 @@ class GenerationStats:
     complexity_bands: Counter[str] = field(default_factory=Counter)
     rewrite_steps: Counter[int] = field(default_factory=Counter)
     crossing_reconciliations: Counter[str] = field(default_factory=Counter)
+    layout_keys: Counter[str] = field(default_factory=Counter)
 
     def as_dict(self, max_attempts: int) -> dict[str, Any]:
         return {
@@ -75,6 +81,7 @@ class GenerationStats:
             "rewrite_step_counts": dict(sorted(self.rewrite_steps.items())),
             "complexity_bands": dict(sorted(self.complexity_bands.items())),
             "crossing_reconciliations": dict(sorted(self.crossing_reconciliations.items())),
+            "layout_keys": dict(sorted(self.layout_keys.items())),
         }
 
 
@@ -86,6 +93,7 @@ class AcceptedTask:
     artifacts: RenderArtifacts
     reports: dict[str, ValidationReport]
     task_report: ValidationReport
+    quality: VisualQualityReport
 
 
 @dataclass
@@ -164,6 +172,7 @@ def _prepare_output_dir(out_dir: Path) -> None:
             "rejected.jsonl",
             "diversity.json",
             "validation_report.json",
+            "visual_quality.json",
         ):
             target = out_dir / child
             if target.is_dir():
@@ -196,6 +205,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
     pair_tasks: list[BenchmarkTask] = []
     pair_artifacts: list[RenderArtifacts] = []
     pair_records: list[dict[str, Any]] = []
+    quality_reports: dict[str, VisualQualityReport] = {}
     used_diagram_ids: set[str] = set()
     seen_fingerprints: set[str] = set()
     quota = FamilyQuotaState(
@@ -256,106 +266,146 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             )
             continue
 
-        # A rewrite can introduce new line intersections. Declare exactly the
-        # crossings the final layout draws before any question references a
-        # marker id; this is layout metadata only and cannot change an answer.
-        prepared, crossing_status = prepare_graph_geometry(
-            graph,
-            svg_width=config.svg_width,
-            svg_height=config.svg_height,
-            font_size=config.font_size,
-        )
-        graph = prepared
-        stats.crossing_reconciliations[crossing_status] += 1
-
-        pending_counterfactual = None
-        if counterfactual_pair_id is None:
-            cf = make_counterfactual_specs(graph)
-            if cf is not None:
-                pending_counterfactual = cf
-
+        # A rewrite can introduce new line intersections. Reconcile crossings
+        # and audit each bounded layout alternative before accepting a graph.
+        # Only the chosen layout's report reaches visual_quality.json.
         preferred_value = (
             next_preferred_family(quota.targets, stats.family_counts) if quota.targets else None
         )
         preferred = QuestionFamily(preferred_value) if preferred_value is not None else None
+        layout_reasons: list[str] = []
+        quota_miss_family: str | None = None
+        chosen: (
+            tuple[
+                DiagramGraph,
+                str,
+                QuestionSpec,
+                RenderArtifacts,
+                VisualQualityReport,
+                dict[str, ValidationReport],
+                CounterfactualSpecs | None,
+            ]
+            | None
+        ) = None
 
-        spec: QuestionSpec | None
-        if pending_counterfactual is not None:
-            spec = pending_counterfactual[0]
-        else:
-            spec = generate_question(
+        for layout_key in LAYOUT_CANDIDATES:
+            candidate_graph, crossing_status = prepare_graph_geometry(
                 graph,
-                config.families,
-                seed=config.seed,
-                sample_index=attempt_index,
-                preferred_family=preferred,
+                svg_width=config.svg_width,
+                svg_height=config.svg_height,
+                font_size=config.font_size,
+                layout_key=layout_key,
             )
-        if spec is None:
-            rejected_records.append(
-                {
-                    "attempt": attempt_index,
-                    "pattern": pattern.value,
-                    "diagram": graph.id,
-                    **_reject(stats, "no_applicable_question_family"),
-                }
-            )
-            continue
+            candidate_counterfactual = None
+            if counterfactual_pair_id is None:
+                cf = make_counterfactual_specs(candidate_graph)
+                if cf is not None:
+                    candidate_counterfactual = cf
 
-        if pending_counterfactual is None and quota.is_retryable_miss(
-            spec.family.value, preferred_value, stats.family_counts
-        ):
+            candidate_spec: QuestionSpec | None
+            if candidate_counterfactual is not None:
+                candidate_spec = candidate_counterfactual[0]
+            else:
+                candidate_spec = generate_question(
+                    candidate_graph,
+                    config.families,
+                    seed=config.seed,
+                    sample_index=attempt_index,
+                    preferred_family=preferred,
+                )
+            if candidate_spec is None:
+                layout_reasons.append(f"{layout_key}:no_applicable_question_family")
+                continue
+            if candidate_counterfactual is None and quota.is_retryable_miss(
+                candidate_spec.family.value, preferred_value, stats.family_counts
+            ):
+                quota_miss_family = candidate_spec.family.value
+                break
+
+            try:
+                candidate_artifacts = render_graph(
+                    candidate_graph,
+                    svg_width=config.svg_width,
+                    svg_height=config.svg_height,
+                    font_size=config.font_size,
+                    png_width=config.image_width,
+                    png_height=config.image_height,
+                    profile=config.image_profile,
+                    debug_overlays=config.debug_overlays,
+                )
+            except Exception as exc:
+                layout_reasons.append(f"{layout_key}:render_failed:{str(exc)[:80]}")
+                continue
+
+            candidate_svg_ref = f"diagrams/{candidate_graph.id}.svg"
+            candidate_quality = audit_artifact_quality(
+                candidate_artifacts,
+                png_width=config.image_width,
+                png_height=config.image_height,
+                font_size=config.font_size,
+                svg_ref=candidate_svg_ref,
+            )
+            candidate_reports = validate_artifacts(
+                candidate_artifacts,
+                candidate_spec,
+                png_width=config.image_width,
+                png_height=config.image_height,
+                font_size=config.font_size,
+                svg_ref=candidate_svg_ref,
+                quality=candidate_quality,
+            )
+            candidate_failed = sorted(
+                {code for report in candidate_reports.values() for code in report.failed_codes()}
+            )
+            if candidate_failed:
+                layout_reasons.append(f"{layout_key}:{candidate_failed[0]}")
+                continue
+            chosen = (
+                candidate_graph,
+                crossing_status,
+                candidate_spec,
+                candidate_artifacts,
+                candidate_quality,
+                candidate_reports,
+                candidate_counterfactual,
+            )
+            break
+
+        if quota_miss_family is not None:
             quota.record_miss()
             rejected_records.append(
                 {
                     "attempt": attempt_index,
                     "pattern": pattern.value,
                     "diagram": graph.id,
-                    **_reject(stats, "family_quota_miss", detail=spec.family.value),
+                    **_reject(stats, "family_quota_miss", detail=quota_miss_family),
                 }
             )
             continue
-
-        try:
-            artifacts = render_graph(
-                graph,
-                svg_width=config.svg_width,
-                svg_height=config.svg_height,
-                font_size=config.font_size,
-                png_width=config.image_width,
-                png_height=config.image_height,
-                profile=config.image_profile,
-                debug_overlays=config.debug_overlays,
-            )
-        except Exception as exc:
+        if chosen is None:
             rejected_records.append(
                 {
                     "attempt": attempt_index,
                     "pattern": pattern.value,
                     "diagram": graph.id,
-                    **_reject(stats, "render_failed", detail=str(exc)[:200]),
+                    **_reject(stats, "layout_infeasible", detail=";".join(layout_reasons)[:200]),
                 }
             )
             continue
 
-        reports = validate_artifacts(
-            artifacts,
+        (
+            graph,
+            crossing_status,
             spec,
-            png_width=config.image_width,
-            png_height=config.image_height,
-        )
-        failed_codes = sorted(
-            {code for report in reports.values() for code in report.failed_codes()}
-        )
-        if failed_codes:
-            rejected_records.append(
-                {
-                    "attempt": attempt_index,
-                    "pattern": pattern.value,
-                    "diagram": graph.id,
-                    **_reject(stats, failed_codes[0], detail=",".join(failed_codes)),
-                }
-            )
-            continue
+            artifacts,
+            quality,
+            reports,
+            pending_counterfactual,
+        ) = chosen
+        stats.crossing_reconciliations[crossing_status] += 1
+        stats.layout_keys[graph.layout_key] += 1
+        svg_ref = f"diagrams/{graph.id}.svg"
+        quality_reports[svg_ref] = quality
 
         complexity = compute_complexity(graph, artifacts.geometry)
         provisional_task = build_task(
@@ -395,18 +445,48 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
 
         task = provisional_task
 
+        pair_updates: dict[str, str] = {}
+        staged_pair_tasks: list[BenchmarkTask] = []
+        staged_pair_artifacts: list[RenderArtifacts] = []
+        staged_pair_records: list[dict[str, Any]] = []
+        staged_pair_quality: list[VisualQualityReport] = []
         if layout_pair_id is None and pattern not in COUNTERFACTUAL_PATTERNS:
-            layout_pair_id = "pair-layout-001"
+            candidate_pair_id = "pair-layout-001"
             layout_result: PairResult | None = make_layout_variant(
-                artifacts, spec, config, layout_pair_id
+                artifacts, spec, config, candidate_pair_id
             )
             if layout_result is not None:
-                task = task.model_copy(
-                    update={"pair_id": layout_pair_id, "pair_type": layout_result.pair_type}
+                variant_ref = f"pairs/{layout_result.task.diagram_id}.svg"
+                pair_quality = audit_artifact_quality(
+                    layout_result.artifacts,
+                    png_width=config.image_width,
+                    png_height=config.image_height,
+                    font_size=config.font_size,
+                    svg_ref=variant_ref,
                 )
-                pair_tasks.append(layout_result.task)
-                pair_artifacts.append(layout_result.artifacts)
-                pair_records.append(
+                if not pair_quality.ok:
+                    code = sorted(
+                        item.code
+                        for item in pair_quality.violations
+                        if item.severity.value == "fatal"
+                    )[0]
+                    rejected_records.append(
+                        {
+                            "attempt": attempt_index,
+                            "pattern": pattern.value,
+                            "diagram": graph.id,
+                            **_reject(stats, "pair_visual_quality", detail=code),
+                        }
+                    )
+                    quality_reports.pop(svg_ref, None)
+                    continue
+                layout_pair_id = candidate_pair_id
+                pair_updates.update(
+                    {"pair_id": layout_pair_id, "pair_type": layout_result.pair_type}
+                )
+                staged_pair_tasks.append(layout_result.task)
+                staged_pair_artifacts.append(layout_result.artifacts)
+                staged_pair_records.append(
                     _pair_record(
                         layout_pair_id,
                         task,
@@ -415,28 +495,51 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                         answer_equal=True,
                     )
                 )
+                staged_pair_quality.append(pair_quality)
 
         if pending_counterfactual is not None and counterfactual_pair_id is None:
             base_spec, variant_spec, mutated_graph, changed_edges = pending_counterfactual
             if base_spec == spec:
-                counterfactual_pair_id = "pair-topology-001"
-                counterfactual_changes = changed_edges
+                candidate_pair_id = "pair-topology-001"
                 cf_result = make_counterfactual_variant(
                     mutated_graph,
                     variant_spec,
                     config,
-                    counterfactual_pair_id,
+                    candidate_pair_id,
                     changed_edges,
                 )
-                task = task.model_copy(
-                    update={
-                        "pair_id": counterfactual_pair_id,
-                        "pair_type": cf_result.pair_type,
-                    }
+                variant_ref = f"pairs/{cf_result.task.diagram_id}.svg"
+                pair_quality = audit_artifact_quality(
+                    cf_result.artifacts,
+                    png_width=config.image_width,
+                    png_height=config.image_height,
+                    font_size=config.font_size,
+                    svg_ref=variant_ref,
                 )
-                pair_tasks.append(cf_result.task)
-                pair_artifacts.append(cf_result.artifacts)
-                pair_records.append(
+                if not pair_quality.ok:
+                    code = sorted(
+                        item.code
+                        for item in pair_quality.violations
+                        if item.severity.value == "fatal"
+                    )[0]
+                    rejected_records.append(
+                        {
+                            "attempt": attempt_index,
+                            "pattern": pattern.value,
+                            "diagram": graph.id,
+                            **_reject(stats, "pair_visual_quality", detail=code),
+                        }
+                    )
+                    quality_reports.pop(svg_ref, None)
+                    continue
+                counterfactual_pair_id = candidate_pair_id
+                counterfactual_changes = changed_edges
+                pair_updates.update(
+                    {"pair_id": counterfactual_pair_id, "pair_type": cf_result.pair_type}
+                )
+                staged_pair_tasks.append(cf_result.task)
+                staged_pair_artifacts.append(cf_result.artifacts)
+                staged_pair_records.append(
                     _pair_record(
                         counterfactual_pair_id,
                         task,
@@ -445,6 +548,15 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                         answer_equal=False,
                     )
                 )
+                staged_pair_quality.append(pair_quality)
+
+        if pair_updates:
+            task = task.model_copy(update=pair_updates)
+        pair_tasks.extend(staged_pair_tasks)
+        pair_artifacts.extend(staged_pair_artifacts)
+        pair_records.extend(staged_pair_records)
+        for report in staged_pair_quality:
+            quality_reports[report.rendered_svg] = report
 
         svg_path = diagrams_dir / f"{graph.id}.svg"
         png_path = diagrams_dir / f"{graph.id}.png"
@@ -464,6 +576,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             "rewrite_history": rewrite_history,
             "rewrite_rejected_attempts": rejected_rewrites,
             "complexity": complexity.as_dict(),
+            "layout_diagnostics": dict(sorted(artifacts.geometry.diagnostics.items())),
             "accepted": True,
         }
         (validations_dir / f"{task.task_id}.json").write_text(
@@ -477,6 +590,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 artifacts=artifacts,
                 reports=reports,
                 task_report=task_report,
+                quality=quality,
             )
         )
         used_diagram_ids.add(graph.id)
@@ -522,6 +636,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         rejected_records=rejected_records,
         counterfactual_changes=counterfactual_changes,
         quota=quota,
+        quality_reports=quality_reports,
     )
 
 
@@ -548,6 +663,39 @@ def _pair_record(
     }
 
 
+def _layout_diagnostics_summary(entries: list[AcceptedTask]) -> dict[str, int]:
+    """Aggregate bounded-search work units from accepted layout diagnostics."""
+    totals: Counter[str] = Counter()
+    occurrences: Counter[str] = Counter()
+    numeric_keys = (
+        "candidate_evaluations",
+        "candidate_rejections",
+        "astar_expansions",
+        "label_retries",
+        "routing_work_units",
+    )
+    list_keys = (
+        "astar_fallbacks",
+        "hard_conflict_edges",
+        "label_conflicts",
+        "stale_waypoints_discarded",
+    )
+    for entry in entries:
+        diagnostics = entry.artifacts.geometry.diagnostics
+        for key in numeric_keys:
+            value = diagnostics.get(key, 0)
+            if isinstance(value, int):
+                totals[key] += value
+        for key in list_keys:
+            value = diagnostics.get(key, ())
+            if isinstance(value, (list, tuple)):
+                occurrences[key] += len(value)
+    return {
+        **{key: totals[key] for key in numeric_keys},
+        **{f"{key}_count": occurrences[key] for key in list_keys},
+    }
+
+
 def _finalize(
     *,
     config: GeneratorConfig,
@@ -559,11 +707,51 @@ def _finalize(
     rejected_records: list[dict[str, Any]],
     counterfactual_changes: tuple[str, ...],
     quota: FamilyQuotaState,
+    quality_reports: dict[str, VisualQualityReport],
 ) -> RunResult:
     tasks = [entry.task for entry in accepted]
     _write_jsonl(out_dir / "tasks.jsonl", [task.to_dict() for task in tasks])
     _write_jsonl(out_dir / "pairs.jsonl", [task.to_dict() for task in pair_tasks])
     _write_jsonl(out_dir / "rejected.jsonl", rejected_records)
+
+    fatal_by_code: Counter[str] = Counter()
+    for report in quality_reports.values():
+        fatal_by_code.update(
+            item.code for item in report.violations if item.severity.value == "fatal"
+        )
+    fatal_total = sum(fatal_by_code.values())
+    raw_box_contacts = sum(report.raw_box_segment_contacts for report in quality_reports.values())
+    authorized_contacts = sum(
+        report.authorized_port_contacts for report in quality_reports.values()
+    )
+    visual_quality_payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "profile": config.image_profile,
+        "pixel_scale": {
+            "x": config.image_width / config.svg_width,
+            "y": config.image_height / config.svg_height,
+        },
+        "aggregate": {
+            "images": len(quality_reports),
+            "classified_fatal_violations": fatal_total,
+            "raw_box_segment_contacts": raw_box_contacts,
+            "raw_segment_pair_intersections": sum(
+                report.raw_segment_pair_intersections for report in quality_reports.values()
+            ),
+            "authorized_port_contacts": authorized_contacts,
+            "declared_crossings": sum(
+                report.declared_crossings for report in quality_reports.values()
+            ),
+            "fatal_counts_by_code": dict(sorted(fatal_by_code.items())),
+            "zero_fatal": not fatal_by_code,
+        },
+        "images": [report.to_dict() for _, report in sorted(quality_reports.items())],
+    }
+    (out_dir / "visual_quality.json").write_bytes(
+        json.dumps(visual_quality_payload, ensure_ascii=False, sort_keys=True, indent=2).encode(
+            "utf-8"
+        )
+    )
 
     semantic_hashes = sorted(task.semantic_hash() for task in tasks)
     render_hashes = sorted(entry.artifacts.png_hash for entry in accepted)
@@ -590,6 +778,15 @@ def _finalize(
             ),
         },
         "counterfactual_changed_edge_ids": list(counterfactual_changes),
+        "visual_quality": {
+            "images": len(quality_reports),
+            "classified_fatal_violations": fatal_total,
+            "raw_box_segment_contacts": raw_box_contacts,
+            "authorized_port_contacts": authorized_contacts,
+            "fatal_counts_by_code": dict(sorted(fatal_by_code.items())),
+            "zero_fatal": not fatal_by_code,
+        },
+        "layout_diagnostics": _layout_diagnostics_summary(accepted),
         "diversity": {
             # Kept for backward compatibility; this counts tag-bearing hashes.
             "distinct_graphs": len({task.provenance.get("graph_hash") for task in tasks}),

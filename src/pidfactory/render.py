@@ -111,7 +111,13 @@ def _component_symbol(
         "stroke": stroke,
         "stroke-width": 2.0,
     }
-    glyph = drawing.g(**{"data-role": "glyph", "data-id": component_id})
+    glyph = drawing.g(
+        **{
+            "data-role": "glyph",
+            "data-id": component_id,
+            "data-box": ",".join(f"{value:g}" for value in box.as_list()),
+        }
+    )
 
     if component_type is ComponentType.VESSEL:
         glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))

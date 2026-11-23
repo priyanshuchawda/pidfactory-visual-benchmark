@@ -56,7 +56,9 @@ uv run pidfactory report --run runs/sample
 | `pidfactory doctor` | Inspect Python, libraries, Cairo PNG smoke test, fonts; no network calls |
 | `pidfactory generate --config ... --seed ... --count ... --out ...` | Generate and validate a run with a finite attempt budget; `--image-profile benchmark_clean\|audit_preview`, `--debug-overlays`, `--rewrite-steps-min/max`, `--max-components`, `--rewrite-operators`, `--balance-families` and `--fixed-motifs` are available |
 | `pidfactory validate --run ...` | Verify the **saved bytes** of graphs, SVG, PNG, tasks, pairs and provenance; never substitutes regenerated files |
-| `pidfactory analyze-diversity --run ...` | Report tag-distinct vs typed-topology-distinct graph counts |
+| `pidfactory analyze-diversity --run ...` | Report tag-distinct vs typed-topology-distinct graph counts, class sizes and hard-negative pairs |
+| `pidfactory screen-shortcuts --run ...` | Screen saved tasks for answer/identifier leakage and trivial no-image baselines |
+| `pidfactory review-pack --run ...` | Build a contact sheet and objective pixel measurements with **HUMAN_SIGNOFF: PENDING** |
 | `pidfactory inspect --run ... --task <id>` | Print task provenance, oracle program and pair summary |
 | `pidfactory evaluate --run ... --provider mock --out ...` | Deterministic fake responses through the real scoring pipeline |
 | `pidfactory report --run ...` | Build local HTML/JSON/CSV report and example gallery |
@@ -77,9 +79,13 @@ Structured failures are printed as JSON with a stable `error.code` and a nonzero
 - Diversity is reported honestly: `tag_distinct_graph_count` (tag-bearing graph hashes) is **not** the same as `topology_distinct_graph_count` (typed-isomorphism classes). The 30-task baseline had 30 tag-distinct but only 6 topology-distinct graphs; the bounded rewrite grammar raises that to 30 vs 16 at seed 42.
 - Five documented typed rewrite operators (inline isolation/control valve, measurement association, control-loop completion, valve bypass) compose new legal structures from six reviewed seed motifs. Every attempt records preconditions, assumptions, hash-chained provenance and rejection reasons; `--fixed-motifs` reproduces the original six motifs.
 - Graph and drawing complexity is computed from the final graph/geometry and saved with each task. The 30-task seed-42 run contains 12 hard and 18 moderate diagrams.
-- Placement is topology-aware (process hubs placed first, collision-free lanes) and routing considers up to 41 orthogonal alternatives per edge, penalising lines through component interiors. Crossing declarations are reconciled with the drawn layout **before** question generation, so marker ids are always present; probe and final render are geometry-stable.
+- Placement is topology-aware (process hubs placed first, collision-free lanes). Routing tries four deterministic layouts with adaptive port stubs, obstacle-aware orthogonal candidates and a bounded A* fallback; any graph whose every variant still has a visual violation is rejected as `layout_infeasible`. Accepted tasks persist routing/retry diagnostics in the manifest.
+- Saved SVG bytes are classified for visual quality with typed codes. Authorized port contacts and declared, visibly marked crossings are exempt; everything else is fatal. `visual_quality.json`, generation, `validate` and `verify_run` share the classifier. Crossing markers are matched by position, not ID, because stable declaration IDs are remapped after layout probing.
 - `validate` recomputes declared family/count/diversity/family-quota fields from saved artifacts and checks rewrite-history integrity, not just file hashes.
-- `--balance-families` schedules an equal integer target per question family (recommended for benchmark runs; default off so earlier runs stay reproducible). The seed-42 30-task balanced run meets all 9 family targets with 34 attempts and 3 bounded quota-miss rejections.
+- `--balance-families` schedules an equal integer target per question family (recommended for benchmark runs; default off so earlier runs stay reproducible). Bounded miss retries are large enough to fill late deficits within the overall attempt cap.
+- `difficulty` factors are a **structural proxy** from the synthetic graph and question demands. Layout variant status is never used as a difficulty factor, so a mirrored drawing cannot manufacture a harder task.
+- No-image shortcut screening checks answer text leakage, identifier leakage, missing visual-evidence declarations and trivial majority baselines. Passing is necessary but not sufficient to prove a task needs the image.
+- `review-pack` supplies a Pillow contact sheet, per-image raster measurements and a manual rubric. It is objective preparation evidence only: **human visual sign-off remains pending**. This agent cannot view PNGs, so no human or model legibility claim is made.
 - Layout-invariant pairs mirror the drawing while preserving the answer; topology counterfactuals remove one bypass branch and flip the answer (they now also work on operator-generated bypasses). Both pair members are scored by `evaluate` under a shared answer-key contract.
 
 ## Interpreting evaluation results

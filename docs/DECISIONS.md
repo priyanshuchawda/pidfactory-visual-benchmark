@@ -104,3 +104,59 @@
 - **Decision:** `report/index.html` now displays saved-run validation status, typed-topology diversity, a per-family target/achieved table, per-pair expected-vs-predicted relation results, and an explicit *Untested / unimplemented claims* block. `summary.json` carries `family_quota`, `pair_metrics`, `saved_run_validation_ok` and `untested_or_unimplemented_claims`.
 - **Consequence:** The four standing gaps (no human visual sign-off, no live model call, no independent machine-vision geometry proof, no standards/compliance/deployment claim) are visible in every generated report rather than only in agent prose. Existing report consumers remain compatible because no prior key was removed.
 
+## ADR-014 — Classified visual quality with fatal saved-byte gates
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** Raw geometry contacts conflated legitimate port touches and declared non-junction crossings with real defects. A previous saved-run audit reported 12 fatals that included crossing-ID mismatch false positives, while genuine route defects were not fatal at generation time.
+- **Decision:** `layout/quality.py` emits typed `VisualViolation` records with severity, code, edge/component/label identifiers, coordinates and pixel details. It separates raw contacts/intersections from classified violations, exempts authorized port contacts and declared crossings that have a rendered neutral marker, and treats all other contacts as fatal. Crossing markers are matched to drawn crossings by position, not by ID, because `build_geometry()` remaps coordinate-derived IDs to stable graph declarations. Generation, `validate`, `verify_run`, `visual_quality.json` and the manifest all use the same classifier on the actual saved bytes. Twelve direct mutations (deleted route, shifted endpoint, missing glyph/box/port/junction/crossing marker, forged label text/position, moved label, changed edge style, removed crossing declaration, mismatched layout key) are covered by negative tests.
+- **Consequence:** New runs must have `classified_fatal_violations == 0` or they are rejected. `runs/m3_42` predates structured SVG `data-*` metadata, so a saved-byte audit of that legacy run is inapplicable (958 parsing artifacts, not genuine visual defects); re-rendering its saved graphs with the current router and reconciled crossings leaves 9 real route defects, all of which the new hard gates reject. `docs/evidence/m3_42_quality_refined.json` and `m3_42_quality_regenerated.json` preserve both measurements. These are structural checks, not human legibility sign-off.
+
+## ADR-015 — Bounded joint layout search with adaptive stubs
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** A fixed 26 px port stub overshot short port gaps (producing a backward collinear route) and punched into adjacent component boxes. Junction fan-out routes could reuse the same lane, and some graphs had no valid variant under the previously unconditional `LayoutError` path.
+- **Decision:** Port stubs are now capped by endpoint separation and by free space along the outward ray before any component box or canvas edge. Candidate generation, hard-constraint checks, bounded A* fallback and label retries run for each of four deterministic layout keys; a graph with no zero-fatal variant is rejected as `layout_infeasible` with per-layout reasons. Accepted tasks persist `layout_diagnostics` (candidate evaluations, A* expansions, label retries, conflict lists), and the manifest aggregates routing work units plus the layout-key histogram. The quota miss streak limit was raised from 5 to 40 so a late deficit can still be filled within the bounded attempt budget.
+- **Consequence:** Seed 42 with 18 balanced tasks now needs 31 attempts (was 43), accepts 18 tasks, meets all 9 family quotas and reports zero classified fatal violations. The 8-task report fixture also meets 9/9 quotas. Rejected attempts record concrete typed reasons instead of silently falling back to an unchecked layout.
+
+## ADR-016 — Multi-seed evidence, holdout split and hard negatives
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** A single seed cannot distinguish genuine structural diversity from a lucky draw, and a count of topology classes gives no information about class imbalance or near-miss pairs.
+- **Decision:** `scripts/multiseed_evidence.py` generates independent, balanced runs for seeds 42/43/44 plus a separate holdout seed (99) and records attempts, acceptance, quotas, visual quality, topology class sizes, hard-negative pairs, shortcut flags, saved-run verification and semantic-hash overlap. `diversity_summary()` now reports `hard_negative_pairs` and examples: graph pairs in *different* typed-isomorphism classes that share the same coarse `(components, junctions, connections)` signature. The holdout is reserved for reporting, not tuning; overlap with training semantic hashes must be empty.
+- **Consequence:** Diversity claims are backed by measured distributions across seeds rather than one aggregate count. The measurements are saved in `docs/evidence/multiseed.json`; no result is interpreted as model performance.
+
+## ADR-017 — Structural difficulty proxy and no-image shortcut screen
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** The old `difficulty.layout_complexity = 1 or 2` made a mirrored drawing look harder without changing the reasoning problem — fake difficulty. Aggregate accuracy can also be inflated by answer leakage or a constant-answer baseline.
+- **Decision:** Oracle difficulty factors are computed from semantic graph structure and question demands. `layout_complexity` is removed; `structural_complexity` derives from junction count and process out-degree and is invariant to layout key. Reports label these values a *structural difficulty proxy*, explicitly not calibrated human/model difficulty. `shortcuts.py` screens every saved task for answer tokens in question text, identifier leakage, absent visual-evidence declarations, and per-family majority baselines of at least 90% with five or more tasks. The CLI exposes `screen-shortcuts`; reports embed the flags and per-factor distributions.
+- **Consequence:** Layout variants can no longer manufacture difficulty or uniqueness. Passing the screen is necessary but explicitly not sufficient evidence that vision is required; it is a cheap deterministic filter, not a human study.
+
+## ADR-018 — Offline evaluation readiness and pending human review
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** The repository has a real scoring pipeline and a deterministic mock adapter, but no audited provider SDK, credentials, budget approval, or human visual sign-off. Publishing mock scores as model results would be false.
+- **Decision:** `preflight_evaluation()` refuses any live run whose worst-case estimated spend exceeds the hard cap, before a request is attempted; the result is persisted as `preflight.json` and in `metrics.json`. Mock remains `MOCK`, USD 0.00, `real_models_evaluated = 0`. `review-pack` creates a deterministic Pillow contact sheet, per-image ink/label measurements and a `REVIEW.md` rubric headed **HUMAN_SIGNOFF: PENDING**. The generated pack deliberately cannot be edited into a sign-off claim.
+- **Consequence:** The benchmark is evaluation-*ready* offline: tasks, oracle, scoring, cost guard and review material exist. Paid inference and human approval remain explicit external gates; no conclusion about frontier-model performance is asserted.
+
+## ADR-019 — Layout-only pairs must preserve crossing evidence
+
+- **Date:** 2026-11-23
+- **Status:** Accepted
+- **Context:** A mirrored variant could change which crossings are actually drawn. The saved graph then retained stale crossing declarations, and validation correctly rejected the pair. This is not a layout-only counterfactual because it changes the visual facts needed to answer the question.
+- **Decision:** `make_layout_variant()` reconciles crossing declarations with the mirrored drawing before rendering. If the reconciliation status is not `unchanged`, or a referenced crossing marker no longer exists in either the crossing set or the junction set, the pair is skipped with a typed reason rather than emitted. A negative regression covers a seed-40 graph where the mirror adds a crossing.
+- **Consequence:** Accepted layout pairs preserve the base task's answer under a purely visual transformation. The multiseed evidence script verifies every saved run, so any remaining cross-declaration drift fails generation evidence instead of being hidden in a report.
+
+## ADR-020 — Marker questions declare marker-level visual evidence
+
+- **Date:** 2026-11-24
+- **Status:** Accepted
+- **Context:** The first shortcut screen run flagged 4/18 tasks per training seed with `missing_visual_evidence_declaration`. These were branch/crossing questions grounded in a junction or crossing marker, while `_image_regions()` only emitted boxes for component IDs. The screen was correctly detecting a real metadata gap, not a false positive.
+- **Decision:** `_image_regions()` now emits a small pixel-scaled box around `junction_id`/`marker_id` points from the saved geometry in addition to component boxes. Semantic task hashing is unchanged because visual evidence is image-dependent metadata. A unit test builds a split/merge marker task and asserts that the region exists and that the shortcut screen passes.
+- **Consequence:** Final multiseed evidence reports zero shortcut flags on all 54 training and 12 holdout tasks, while still preserving the negative detection test for genuinely missing declarations.
+

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from pidfactory.errors import ValidationError
+from pidfactory.shortcuts import screen_shortcuts
 from pidfactory.tasks import load_manifest, load_tasks
 
 
@@ -122,7 +123,31 @@ _UNTESTED_CLAIMS = (
     "No live provider model was called; all evaluation labels are MOCK and spend is USD 0.00.",
     "No independent machine-vision proof of rendered geometry exists; automated SVG/PNG checks are structural only.",
     "No ISO, ISA or DEXPI standard compliance, process-safety or industrial-deployment claim is made.",
+    "Difficulty factors are a structural proxy derived from the synthetic graph, not calibrated human or model difficulty.",
 )
+
+
+def _difficulty_proxy(tasks: list[Any]) -> dict[str, Any]:
+    """Describe the oracle factor distribution as a structural proxy only."""
+    factors: dict[str, list[int]] = {}
+    for task in tasks:
+        for key, value in task.difficulty.items():
+            if isinstance(value, int):
+                factors.setdefault(key, []).append(value)
+    summary = {
+        key: {
+            "min": min(values),
+            "max": max(values),
+            "mean": round(sum(values) / len(values), 3),
+        }
+        for key, values in sorted(factors.items())
+        if values
+    }
+    return {
+        "claim": "structural difficulty proxy from graph and question features",
+        "not_calibrated_human_or_model_difficulty": True,
+        "factors": summary,
+    }
 
 
 def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None = None) -> Path:
@@ -138,6 +163,22 @@ def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None =
     quota = manifest.get("family_quota", {})
     family_html = _family_rows(quota)
     pair_html, pair_metrics = _pair_details(eval_dirs)
+    shortcut = screen_shortcuts(tasks)
+    difficulty_proxy = _difficulty_proxy(tasks)
+    difficulty_rows = "\n".join(
+        f"<tr><td>{html.escape(key)}</td><td>{item['min']}</td><td>{item['max']}</td>"
+        f"<td>{item['mean']}</td></tr>"
+        for key, item in difficulty_proxy["factors"].items()
+    )
+    shortcut_rows = (
+        "\n".join(
+            f"<tr><td>{html.escape(str(item['code']))}</td>"
+            f"<td>{html.escape(str(item['task_id']))}</td>"
+            f"<td>{html.escape(str(item['detail']))}</td></tr>"
+            for item in shortcut["findings"]
+        )
+        or "<tr><td colspan='3'>No shortcut flags detected.</td></tr>"
+    )
     validation_path = run_dir / "validation_report.json"
     validation_ok = None
     if validation_path.is_file():
@@ -204,6 +245,18 @@ Mock labels below are deterministic fake responses used only to exercise the sco
 <li>Relation accuracy: {_fmt(pair_metrics.get("relation_accuracy")) if pair_metrics else "n/a"}</li>
 <li>Strict pair accuracy: {_fmt(pair_metrics.get("strict_pair_accuracy")) if pair_metrics else "n/a"}</li>
 </ul>
+<h2>Difficulty proxy and shortcut screen</h2>
+<p class="small">Difficulty values are a structural proxy computed from the synthetic
+graph and question demands. They are not calibrated human or model difficulty.
+The no-image screen is necessary but not sufficient evidence that visual reasoning is required.</p>
+<table>
+<tr><th>Factor</th><th>Min</th><th>Max</th><th>Mean</th></tr>
+{difficulty_rows}
+</table>
+<table>
+<tr><th>Shortcut flag</th><th>Task</th><th>Detail</th></tr>
+{shortcut_rows}
+</table>
 <h2>Example gallery</h2>
 <table>
 <tr><th>Image</th><th>Task</th><th>Family</th><th>Question</th><th>Reference</th><th>Graph hash</th></tr>
@@ -237,6 +290,8 @@ representative images is still required. Mock scores are NOT model results.
         "family_quota": quota,
         "saved_run_validation_ok": validation_ok,
         "pair_metrics": pair_metrics,
+        "difficulty_proxy": difficulty_proxy,
+        "shortcut_screen": shortcut,
         "untested_or_unimplemented_claims": list(_UNTESTED_CLAIMS),
         "metrics": metrics_list,
         "tasks": [

@@ -24,7 +24,9 @@ from pidfactory.evaluate import (
 )
 from pidfactory.oracle import question_spec_from_task
 from pidfactory.report import build_report
+from pidfactory.reviewpack import build_review_pack
 from pidfactory.runverifier import RunVerification, verify_run
+from pidfactory.shortcuts import screen_shortcuts
 from pidfactory.tasks import generate_run, load_manifest, load_tasks
 
 app = typer.Typer(
@@ -221,6 +223,25 @@ def inspect(
         _fail(exc)
 
 
+@app.command(name="review-pack")
+def review_pack(
+    run: Path = typer.Option(Path("runs/sample"), "--run"),
+    out: Path | None = typer.Option(
+        None, "--out", help="Output directory (default: run/review_pack)."
+    ),
+) -> None:
+    """Create an offline contact sheet and pixel evidence pack for manual review."""
+    try:
+        summary = build_review_pack(run, out)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        _fail(PidfactoryError("review_pack_failed", str(exc), {"detail": type(exc).__name__}))
+        return
+    console.print(
+        f"Prepared {summary['aggregate']['images']} images for review "
+        f"(HUMAN_SIGNOFF: PENDING) -> {out or run / 'review_pack'}"
+    )
+
+
 @app.command()
 def evaluate(
     run: Path = typer.Option(Path("runs/sample"), "--run"),
@@ -306,6 +327,20 @@ def analyze_diversity(run: Path = typer.Option(Path("runs/sample"), "--run")) ->
         console.print_json(data=output)
     except PidfactoryError as exc:
         _fail(exc)
+
+
+@app.command(name="screen-shortcuts")
+def screen_shortcuts_command(run: Path = typer.Option(Path("runs/sample"), "--run")) -> None:
+    """Screen saved tasks for answer leakage and trivial no-image baselines."""
+    try:
+        summary = screen_shortcuts(load_tasks(run))
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        _fail(PidfactoryError("shortcut_screen_failed", str(exc), {"detail": type(exc).__name__}))
+        return
+    (run / "shortcuts.json").write_text(
+        json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    )
+    console.print_json(data=summary)
 
 
 @app.command()

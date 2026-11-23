@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -32,6 +33,7 @@ from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import RenderError
 from pidfactory.layout.geometry import GeometryIR
+from pidfactory.layout.quality import audit_svg_geometry
 from pidfactory.layout.routing import build_geometry, endpoint_point
 from pidfactory.oracle import question_spec_from_task
 from pidfactory.pipeline import render_graph
@@ -329,6 +331,7 @@ def _verify_task_files(
     directory: str,
     config: GeneratorConfig,
     result: RunVerification,
+    geometries: dict[str, GeometryIR] | None = None,
 ) -> DiagramGraph | None:
     task_id = task.task_id
     if not _safe_stem(task.diagram_id):
@@ -415,6 +418,8 @@ def _verify_task_files(
     except (ValueError, KeyError) as exc:
         result.add("geometry_invalid", str(exc)[:200], task_id=task_id)
         return graph
+    if geometries is not None:
+        geometries[task.diagram_id] = geometry
 
     raw_crossings = graph.metadata.get("crossing_ids", [])
     declared_crossings = (
@@ -461,6 +466,121 @@ def _verify_task_files(
     return graph
 
 
+def _verify_visual_quality(
+    root: Path,
+    config: GeneratorConfig,
+    main_tasks: list[BenchmarkTask],
+    pair_tasks: list[BenchmarkTask],
+    graphs_by_id: dict[str, DiagramGraph],
+    geometries: dict[str, GeometryIR],
+    result: RunVerification,
+) -> None:
+    """Reclassify visual quality from saved SVG bytes and compare with the run record."""
+    path = root / "visual_quality.json"
+    if not path.is_file() or path.is_symlink():
+        result.add("visual_quality_report_missing", path="visual_quality.json")
+        return
+    try:
+        saved = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        result.add("visual_quality_report_invalid", str(exc)[:200], path="visual_quality.json")
+        return
+    if saved.get("schema_version") != "1.0" or not isinstance(saved.get("images"), list):
+        result.add(
+            "visual_quality_report_invalid", "unsupported schema", path="visual_quality.json"
+        )
+        return
+    stored_reports = {
+        str(item.get("rendered_svg", "")): item
+        for item in saved["images"]
+        if isinstance(item, dict)
+    }
+    recomputed_codes: Counter[str] = Counter()
+    recomputed_box_contacts = 0
+    recomputed_raw_intersections = 0
+    recomputed_authorized = 0
+    recomputed_crossings = 0
+    for task, directory in (
+        *((item, "diagrams") for item in main_tasks),
+        *((item, "pairs") for item in pair_tasks),
+    ):
+        stem = task.diagram_id
+        svg_ref = f"{directory}/{stem}.svg"
+        graph = graphs_by_id.get(stem)
+        geometry = geometries.get(stem)
+        svg_path = _safe_relative(root, svg_ref, directory)
+        if graph is None or geometry is None or svg_path is None or not svg_path.is_file():
+            result.add("visual_quality_report_missing", svg_ref, task_id=task.task_id)
+            continue
+        if svg_ref not in stored_reports:
+            result.add("visual_quality_report_missing", svg_ref, task_id=task.task_id)
+            continue
+        recomputed = audit_svg_geometry(
+            svg_path.read_text(encoding="utf-8"),
+            graph,
+            geometry,
+            diagram_id=stem,
+            svg_ref=svg_ref,
+            png_width=config.image_width,
+            png_height=config.image_height,
+            font_size=config.font_size,
+            render_profile=str(task.provenance.get("image_profile", config.image_profile)),
+        )
+        fatal_codes = sorted(
+            item.code for item in recomputed.violations if item.severity.value == "fatal"
+        )
+        if fatal_codes:
+            result.add(
+                "visual_quality_violation",
+                ",".join(fatal_codes),
+                task_id=task.task_id,
+                path=svg_ref,
+            )
+        stored = stored_reports[svg_ref]
+        stored_codes = sorted(
+            item.get("code", "")
+            for item in stored.get("violations", [])
+            if isinstance(item, dict) and item.get("severity") == "fatal"
+        )
+        if (
+            stored_codes != fatal_codes
+            or stored.get("classified_fatal_count") != recomputed.classified_fatal_count
+        ):
+            result.add(
+                "visual_quality_report_mismatch",
+                f"stored={stored_codes} recomputed={fatal_codes}",
+                task_id=task.task_id,
+                path=svg_ref,
+            )
+        recomputed_codes.update(fatal_codes)
+        recomputed_box_contacts += recomputed.raw_box_segment_contacts
+        recomputed_raw_intersections += recomputed.raw_segment_pair_intersections
+        recomputed_authorized += recomputed.authorized_port_contacts
+        recomputed_crossings += recomputed.declared_crossings
+
+    aggregate = saved.get("aggregate", {})
+    if not isinstance(aggregate, dict):
+        result.add("visual_quality_report_invalid", "aggregate missing", path="visual_quality.json")
+        return
+    expected_aggregate = {
+        "images": len(main_tasks) + len(pair_tasks),
+        "classified_fatal_violations": sum(recomputed_codes.values()),
+        "raw_box_segment_contacts": recomputed_box_contacts,
+        "raw_segment_pair_intersections": recomputed_raw_intersections,
+        "authorized_port_contacts": recomputed_authorized,
+        "declared_crossings": recomputed_crossings,
+        "fatal_counts_by_code": dict(sorted(recomputed_codes.items())),
+        "zero_fatal": not recomputed_codes,
+    }
+    for key, value in expected_aggregate.items():
+        if aggregate.get(key) != value:
+            result.add(
+                "visual_quality_report_mismatch",
+                f"{key}: stored={aggregate.get(key)!r} recomputed={value!r}",
+                path="visual_quality.json",
+            )
+
+
 def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerification:
     """Verify all saved evidence in *run_dir* without modifying submitted files."""
     result = RunVerification()
@@ -499,14 +619,18 @@ def verify_run(run_dir: Path, *, cross_check_render: bool = True) -> RunVerifica
     result.pairs_checked = len(pair_tasks)
 
     graphs_by_id: dict[str, DiagramGraph] = {}
+    geometries: dict[str, GeometryIR] = {}
     for task, directory in (
         *((item, "diagrams") for item in main_tasks),
         *((item, "pairs") for item in pair_tasks),
     ):
-        graph = _verify_task_files(root, task, directory=directory, config=config, result=result)
+        graph = _verify_task_files(
+            root, task, directory=directory, config=config, result=result, geometries=geometries
+        )
         if graph is not None:
             graphs_by_id[task.diagram_id] = graph
 
+    _verify_visual_quality(root, config, main_tasks, pair_tasks, graphs_by_id, geometries, result)
     _verify_evidence_policy(root, main_tasks, pair_tasks, result)
     _verify_pairs(manifest, main_tasks, pair_tasks, graphs_by_id, result)
     _verify_manifest_counts(root, manifest, main_tasks, pair_tasks, graphs_by_id, result, config)

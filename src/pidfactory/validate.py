@@ -19,6 +19,7 @@ from pidfactory.domain.graph import process_projection
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.domain.symbol_legend import SYMBOL_LEGEND_VERSION
 from pidfactory.layout.geometry import GeometryIR
+from pidfactory.layout.quality import FATAL_VISUAL_CODES
 from pidfactory.oracle import QuestionSpec, normalize_answer
 from pidfactory.oracle_registry import (
     OracleArgumentError,
@@ -54,7 +55,16 @@ REJECTION_CODES = {
     "unknown_oracle_program",
     "oracle_argument_invalid",
     "png_label_unreadable",
+    "visual_quality_violation",
+    "visual_quality_report_invalid",
+    "raster_line_style_ambiguous",
+    "raster_label_unreadable",
+    "layout_infeasible",
+    "pair_visual_quality",
+    "visual_quality_report_mismatch",
+    "visual_quality_report_missing",
 }
+REJECTION_CODES.update(FATAL_VISUAL_CODES)
 
 
 class CheckStatus(StrEnum):
@@ -432,6 +442,61 @@ def validate_image(
     checks.append(
         _check("raster_labels_in_frame", not bad_box, "label_out_of_bounds", str(bad_box))
     )
+
+    # Pixel-space checks are deliberately independent of SVG text: the submitted
+    # artifact is the raster, so tags must still leave readable dark pixels and
+    # the three declared line kinds must remain distinguishable after scaling.
+    with Image.open(BytesIO(png_bytes)) as raster:
+        gray = raster.convert("L")
+        unreadable: list[str] = []
+        for label in geometry.labels:
+            rect = label.rect
+            left = max(0, int(rect.x * scale_x) - 2)
+            top = max(0, int(rect.y * scale_y) - 2)
+            right = min(gray.width, int((rect.x + rect.width) * scale_x) + 2)
+            bottom = min(gray.height, int((rect.y + rect.height) * scale_y) + 2)
+            if right <= left or bottom <= top:
+                unreadable.append(label.owner_id)
+                continue
+            extrema: Any = gray.crop((left, top, right, bottom)).getextrema()
+            if isinstance(extrema, tuple):
+                minimum, maximum = int(extrema[0]), int(extrema[1])
+            else:
+                minimum = maximum = int(extrema)
+            if minimum > 160 or maximum - minimum < 40:
+                unreadable.append(label.owner_id)
+        checks.append(
+            _check(
+                "raster_labels_have_contrast",
+                not unreadable,
+                "raster_label_unreadable",
+                str(unreadable),
+            )
+        )
+
+        expected_colors = ((17, 24, 39), (21, 128, 61), (37, 99, 235))
+        color_counts = [0, 0, 0]
+        raw_colors = raster.convert("RGB").getcolors(maxcolors=1_000_000)
+        colors = raw_colors if raw_colors is not None else []
+        for count, color in colors:
+            rgb: Any = color
+            red, green, blue = int(rgb[0]), int(rgb[1]), int(rgb[2])
+            for index, expected in enumerate(expected_colors):
+                distance = (
+                    (red - expected[0]) ** 2
+                    + (green - expected[1]) ** 2
+                    + (blue - expected[2]) ** 2
+                )
+                if distance < 900:
+                    color_counts[index] += count
+        checks.append(
+            _check(
+                "raster_line_styles_distinguishable",
+                all(count >= 5 for count in color_counts),
+                "raster_line_style_ambiguous",
+                str(color_counts),
+            )
+        )
     return ValidationReport(layer="image", checks=tuple(checks))
 
 

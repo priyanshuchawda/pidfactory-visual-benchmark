@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+
 from pidfactory.domain.schema import ComponentType, DiagramGraph
+from pidfactory.errors import LayoutError
 from pidfactory.layout.geometry import Point, Rect
 
 COMPONENT_SIZE: dict[ComponentType, tuple[float, float]] = {
@@ -55,6 +58,14 @@ def transform_y(y: float, canvas_height: float, layout_key: str) -> float:
     return canvas_height - y if is_mirrored(layout_key) else y
 
 
+def _layout_shift(layout_key: str) -> tuple[float, float]:
+    """Deterministic bounded offset for alternate layouts; base/mirror are fixed."""
+    if layout_key in {"base", "mirror"}:
+        return (0.0, 0.0)
+    digest = sha256(layout_key.encode("utf-8")).digest()
+    return (float((digest[0] % 5) - 2) * 28.0, float((digest[1] % 5) - 2) * 22.0)
+
+
 def _process_degree(graph: DiagramGraph) -> dict[str, int]:
     """Count incident process connections per component for placement priority."""
     degree: dict[str, int] = {}
@@ -71,18 +82,26 @@ def _process_degree(graph: DiagramGraph) -> dict[str, int]:
 
 
 def _placement_offsets() -> tuple[tuple[float, float], ...]:
-    """Deterministic search offsets, preferring small vertical lane changes."""
-    result: list[tuple[float, float]] = [(0.0, 0.0)]
-    for step in range(1, 6):
-        distance = step * 64.0
-        result.extend(((0.0, distance), (0.0, -distance)))
-    for step in range(1, 4):
-        distance = step * 96.0
-        result.extend(((distance, 0.0), (-distance, 0.0)))
-    for vertical in (1.0, -1.0):
-        for horizontal in (1.0, -1.0):
-            result.append((horizontal * 160.0, vertical * 128.0))
-    return tuple(result)
+    """Deterministic bounded lattice, nearest offsets first.
+
+    The old short offset list had an unchecked fallback that could place boxes on
+    top of each other. This lattice is still finite and reproducible but gives
+    the planner enough room to resolve dense rewritten components honestly.
+    """
+    steps = range(-16, 17)
+    offsets = [(float(dx * 32), float(dy * 32)) for dx in steps for dy in steps]
+    return tuple(
+        sorted(
+            offsets,
+            key=lambda item: (
+                item[0] ** 2 + item[1] ** 2,
+                abs(item[1]),
+                abs(item[0]),
+                item[1],
+                item[0],
+            ),
+        )
+    )
 
 
 def plan_boxes(
@@ -100,8 +119,12 @@ def plan_boxes(
     seed layout. Junction hints are treated as obstacles.
     """
     hints = _hints(graph)
+    shift_x, shift_y = _layout_shift(layout_key)
     junction_obstacles = [
-        hints[item.id]
+        (
+            hints[item.id][0] + shift_x,
+            transform_y(hints[item.id][1], canvas_height, layout_key) + shift_y,
+        )
         for item in sorted(graph.junctions, key=lambda value: value.id)
         if item.id in hints
     ]
@@ -118,7 +141,8 @@ def plan_boxes(
         else:
             base_x = 160.0 + (index % 4) * 240.0
             base_y = 220.0 + (index // 4) * 150.0
-        base_y = transform_y(base_y, canvas_height, layout_key)
+        base_y = transform_y(base_y, canvas_height, layout_key) + shift_y
+        base_x += shift_x
         best: Rect | None = None
         for offset_x, offset_y in _placement_offsets():
             center_x = min(
@@ -138,22 +162,19 @@ def plan_boxes(
             if any(candidate.overlaps(other, padding=10.0) for other in boxes.values()):
                 continue
             if any(
-                candidate.overlaps(Rect(jx - 1.0, jy - 1.0, 2.0, 2.0), padding=14.0)
+                candidate.overlaps(Rect(jx - 1.0, jy - 1.0, 2.0, 2.0), padding=48.0)
                 for jx, jy in junction_obstacles
             ):
                 continue
             best = candidate
             break
-        boxes[component.id] = (
-            best
-            if best is not None
-            else Rect(
-                x=base_x - width / 2,
-                y=base_y - height / 2,
-                width=width,
-                height=height,
+        if best is None:
+            raise LayoutError(
+                "layout_infeasible",
+                f"No non-overlapping placement for {component.id} on the bounded lattice.",
+                {"component_id": component.id, "canvas": [canvas_width, canvas_height]},
             )
-        )
+        boxes[component.id] = best
     return boxes
 
 
@@ -165,12 +186,13 @@ def plan_junctions(
 ) -> dict[str, Point]:
     """Return junction points using the same layout transform as components."""
     hints = _hints(graph)
+    shift_x, shift_y = _layout_shift(layout_key)
     result: dict[str, Point] = {}
     for junction in sorted(graph.junctions, key=lambda item: item.id):
         center_x, center_y = hints.get(junction.id, (400.0, 330.0))
         result[junction.id] = Point(
-            center_x,
-            transform_y(center_y, canvas_height, layout_key),
+            center_x + shift_x,
+            transform_y(center_y, canvas_height, layout_key) + shift_y,
         )
     return result
 
@@ -183,6 +205,9 @@ def pattern_waypoints(
 ) -> dict[str, tuple[tuple[float, float], ...]]:
     """Return route waypoints with the layout transform applied."""
     result: dict[str, tuple[tuple[float, float], ...]] = {}
+    shift_x, shift_y = _layout_shift(layout_key)
     for edge_id, points in _waypoints(graph).items():
-        result[edge_id] = tuple((x, transform_y(y, canvas_height, layout_key)) for x, y in points)
+        result[edge_id] = tuple(
+            (x + shift_x, transform_y(y, canvas_height, layout_key) + shift_y) for x, y in points
+        )
     return result

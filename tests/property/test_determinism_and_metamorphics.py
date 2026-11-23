@@ -13,7 +13,7 @@ from pidfactory.domain.schema import PatternId, QuestionFamily
 from pidfactory.domain.seeding import stage_rng, stage_seed
 from pidfactory.oracle import generate_question
 from pidfactory.pairs import make_counterfactual_specs
-from pidfactory.pipeline import render_graph, validate_artifacts
+from pidfactory.pipeline import prepare_graph_geometry, render_graph, validate_artifacts
 from pidfactory.validate import validate_graph
 
 
@@ -67,7 +67,13 @@ def test_layout_mirror_preserves_semantics_and_validates() -> None:
         graph = compose_graph(pattern, seed=42, attempt_index=0)
         spec = generate_question(graph, tuple(QuestionFamily), seed=42, sample_index=0)
         assert spec is not None
-        mirrored = graph.model_copy(update={"layout_key": "mirror"})
+        mirrored, _ = prepare_graph_geometry(
+            graph.model_copy(update={"layout_key": "mirror"}),
+            svg_width=config.svg_width,
+            svg_height=config.svg_height,
+            font_size=config.font_size,
+            layout_key="mirror",
+        )
         assert semantic_graph_hash(graph) == semantic_graph_hash(mirrored)
         artifacts = render_graph(
             mirrored,

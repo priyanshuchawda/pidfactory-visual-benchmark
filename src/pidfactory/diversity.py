@@ -187,6 +187,24 @@ def diversity_summary(
         raise ValueError("representative_ids must have the same length as graphs")
     classes = topology_classes(graphs)
     sizes = sorted((len(group) for group in classes), reverse=True)
+    signatures: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+    for index, graph in enumerate(graphs):
+        signatures[(len(graph.components), len(graph.junctions), len(graph.connections))].append(
+            index
+        )
+    hard_negatives: list[dict[str, Any]] = []
+    for signature, indices in sorted(signatures.items()):
+        for position, first in enumerate(indices):
+            for second in indices[position + 1 :]:
+                if any(first in group and second in group for group in classes):
+                    continue
+                hard_negatives.append(
+                    {
+                        "first": representative_ids[first] if representative_ids else str(first),
+                        "second": representative_ids[second] if representative_ids else str(second),
+                        "signature": list(signature),
+                    }
+                )
     details = []
     for group in classes:
         member_ids = (
@@ -206,6 +224,8 @@ def diversity_summary(
         "topology_distinct_graph_count": len(classes),
         "topology_class_sizes": sizes,
         "topology_classes": details,
+        "hard_negative_pairs": len(hard_negatives),
+        "hard_negative_examples": hard_negatives[:12],
         "tag_distinct_is_topology_distinct": len(set(graph_hashes)) == len(classes),
         "method": (
             "invariant WL-4 prefilter + exact NetworkX typed MultiDiGraph isomorphism "

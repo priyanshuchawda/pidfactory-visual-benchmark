@@ -54,6 +54,10 @@ class RenderError(PidfactoryError):
     """SVG or PNG rendering failed."""
 
 
+class LayoutError(PidfactoryError):
+    """No feasible deterministic layout was found within the bounded search."""
+
+
 class ProviderError(PidfactoryError):
     """A model provider request was refused or failed."""
 

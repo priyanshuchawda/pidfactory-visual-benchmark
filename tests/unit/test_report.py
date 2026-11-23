@@ -45,6 +45,9 @@ def test_report_discloses_quota_pair_contract_and_limits(tmp_path: Path) -> None
     )
     assert len(summary["untested_or_unimplemented_claims"]) >= 4
     assert summary["real_models_evaluated"] == 0
+    assert summary["difficulty_proxy"]["not_calibrated_human_or_model_difficulty"] is True
+    assert "layout_complexity" not in summary["difficulty_proxy"]["factors"]
+    assert summary["shortcut_screen"]["ok"] is True
 
 
 def test_report_rejects_empty_run(tmp_path: Path) -> None:

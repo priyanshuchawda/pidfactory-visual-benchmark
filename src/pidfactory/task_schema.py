@@ -80,6 +80,36 @@ def _image_regions(
                 ],
             }
         )
+    # Junction-based questions have no component box. Their visual evidence is
+    # the marker itself (filled dot or neutral crossing X), so declare a small
+    # region around that marker. This keeps the no-image shortcut screen honest
+    # without changing the semantic hash of the task.
+    marker_ids = [
+        value
+        for key in ("junction_id", "marker_id")
+        if isinstance((value := spec.arguments.get(key)), str)
+    ]
+    points: dict[str, Any] = {
+        **geometry.junction_points,
+        **{crossing.id: crossing.point for crossing in geometry.crossings},
+    }
+    for owner_id in sorted(set(marker_ids)):
+        point = points.get(owner_id)
+        if point is None:
+            continue
+        half_width = 12.0 * scale_x
+        half_height = 12.0 * scale_y
+        regions.append(
+            {
+                "owner_id": owner_id,
+                "box": [
+                    round((point.x - 12.0) * scale_x, 2),
+                    round((point.y - 12.0) * scale_y, 2),
+                    round(2 * half_width, 2),
+                    round(2 * half_height, 2),
+                ],
+            }
+        )
     return regions
 
 

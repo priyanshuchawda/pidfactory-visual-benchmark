@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isclose, sqrt
 
 from pidfactory.domain.schema import EdgeKind
@@ -90,6 +90,7 @@ class GeometryIR:
     segments: tuple[Segment, ...]
     labels: tuple[LabelBox, ...]
     crossings: tuple[CrossingPoint, ...]
+    diagnostics: dict[str, object] = field(default_factory=dict)
 
     def segments_of(self, edge_id: str) -> tuple[Segment, ...]:
         return tuple(segment for segment in self.segments if segment.edge_id == edge_id)
@@ -119,6 +120,7 @@ class GeometryIR:
                 }
                 for crossing in self.crossings
             ],
+            "diagnostics": dict(self.diagnostics),
         }
 
 

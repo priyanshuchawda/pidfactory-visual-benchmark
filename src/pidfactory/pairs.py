@@ -52,9 +52,30 @@ def make_layout_variant(
     spec: QuestionSpec,
     config: GeneratorConfig,
     pair_id: str,
-) -> PairResult:
-    """Re-layout the same graph with a vertical mirror; answer must not change."""
+) -> PairResult | None:
+    """Re-layout the same graph with a vertical mirror; answer must not change.
+
+    A mirrored drawing that draws a different set of crossings is not a valid
+    layout-only counterfactual, so the pair is skipped rather than silently
+    changing visual evidence or leaving stale crossing declarations.
+    """
     mirrored = base.graph.model_copy(update={"layout_key": "mirror"})
+    mirrored, status = prepare_graph_geometry(
+        mirrored,
+        svg_width=config.svg_width,
+        svg_height=config.svg_height,
+        font_size=config.font_size,
+        layout_key="mirror",
+    )
+    if status != "unchanged":
+        return None
+    marker_id = spec.arguments.get("marker_id") if spec.program == "marker_has_junction" else None
+    if isinstance(marker_id, str):
+        declared = mirrored.metadata.get("crossing_ids", [])
+        if isinstance(declared, list) and marker_id in declared:
+            pass
+        elif marker_id not in {junction.id for junction in mirrored.junctions}:
+            return None
     artifacts = _render_variant(mirrored, config)
     task = build_task(
         graph=mirrored,

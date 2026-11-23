@@ -14,7 +14,10 @@ from dataclasses import dataclass
 
 from pidfactory.domain.schema import QuestionFamily
 
-MAX_QUOTA_MISS_STREAK = 5
+# Attempts themselves are bounded by ``max_attempts``; this inner streak only
+# prevents a single unanswerable preferred family from consuming the whole
+# budget. It must be large enough that a late deficit can still be filled.
+MAX_QUOTA_MISS_STREAK = 40
 
 
 def family_targets(count: int, families: tuple[QuestionFamily, ...]) -> dict[str, int]:

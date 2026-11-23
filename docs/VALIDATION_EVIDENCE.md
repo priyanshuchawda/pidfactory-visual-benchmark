@@ -363,3 +363,79 @@ Deterministic replay for seed 42 and a different seed 43; offline zero-key `doct
 5. Topology diversity remains bounded by six seed motifs and five typed rewrites; three motifs have no legal inline host, so 18 classes at 30 tasks is the measured ceiling for this grammar, not a universal limit.
 
 No network calls or credentials were used in any command above.
+
+## Milestones M5–M9 — visual gates, layout search, diversity evidence, shortcut screen and evaluation readiness (2026-11-24)
+
+This section supersedes earlier M3 statements where they conflict (notably `MAX_QUOTA_MISS_STREAK = 5`, now 40, and the historical seed-42 hashes). All work below was offline except locked package-index resolution during `uv sync`. No provider credentials, outbound inference, paid request or human sign-off was used.
+
+### Implemented modules
+
+- `src/pidfactory/layout/quality.py` — typed `VisualViolation` / `VisualQualityReport`, fatal vs warning severities, raw-contact counts separated from classified violations, authorized port contacts, declared-crossing exemptions, and nearest-marker crossing-ID matching. Saved SVG bytes are the source of truth.
+- `src/pidfactory/layout/routing.py` / `planner.py` / `geometry.py` — four deterministic layout candidates, adaptive capped port stubs, obstacle-aware orthogonal routes plus bounded A* fallback, label-placement retries, hard-constraint diagnostics and `LayoutError` / `layout_infeasible` rejection.
+- `src/pidfactory/pairs.py` — a mirror is rejected unless it preserves crossing declarations and referenced markers, so layout-only pairs do not silently change visual evidence.
+- `src/pidfactory/validate.py` / `pipeline.py` / `runverifier.py` / `tasks.py` — visual hard gates in generation and `validate`; per-image `visual_quality.json`; aggregate fatal/raw counts and layout/retry diagnostics in the manifest; saved-byte reclassification in `verify_run`.
+- `src/pidfactory/reviewpack.py` / CLI `review-pack` — Pillow contact sheet, deterministic pixel measurements and `REVIEW.md` headed `HUMAN_SIGNOFF: PENDING`. `Image.get_flattened_data()` is used on Pillow 13 with a deprecated-`getdata()` fallback.
+- `src/pidfactory/diversity.py` — class-size distribution plus `hard_negative_pairs` / examples: different typed-isomorphism classes sharing the same coarse `(components, junctions, connections)` signature.
+- `src/pidfactory/oracle.py` — removed fake `layout_complexity`; added layout-invariant `structural_complexity`. Difficulty factors are explicitly a structural proxy.
+- `src/pidfactory/shortcuts.py` / CLI `screen-shortcuts` — answer-token leakage, identifier leakage, absent visual regions and trivial family-majority checks. `task_schema.py` now declares marker-level regions so junction/crossing questions are not false-flagged.
+- `src/pidfactory/evaluate.py` — `preflight_evaluation()` refuses live runs above the hard USD cap before any request; mock is always free. `preflight.json` and `metrics.json` persist the label and worst-case estimate.
+- `src/pidfactory/report.py` — embeds difficulty-proxy distributions, shortcut findings, quota/pair contracts, validation status and untested claims in HTML and `summary.json`.
+- `scripts/audit_saved_quality.py` / `scripts/multiseed_evidence.py` — reproducible saved-byte re-audit and multi-seed/holdout evidence generation.
+
+### Final gates actually run (all exit 0 unless stated)
+
+| Command | Exit | Result |
+|---|---:|---|
+| `uv sync --locked --dev` | 0 | 39 packages checked |
+| `uv run ruff check .` | 0 | All checks passed |
+| `uv run ruff format --check .` | 0 | 103 files already formatted |
+| `uv run mypy src/pidfactory` | 0 | Success, 35 source files |
+| `uv run pytest -q` | 0 | **144 passed** in 254.88 s (negative/corrupted and metamorphic cases included) |
+| `uv run pidfactory doctor` | 0 | Cairo PNG smoke OK, offline suitability PASS |
+| `uv run pidfactory self-test` | 0 | all six patterns replay/render |
+| `uv run pidfactory demo --offline --seed 42 --out runs/m9_demo42a` | 0 | offline demo |
+| `uv run pidfactory demo --offline --seed 42 --out runs/m9_demo42b` | 0 | identical replay |
+| `uv run pidfactory demo --offline --seed 43 --out runs/m9_demo43` | 0 | different seed, different hashes |
+| replay hash comparison | 0 | seed 42 semantic `dbbab9fd…` / render `818b9bed…` identical in both runs; seed 43 semantic `0f564a3a…` / render `b8ea9158…` |
+| `uv run pidfactory generate --seed 42 --count 18 --balance-families --out runs/m9_gen42` | 0 | 18 accepted in 31 attempts, 9/9 quotas |
+| `uv run pidfactory validate --run runs/m9_gen42` | 0 | saved bytes, pairs, crossings and visual gates pass |
+| `uv run pidfactory screen-shortcuts --run runs/m9_gen42` | 0 | `ok: true`, zero flags |
+| `uv run pidfactory analyze-diversity --run runs/m9_gen42` | 0 | 18 tag-distinct, 12 topology-distinct, 28 hard-negative pairs |
+| `uv run pidfactory review-pack --run runs/m9_gen42` | 0 | 20 images prepared, `HUMAN_SIGNOFF: PENDING` |
+| `uv run pidfactory evaluate --run runs/m9_gen42 --provider mock --out runs/m9_gen42/evaluations/mock` | 0 | `MOCK`, scored 8/18, accuracy 0.500, USD 0.00 |
+| `uv run pidfactory report --run runs/m9_gen42` | 0 | `runs/m9_gen42/report/index.html` and `summary.json` |
+| `uv run python scripts/multiseed_evidence.py runs/evidence_release docs/evidence/multiseed.json` | 0 | 4 runs; holdout overlap 0 |
+| targeted post-fix runs | 0 | 12 visual mutations, review pack, layout/mirror/regression and preflight tests all pass |
+
+### Measured visual-quality evidence
+
+`runs/m9_gen42/manifest.json`: 20 audited images, `classified_fatal_violations = 0`, `raw_box_segment_contacts = 0`, 198 authorized port contacts, all nine family quotas met. Rejections were 10 `family_quota_miss`, 2 `layout_infeasible`, 1 `near_duplicate`; all accepted diagrams used the `base` layout. Layout diagnostics recorded 5,569 candidate evaluations, 4 A* fallbacks, 968 A* expansions, 197 label retries, 6,537 routing work units, zero hard-conflict edges and zero label conflicts.
+
+`tests/negative/test_visual_quality_mutations.py` mutates actual saved artifacts: deleted route, moved endpoint, missing glyph/box/port/junction/crossing marker, forged label text/position, moved label, changed edge style, removed crossing declaration and mismatched layout key. Each must be classified with its specific fatal code.
+
+`docs/evidence/m3_42_quality_refined.json` and `m3_42_quality_regenerated.json` preserve the legacy-run audit: a direct saved-byte audit reports 958 parsing artifacts because that run predates structured `data-*` SVG metadata and is **inapplicable**; re-rendering its saved graphs with the current router and crossing reconciliation leaves 9 genuine route defects (6 `false_junction`, 3 `illegal_collinear_overlap`). Those are the defects the new hard gates reject.
+
+### Multi-seed and holdout evidence
+
+`docs/evidence/multiseed.json` records independent balanced runs; holdout seed 101 was selected from a deterministic candidate list and has zero semantic-hash overlap with seeds 42/43/44.
+
+| Run | Attempts | Accepted | Quotas | Fatal visual | Topology classes | Class sizes | Hard-neg pairs | Shortcut flags | Saved verify |
+|---|---:|---:|---:|---:|---:|---|---:|---|---|
+| seed 42 | 31 | 18 | 9/9 | 0 | 12 | 4/3/2/1×9 | 28 | 0 | pass |
+| seed 43 | 33 | 18 | 9/9 | 0 | 11 | 4/3/2/2/1×7 | 29 | 0 | pass |
+| seed 44 | 26 | 18 | 9/9 | 0 | 11 | 4/2/2/2/2/1×6 | 23 | 0 | pass |
+| holdout 101 | 17 | 12 | 9/9 | 0 | 9 | 3/2/1×7 | 11 | 0 | pass |
+
+All 66 saved tasks passed the no-image shortcut screen. The holdout was reserved for reporting, not tuning. Preflight on the mock evaluation is `label: MOCK`, `worst_case_usd: 0.0`, `network_allowed: false`, `spend_allowed: false`, `ok: true`; a negative test proves a live adapter with an insufficient cap raises `budget_preflight_failed` before any request.
+
+### Untested or unimplemented claims
+
+1. No human visual sign-off was performed. The agent cannot view PNGs; `review-pack` is preparation evidence only. At least one image per pattern exists in `runs/m9_gen42/review_pack/contact_sheet.png`, but human inspection remains open (ADR-005/018).
+2. No independent machine-vision proof of rendered geometry exists. SVG/PNG coordinate checks and structural classification are not human legibility judgement or OCR certification.
+3. No live provider adapter, credentials, audited SDK or spend authorization exists. Mock accuracy 0.500 is fake deterministic scoring, not a frontier-model result.
+4. Difficulty is an uncalibrated structural proxy, not measured human or model difficulty; passing the shortcut screen is necessary but not sufficient to prove visual necessity.
+5. No ISO/ISA/DEXPI compliance, process-safety validation or industrial-deployment claim is made.
+
+### Next highest risk
+
+Human review of the contact sheet and independent machine-vision/geometry verification are the remaining acceptance gates. After that, a separately authorized, capped live evaluation could be attempted; none was performed here.

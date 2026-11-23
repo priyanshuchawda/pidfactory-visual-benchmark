@@ -94,19 +94,26 @@ def _difficulty(
         if isinstance(raw_crossings, list)
         else 0
     )
+    process_edges = [
+        connection for connection in graph.connections if connection.kind is EdgeKind.PROCESS_PIPE
+    ]
+    owner_out_degree: dict[str, int] = {}
+    for connection in process_edges:
+        owner = graph.endpoint_owner_id(connection.source)
+        owner_out_degree[owner] = owner_out_degree.get(owner, 0) + 1
+    structural_complexity = 1 + len(graph.junctions) + max(owner_out_degree.values(), default=0)
     return {
         "hops": hops,
         "relevant_branches": sum(
             1
-            for connection in graph.connections
-            if connection.kind is EdgeKind.PROCESS_PIPE
-            and connection.service in {"upper branch", "lower branch", "main route", "bypass route"}
+            for connection in process_edges
+            if connection.service in {"upper branch", "lower branch", "main route", "bypass route"}
         ),
         "crossings": crossing_count,
         "label_density": len(graph.components) + len(graph.junctions),
         "instrument_steps": instrument_steps,
         "number_of_candidate_answers": len(graph.components),
-        "layout_complexity": 1 if graph.layout_key == "base" else 2,
+        "structural_complexity": structural_complexity,
     }
 
 
