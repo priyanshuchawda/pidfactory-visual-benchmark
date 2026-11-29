@@ -133,6 +133,9 @@ class LocalLlamaServerAdapter:
         device: str = "Vulkan0",
         gpu_layers: int = 99,
         context_size: int = 2048,
+        batch_size: int = 2048,
+        ubatch_size: int = 512,
+        flash_attention: str = "auto",
         request_timeout: float = 300.0,
         startup_timeout: float = 300.0,
         model_name: str,
@@ -143,6 +146,9 @@ class LocalLlamaServerAdapter:
         image_min_tokens: int = 1024,
         mtmd_batch_max_tokens: int = 1024,
         max_requests_per_server: int = 3,
+        disable_obs_vulkan_capture: bool = False,
+        disable_vulkan_implicit_layers: bool = False,
+        vulkan_loader_debug: str | None = None,
         temperature: float = 0.0,
         seed: int = 42,
         max_tokens: int = 96,
@@ -157,7 +163,16 @@ class LocalLlamaServerAdapter:
         self.executable = Path(resolved_exe).resolve()
         self.model_path = Path(model_path).resolve(strict=True)
         self.mmproj_path = Path(mmproj_path).resolve(strict=True)
-        if gpu_layers < 0 or context_size < 512 or request_timeout <= 0 or startup_timeout <= 0:
+        if (
+            gpu_layers < 0
+            or context_size < 512
+            or batch_size < 1
+            or ubatch_size < 1
+            or ubatch_size > batch_size
+            or flash_attention not in {"auto", "on", "off"}
+            or request_timeout <= 0
+            or startup_timeout <= 0
+        ):
             raise ProviderError("local_settings_invalid", "Invalid local inference settings.")
         cpu_only = device.casefold() == "cpu"
         if (cpu_only and gpu_layers != 0) or (
@@ -167,6 +182,23 @@ class LocalLlamaServerAdapter:
                 "device_settings_invalid",
                 "Choose CPU with zero GPU layers, or a Vulkan device with at least one GPU layer.",
             )
+        if cpu_only and (
+            disable_obs_vulkan_capture
+            or disable_vulkan_implicit_layers
+            or vulkan_loader_debug is not None
+        ):
+            raise ProviderError(
+                "local_settings_invalid", "Vulkan layer settings require a Vulkan device."
+            )
+        loader_debug_levels = {"error", "warn", "info", "debug", "layer", "driver"}
+        normalized_loader_debug = None
+        if vulkan_loader_debug is not None:
+            levels = [level.strip().casefold() for level in vulkan_loader_debug.split(",")]
+            if not levels or any(not level or level not in loader_debug_levels for level in levels):
+                raise ProviderError(
+                    "local_settings_invalid", "Vulkan loader debug level is unsupported."
+                )
+            normalized_loader_debug = ",".join(dict.fromkeys(levels))
         if not model_name.strip() or not model_revision.strip():
             raise ProviderError(
                 "model_provenance_required",
@@ -191,6 +223,9 @@ class LocalLlamaServerAdapter:
         self.device = device
         self.gpu_layers = gpu_layers
         self.context_size = context_size
+        self.batch_size = batch_size
+        self.ubatch_size = ubatch_size
+        self.flash_attention = flash_attention
         self.request_timeout = request_timeout
         self.startup_timeout = startup_timeout
         self.model = model_name
@@ -205,6 +240,9 @@ class LocalLlamaServerAdapter:
         self.image_min_tokens = image_min_tokens
         self.mtmd_batch_max_tokens = mtmd_batch_max_tokens
         self.max_requests_per_server = max_requests_per_server
+        self.disable_obs_vulkan_capture = disable_obs_vulkan_capture
+        self.disable_vulkan_implicit_layers = disable_vulkan_implicit_layers
+        self.vulkan_loader_debug = normalized_loader_debug
         self.generation_settings = {
             "temperature": temperature,
             "seed": seed,
@@ -254,9 +292,17 @@ class LocalLlamaServerAdapter:
             "gpu_layers_requested": self.gpu_layers,
             "cpu_only": self.cpu_only,
             "context_size": self.context_size,
+            "batch_size": self.batch_size,
+            "ubatch_size": self.ubatch_size,
+            "flash_attention_requested": self.flash_attention,
             "image_min_tokens": self.image_min_tokens,
             "mtmd_batch_max_tokens": self.mtmd_batch_max_tokens,
             "max_requests_per_server": self.max_requests_per_server,
+            "vulkan_layer_diagnostics": {
+                "disable_obs_capture": self.disable_obs_vulkan_capture,
+                "disable_all_implicit_layers": self.disable_vulkan_implicit_layers,
+                "loader_debug": self.vulkan_loader_debug,
+            },
             "server_start_count": self._server_start_count,
             **self.generation_settings,
             "reasoning": "disabled; no chain-of-thought retained",
@@ -271,16 +317,9 @@ class LocalLlamaServerAdapter:
             "backend_log_excerpt": list(self._backend_excerpt),
         }
 
-    def start(self) -> None:
-        """Launch once and wait for model readiness; fail if the child exits."""
-        if self.process is not None and self.process.poll() is None:
-            return
-        if self._log_handle is not None:
-            self._log_handle.close()
-            self._log_handle = None
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        self._log_handle = self.log_path.open("ab")
-        command = [
+    def _server_command(self) -> list[str]:
+        """Return the exact llama-server arguments represented in frozen metadata."""
+        return [
             str(self.executable),
             "-m",
             str(self.model_path),
@@ -299,6 +338,12 @@ class LocalLlamaServerAdapter:
             str(self.gpu_layers),
             "-c",
             str(self.context_size),
+            "--batch-size",
+            str(self.batch_size),
+            "--ubatch-size",
+            str(self.ubatch_size),
+            "--flash-attn",
+            self.flash_attention,
             "-np",
             "1",
             "--image-min-tokens",
@@ -313,11 +358,40 @@ class LocalLlamaServerAdapter:
             "--alias",
             self.model,
         ]
+
+    def _server_environment(self) -> dict[str, str]:
+        """Set only requested Vulkan diagnostics in the server's child process."""
         environment = {
             **dict(os.environ),
             "HF_HUB_OFFLINE": "1",
             "HF_HUB_DISABLE_TELEMETRY": "1",
         }
+        diagnostic_variables = (
+            "DISABLE_VULKAN_OBS_CAPTURE",
+            "VK_LOADER_LAYERS_DISABLE",
+            "VK_LOADER_DEBUG",
+        )
+        for variable in diagnostic_variables:
+            environment.pop(variable, None)
+        if self.disable_obs_vulkan_capture:
+            environment["DISABLE_VULKAN_OBS_CAPTURE"] = "1"
+        if self.disable_vulkan_implicit_layers:
+            environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~"
+        if self.vulkan_loader_debug:
+            environment["VK_LOADER_DEBUG"] = self.vulkan_loader_debug
+        return environment
+
+    def start(self) -> None:
+        """Launch once and wait for model readiness; fail if the child exits."""
+        if self.process is not None and self.process.poll() is None:
+            return
+        if self._log_handle is not None:
+            self._log_handle.close()
+            self._log_handle = None
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._log_handle = self.log_path.open("ab")
+        command = self._server_command()
+        environment = self._server_environment()
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             self.process = subprocess.Popen(

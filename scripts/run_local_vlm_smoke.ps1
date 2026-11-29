@@ -14,9 +14,17 @@ param(
     [string]$GpuDevice = "Vulkan0",
     [int]$GpuLayers = 99,
     [int]$ContextSize = 2048,
+    [int]$BatchSize = 2048,
+    [int]$UbatchSize = 512,
+    [ValidateSet("auto", "on", "off")][string]$FlashAttention = "auto",
     [int]$ImageMinTokens = 1024,
     [int]$MtmdBatchMaxTokens = 1024,
     [int]$MaxRequestsPerServer = 3,
+    [switch]$DisableObsVulkanCapture,
+    [switch]$DisableVulkanImplicitLayers,
+    [string]$VulkanLoaderDebug,
+    [double]$MinStartAvailableMemoryGiB = 6.0,
+    [double]$MinAvailableMemoryGiB = 1.5,
     [double]$Temperature = 0.0,
     [int]$SamplingSeed = 42,
     [int]$MaxTokens = 96,
@@ -26,6 +34,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$gib = 1GB
+$availableBeforeStart = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
+if (($availableBeforeStart / $gib) -lt $MinStartAvailableMemoryGiB) {
+    throw "Only $([math]::Round($availableBeforeStart / $gib, 2)) GiB is available; run requires at least $MinStartAvailableMemoryGiB GiB before model startup."
+}
 $outputPath = [System.IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force -Path $outputPath | Out-Null
 $attemptSuffix = ""
@@ -59,6 +72,8 @@ $argumentList = @(
     "--model-file", $ModelFile, "--mmproj", $Mmproj,
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
+    "--batch-size", "$BatchSize", "--ubatch-size", "$UbatchSize",
+    "--flash-attn", $FlashAttention,
     "--image-min-tokens", "$ImageMinTokens", "--mtmd-batch-max-tokens", "$MtmdBatchMaxTokens",
     "--max-requests-per-server", "$MaxRequestsPerServer",
     "--temperature", "$Temperature",
@@ -72,6 +87,9 @@ foreach ($pairId in $PairIds) {
     $argumentList += @("--pair-id", $pairId)
 }
 if ($PairIds.Count -eq 0) { $argumentList += "--no-pairs" }
+if ($DisableObsVulkanCapture) { $argumentList += "--disable-obs-vulkan-capture" }
+if ($DisableVulkanImplicitLayers) { $argumentList += "--disable-vulkan-implicit-layers" }
+if ($VulkanLoaderDebug) { $argumentList += @("--vulkan-loader-debug", $VulkanLoaderDebug) }
 if ($Resume) { $argumentList += "--resume" }
 if ($RetryErrors) { $argumentList += "--retry-errors" }
 if ($null -ne $TotalTimeoutSeconds) {
@@ -82,6 +100,7 @@ $process = Start-Process -FilePath $uv -ArgumentList $argumentList `
     -WorkingDirectory (Get-Location).Path -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 $samples = [System.Collections.Generic.List[object]]::new()
+$safetyStopReason = $null
 
 while (-not $process.HasExited) {
     $process.Refresh()
@@ -125,6 +144,7 @@ while (-not $process.HasExited) {
     if ($cpu -and $cpu.CounterSamples.Count -gt 0) {
         $cpuUtilization = [math]::Round([double]$cpu.CounterSamples[0].CookedValue, 3)
     }
+    $availableBytes = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
     $samples.Add([pscustomobject]@{
         utc = [DateTime]::UtcNow.ToString("o")
         evaluation_pid = $process.Id
@@ -136,8 +156,22 @@ while (-not $process.HasExited) {
         cpu_total_utilization_percent = $cpuUtilization
         server_working_set_bytes = [math]::Round($workingSet)
         server_private_bytes = [math]::Round($privateBytes)
-        system_available_memory_bytes = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
+        system_available_memory_bytes = $availableBytes
     })
+    if (($availableBytes / $gib) -lt $MinAvailableMemoryGiB) {
+        $safetyStopReason = "Available system memory fell below $MinAvailableMemoryGiB GiB."
+        $process.Refresh()
+        if (-not $process.HasExited) {
+            try {
+                $process.Kill($true)
+                $process.WaitForExit()
+            }
+            catch [System.InvalidOperationException] {
+                $process.Refresh()
+            }
+        }
+        break
+    }
     Start-Sleep -Seconds 1
 }
 $process.WaitForExit()
@@ -152,6 +186,9 @@ $summary = [pscustomobject]@{
     peak_server_working_set_bytes = ($samples | Measure-Object server_working_set_bytes -Maximum).Maximum
     peak_server_private_bytes = ($samples | Measure-Object server_private_bytes -Maximum).Maximum
     minimum_system_available_memory_bytes = ($samples | Measure-Object system_available_memory_bytes -Minimum).Minimum
+    minimum_start_available_memory_gib = [math]::Round($availableBeforeStart / $gib, 3)
+    runtime_memory_floor_gib = $MinAvailableMemoryGiB
+    safety_stop_reason = $safetyStopReason
     resource_samples_file = [System.IO.Path]::GetFileName($samplePath)
     cli_stdout_file = [System.IO.Path]::GetFileName($stdoutPath)
     cli_stderr_file = [System.IO.Path]::GetFileName($stderrPath)

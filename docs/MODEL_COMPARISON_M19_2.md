@@ -124,3 +124,5 @@ The local run artifact hashes at report creation were:
 Each run retains `frozen_inputs.json`, `responses.jsonl`, `pair_responses.jsonl`, `pair_scores.jsonl`, `metrics.json`, `llama-server.log`, resource samples and summaries. The 4B wrapper was resumed with `--Resume -RetryErrors`; this re-used its frozen manifest and skipped successful requests. Both model runs used the same launcher and generation settings. Model files and binaries are machine-local and are not committed.
 
 This report records a successful local model comparison with partial GPU device-loss recovery. It does not close the independent blind-review gate, full release acceptance, industrial realism review, or final benchmark release.
+
+The follow-up targeted batch and Vulkan-layer diagnostic is documented in [M19.2.1 Iris Xe Vulkan stability check](VULKAN_STABILITY_M19_2_1.md). It completed a small number of 4B requests without device loss under both the OBS-disabled default-batch and balanced-batch conditions; it does not establish long-term stability.

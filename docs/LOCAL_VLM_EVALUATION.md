@@ -1,6 +1,6 @@
 # Local VLM evaluation: first smoke run
 
-The follow-up nine-question 2B versus 4B comparison, including per-question predictions, answer-key scoring, pair results, retries, hardware telemetry and artifact hashes, is documented in [M19.2 Local VLM Comparison](MODEL_COMPARISON_M19_2.md). Those results are a small development sample and do not represent a reliable model ranking. The 4B run experienced three Vulkan device-loss request failures on its first attempt; error-only resume preserved successful requests and recovered two main questions.
+The follow-up nine-question 2B versus 4B comparison, including per-question predictions, answer-key scoring, pair results, retries, hardware telemetry and artifact hashes, is documented in [M19.2 Local VLM Comparison](MODEL_COMPARISON_M19_2.md). Those results are a small development sample and do not represent a reliable model ranking. The 4B run experienced three Vulkan device-loss request failures on its first attempt; error-only resume preserved successful requests and recovered two main questions. A small batch and Vulkan-layer diagnostic was later recorded in [M19.2.1 Iris Xe Vulkan stability check](VULKAN_STABILITY_M19_2_1.md).
 
 ## Status and scope
 

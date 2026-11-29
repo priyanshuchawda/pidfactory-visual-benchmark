@@ -214,9 +214,7 @@ def test_local_evaluation_persists_and_resumes_without_repeating_completed_reque
     assert calls == [0, 1, 1]
     assert len(result.records) == 2
     assert all(record["state"] == ScoreState.ABSTAIN.value for record in result.records)
-    changed_settings = dict(adapter.generation_settings)
-    changed_settings["max_tokens"] = 97
-    adapter.generation_settings = changed_settings
+    adapter.batch_size = 512
     with pytest.raises(ProviderError) as mismatch:
         evaluate_tasks(
             tasks,
@@ -358,6 +356,87 @@ def test_local_adapter_supports_explicit_cpu_mode(tmp_path: Path) -> None:
             weight_quantization="test-q4",
             projector_quantization="test-q8",
         )
+
+
+def _adapter_for_runtime_settings(tmp_path: Path, **settings: object) -> LocalLlamaServerAdapter:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    model_path = tmp_path / "settings-model.gguf"
+    projector_path = tmp_path / "settings-projector.gguf"
+    model_path.write_bytes(b"model")
+    projector_path.write_bytes(b"projector")
+    return LocalLlamaServerAdapter(
+        executable=sys.executable,
+        model_path=model_path,
+        mmproj_path=projector_path,
+        log_path=tmp_path / "settings-server.log",
+        model_name="test/model",
+        model_revision="test-revision",
+        model_license="test-license",
+        weight_quantization="test-q4",
+        projector_quantization="test-q8",
+        **settings,
+    )
+
+
+def test_llama_runtime_batch_and_vulkan_settings_are_frozen_and_child_scoped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in (
+        "DISABLE_VULKAN_OBS_CAPTURE",
+        "VK_LOADER_LAYERS_DISABLE",
+        "VK_LOADER_DEBUG",
+    ):
+        monkeypatch.setenv(name, "parent-value")
+
+    defaults = _adapter_for_runtime_settings(tmp_path / "default")
+    default_command = defaults._server_command()
+    assert default_command[default_command.index("--batch-size") + 1] == "2048"
+    assert default_command[default_command.index("--ubatch-size") + 1] == "512"
+    assert default_command[default_command.index("--flash-attn") + 1] == "auto"
+    assert all(
+        name not in defaults._server_environment()
+        for name in (
+            "DISABLE_VULKAN_OBS_CAPTURE",
+            "VK_LOADER_LAYERS_DISABLE",
+            "VK_LOADER_DEBUG",
+        )
+    )
+
+    tuned = _adapter_for_runtime_settings(
+        tmp_path / "tuned",
+        batch_size=512,
+        ubatch_size=128,
+        mtmd_batch_max_tokens=256,
+        disable_obs_vulkan_capture=True,
+        disable_vulkan_implicit_layers=True,
+        vulkan_loader_debug="error,warn,layer",
+    )
+    command = tuned._server_command()
+    assert command[command.index("--batch-size") + 1] == "512"
+    assert command[command.index("--ubatch-size") + 1] == "128"
+    assert command[command.index("--mtmd-batch-max-tokens") + 1] == "256"
+    environment = tuned._server_environment()
+    assert environment["DISABLE_VULKAN_OBS_CAPTURE"] == "1"
+    assert environment["VK_LOADER_LAYERS_DISABLE"] == "~implicit~"
+    assert environment["VK_LOADER_DEBUG"] == "error,warn,layer"
+    assert tuned.metadata["batch_size"] == 512
+    assert tuned.metadata["ubatch_size"] == 128
+    assert tuned.metadata["flash_attention_requested"] == "auto"
+    assert tuned.metadata["vulkan_layer_diagnostics"] == {
+        "disable_obs_capture": True,
+        "disable_all_implicit_layers": True,
+        "loader_debug": "error,warn,layer",
+    }
+    assert tuned.metadata != defaults.metadata
+
+
+def test_llama_runtime_rejects_invalid_batch_and_loader_debug_settings(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ProviderError, match="Invalid local inference settings"):
+        _adapter_for_runtime_settings(tmp_path / "batch", batch_size=64, ubatch_size=128)
+    with pytest.raises(ProviderError, match="loader debug level is unsupported"):
+        _adapter_for_runtime_settings(tmp_path / "debug", vulkan_loader_debug="secret")
 
 
 def test_gpu_backend_evidence_requires_layer_offload_and_multimodal_backend() -> None:
