@@ -12,6 +12,7 @@ from typing import Any
 
 from PIL import Image
 
+from pidfactory.canonical import sha256_hex
 from pidfactory.reviewpack import _read_jsonl, _safe_image_path
 
 
@@ -27,7 +28,8 @@ def export_blind_review(
     The reviewer directory contains only instructions, randomized neutral PNG
     names, opaque review IDs, questions, and answer types. The mapping contains
     source identifiers needed to reconnect reviews to the run; it contains no
-    reference answers and must be kept private.
+    reference answers and must be kept private. IDs are stable pseudonyms for a
+    seed, not a cryptographic confidentiality boundary.
     """
     run = run.resolve()
     out = out.resolve()
@@ -81,11 +83,16 @@ def export_blind_review(
         filename = f"image_{index:03d}.png"
         image_path = _safe_image_path(run, str(record["image_ref"]))
         with Image.open(image_path) as image:
-            image.convert("RGB").save(image_dir / filename, format="PNG", optimize=False)
+            decoded = image.convert("RGBA")
+            decoded.info.clear()
+            decoded.save(image_dir / filename, format="PNG", optimize=False)
+        source_sha256 = sha256_hex(image_path.read_bytes())
+        review_sha256 = sha256_hex((image_dir / filename).read_bytes())
         rows.append(
             {
                 "review_id": review_id,
                 "image_file": f"images/{filename}",
+                "image_sha256": review_sha256,
                 "question": str(record["question"]),
                 "answer_type": str(record["answer_type"]),
             }
@@ -96,6 +103,8 @@ def export_blind_review(
                 "task_id": task_id,
                 "diagram_id": str(record.get("diagram_id", "")),
                 "image_ref": str(record["image_ref"]),
+                "source_png_sha256": source_sha256,
+                "review_png_sha256": review_sha256,
                 "record_type": str(record["_review_record_type"]),
                 "pair_id": str(record.get("pair_id", "")),
             }
@@ -103,7 +112,8 @@ def export_blind_review(
 
     with (out / "questions.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(
-            handle, fieldnames=["review_id", "image_file", "question", "answer_type"]
+            handle,
+            fieldnames=["review_id", "image_file", "image_sha256", "question", "answer_type"],
         )
         writer.writeheader()
         writer.writerows(rows)

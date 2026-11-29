@@ -17,7 +17,13 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict
 
 from pidfactory.domain.graph import process_projection
-from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
+from pidfactory.domain.schema import (
+    ComponentType,
+    DiagramGraph,
+    EdgeKind,
+    Endpoint,
+    PortRole,
+)
 from pidfactory.domain.symbol_legend import SYMBOL_LEGEND_VERSION
 from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
@@ -35,6 +41,8 @@ REJECTION_CODES = {
     "ambiguous_tag",
     "dangling_endpoint",
     "incompatible_port",
+    "incompatible_port_role",
+    "invalid_measurement_association",
     "invalid_port_occupancy",
     "unreferenced_junction",
     "disconnected_component",
@@ -149,22 +157,65 @@ def validate_graph(
 
     dangling: list[str] = []
     incompatible: list[str] = []
+    incompatible_roles: list[str] = []
+    invalid_measurements: list[str] = []
     expected_medium = {
         EdgeKind.PROCESS_PIPE: {"process", "junction"},
         EdgeKind.MEASUREMENT_LINK: {"signal", "junction"},
         EdgeKind.CONTROL_SIGNAL: {"signal"},
     }
+    expected_roles = {
+        EdgeKind.PROCESS_PIPE: (PortRole.PROCESS_OUT, PortRole.PROCESS_IN),
+        EdgeKind.MEASUREMENT_LINK: (PortRole.MEASUREMENT, PortRole.MEASUREMENT),
+        EdgeKind.CONTROL_SIGNAL: (PortRole.SIGNAL_OUT, PortRole.SIGNAL_IN),
+    }
+    component_types = graph.component_map()
     for connection in graph.connections:
-        for endpoint in (connection.source, connection.target):
+        endpoints = (connection.source, connection.target)
+        for endpoint, expected_role in zip(endpoints, expected_roles[connection.kind], strict=True):
             if (endpoint.kind == "junction" and endpoint.id not in graph.junction_map()) or (
                 endpoint.kind == "port" and endpoint.id not in graph.port_map()
             ):
                 dangling.append(endpoint.id)
             if not _endpoint_kind_ok(graph, endpoint, expected_medium[connection.kind]):
                 incompatible.append(f"{connection.id}:{endpoint.id}")
+            if endpoint.kind == "port":
+                port = graph.port_map().get(endpoint.id)
+                if port is not None and port.role is not expected_role:
+                    incompatible_roles.append(
+                        f"{connection.id}:{endpoint.id}:{port.role.value}!={expected_role.value}"
+                    )
+        if connection.kind is EdgeKind.MEASUREMENT_LINK:
+            source_owner = graph.endpoint_owner_id(connection.source)
+            target_owner = graph.endpoint_owner_id(connection.target)
+            source_component = component_types.get(source_owner)
+            target_component = component_types.get(target_owner)
+            if not (
+                source_component is not None
+                and source_component.type is ComponentType.VESSEL
+                and target_component is not None
+                and target_component.type is ComponentType.PRESSURE_TRANSMITTER
+            ):
+                invalid_measurements.append(connection.id)
     checks.append(_check("no_dangling_endpoints", not dangling, "dangling_endpoint", str(dangling)))
     checks.append(
         _check("compatible_port_media", not incompatible, "incompatible_port", str(incompatible))
+    )
+    checks.append(
+        _check(
+            "connection_port_roles_match_direction",
+            not incompatible_roles,
+            "incompatible_port_role",
+            str(incompatible_roles),
+        )
+    )
+    checks.append(
+        _check(
+            "measurement_link_is_vessel_to_pressure_transmitter",
+            not invalid_measurements,
+            "invalid_measurement_association",
+            str(invalid_measurements),
+        )
     )
 
     occupancy_counts = Counter(

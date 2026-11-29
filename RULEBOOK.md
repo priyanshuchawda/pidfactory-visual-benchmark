@@ -238,4 +238,21 @@ This file lists **candidate checks**, not a verbatim reproduction of ISO/ISA sta
 - 'Any graph accepted by the model is a physically valid plant' — false, plausibility requires external review.
 - 'An arrow/connection proves actual operating flow' — false; depict design direction/route, not real-time status.
 
-**Implementation request:** provide a machine-readable internal `RuleSpec` representation for implemented rules, mapping rule -> scope -> validator -> evidence. Don't claim all listed conditionals are implemented. Emit a coverage report showing implemented/tested/not-applicable/not-implemented counts.
+**Historical implementation request:** this was the original request for a machine-readable rule representation. The current audited subset is now recorded in [`docs/RULE_TRACEABILITY.json`](docs/RULE_TRACEABILITY.json), with its implementation and candidate scope explained in the M17 status section below. The broader historical tables above remain candidate checks; they are not all implemented.
+
+## M17 status: source-traceable current rules and candidates
+
+The historical tables above are candidate checks and must not be read as evidence
+that every item is implemented or normative. The current audited subset is in
+[`docs/RULE_TRACEABILITY.json`](docs/RULE_TRACEABILITY.json); the engineering
+scope and concrete model gaps are in
+[`docs/ENGINEERING_REFERENCE.md`](docs/ENGINEERING_REFERENCE.md). These records
+separate current project validity rules from external references, owner-specific
+conventions, assumptions, and future candidates. Do not label PIDFactory
+ISO/ISA/DEXPI compliant.
+
+Current M17 additions enforce the directed port-role contracts of the existing
+synthetic profile and require the existing vessel measurement association to
+terminate at a pressure-transmitter measurement port. These are
+`benchmark_profile_rule`s. They are not attributed to a particular ISO, ISA,
+DEXPI or Water Corporation clause.

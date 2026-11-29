@@ -66,3 +66,18 @@
 - Audit synthetic-to-real gap with properly licensed drawings only; don't claim generalization based solely on vector drawings.
 - Verify actual image readability at model inference resolution, not only an SVG zoomed into a desktop screen.
 - Verify every provider SDK/model and pricing before enabling live calls; keep all volatile prices out of benchmark code.
+
+## 8. M17 source status (checked 2026-11-29)
+
+The source editions and access limits are recorded in
+[`docs/ENGINEERING_REFERENCE.md`](docs/ENGINEERING_REFERENCE.md). Confirmed
+catalogue metadata includes DEXPI 2.0.1 (released 2026-09-30), ISO 10628-1:2014
+(confirmed 2026), ISO 10628-2:2012 (confirmed 2024), ISO 15519-1:2010,
+ISO 15519-2:2015, ISO 14617-1/-2:2025, and ANSI/ISA-5.1-2024. Catalogue scope
+does not expose full normative clauses. ISO/ISA references therefore support
+source discovery and scope only until licensed text is reviewed under suitable
+authorization. The Water Corporation DS81 is an owner-specific, copyrighted
+public reference; SA Water TS112's own notice restricts reproduction and
+intended use. PIP's reviewed public site describes its role but exposes no
+technical practice text. None of these sources establishes PIDFactory
+conformance.

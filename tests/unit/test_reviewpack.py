@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +12,7 @@ from PIL import Image
 from tests.conftest import RenderedCase
 
 from pidfactory.blind_review import export_blind_review
+from pidfactory.canonical import sha256_hex
 from pidfactory.config import GeneratorConfig
 from pidfactory.domain.schema import PatternId
 from pidfactory.layout.routing import build_geometry
@@ -85,14 +87,20 @@ def test_review_pack_is_generated_with_pending_signoff(
 
     blind = tmp_path / "blind"
     owner_map = tmp_path / "private" / "mapping.json"
+    source_png = run / f"diagrams/{case.graph.id}.png"
+    with Image.open(source_png) as original:
+        rgba = original.convert("RGBA")
+        rgba.putalpha(128)
+        rgba.save(source_png)
     summary = export_blind_review(run, blind, owner_map, seed=7)
     assert summary["questions"] == 1
     csv_text = (blind / "questions.csv").read_text(encoding="utf-8")
-    assert csv_text.startswith("review_id,image_file,question,answer_type\n")
+    assert csv_text.startswith("review_id,image_file,image_sha256,question,answer_type\n")
     assert "task-001" not in csv_text and "transfer" not in csv_text
     assert "reference_answer" not in csv_text and "oracle" not in csv_text
     assert "Is there a depicted process route between the boundaries?" in csv_text
-    assert "task-001" in owner_map.read_text(encoding="utf-8")
+    private_records = json.loads(owner_map.read_text(encoding="utf-8"))
+    assert private_records[0]["task_id"] == "task-001"
     distributed = "\n".join(
         path.read_text(encoding="utf-8")
         for path in blind.rglob("*")
@@ -101,9 +109,15 @@ def test_review_pack_is_generated_with_pending_signoff(
     assert "task-001" not in distributed
     assert '"answer"' not in distributed and "oracle" not in distributed
     image_file = blind / "images" / "image_001.png"
-    with Image.open(image_file) as blind_image:
-        assert blind_image.mode == "RGB"
+    with Image.open(source_png) as source_image, Image.open(image_file) as blind_image:
+        assert blind_image.mode == "RGBA"
+        assert source_image.convert("RGBA").tobytes() == blind_image.tobytes()
         assert not blind_image.info
+    with (blind / "questions.csv").open(encoding="utf-8", newline="") as handle:
+        reviewer_record = next(csv.DictReader(handle))
+    assert reviewer_record["image_sha256"] == sha256_hex(image_file.read_bytes())
+    assert private_records[0]["source_png_sha256"] == sha256_hex(source_png.read_bytes())
+    assert private_records[0]["review_png_sha256"] == reviewer_record["image_sha256"]
 
 
 def test_pair_label_boxes_use_saved_pair_view_box(

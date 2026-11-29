@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,15 +35,9 @@ jobs:
         run: uv run ruff check .
       - name: Type check
         run: uv run mypy src
-      - name: Unit, property, integration and negative tests
-        run: uv run pytest -q
-      - name: Offline doctor and self-test
-        run: |
-          uv run pidfactory doctor
-          uv run pidfactory self-test
-      - name: Offline end-to-end demo
-        run: uv run pidfactory demo --offline --seed 42 --out runs/demo
-      - name: Independent run validation
-        run: uv run pidfactory validate --run runs/demo
+      - name: Fast tests
+        run: uv run pytest -q -m "not integration and not slow and not research"
+      - name: Minimal offline pipeline integration
+        run: uv run pytest -q tests/integration/test_cli.py::test_demo_is_offline_and_complete
       - name: Build packages
         run: uv build

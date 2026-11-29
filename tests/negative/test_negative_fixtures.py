@@ -7,7 +7,7 @@ from collections.abc import Callable
 from tests.conftest import RenderedCase
 
 from pidfactory.domain.grammar import compose_graph
-from pidfactory.domain.schema import Endpoint, PatternId
+from pidfactory.domain.schema import EdgeKind, Endpoint, PatternId, PortRole
 from pidfactory.domain.seeding import stage_rng
 from pidfactory.oracle import AnswerType, QuestionFamily, QuestionSpec, make_count
 from pidfactory.validate import (
@@ -47,6 +47,78 @@ def test_bad_port_process_pipe_to_signal_port_is_rejected(
     )
     report = validate_graph(mutated)
     assert "incompatible_port" in report.failed_codes()
+
+
+def test_reversed_process_port_role_is_rejected(
+    make_rendered_case: Callable[[PatternId, int, int], RenderedCase],
+) -> None:
+    case = make_rendered_case(PatternId.TRANSFER, 42, 0)
+    assert validate_graph(case.graph).ok
+    connection = _first_process_connection(case)
+    wrong_target = next(
+        port
+        for port in case.graph.port_map().values()
+        if port.role is PortRole.PROCESS_OUT and port.id != connection.source.id
+    )
+    changed = connection.model_copy(update={"target": Endpoint(kind="port", id=wrong_target.id)})
+    graph = case.graph.model_copy(
+        update={
+            "connections": tuple(
+                changed if item.id == connection.id else item for item in case.graph.connections
+            )
+        }
+    ).with_computed_occupancy()
+
+    report = validate_graph(graph)
+    assert "incompatible_port_role" in report.failed_codes()
+
+
+def test_reversed_control_signal_port_roles_are_rejected(
+    make_rendered_case: Callable[[PatternId, int, int], RenderedCase],
+) -> None:
+    case = make_rendered_case(PatternId.MEASUREMENT_CONTROL, 42, 0)
+    assert validate_graph(case.graph).ok
+    connection = next(
+        item for item in case.graph.connections if item.kind is EdgeKind.CONTROL_SIGNAL
+    )
+    reversed_connection = connection.model_copy(
+        update={"source": connection.target, "target": connection.source}
+    )
+    graph = case.graph.model_copy(
+        update={
+            "connections": tuple(
+                reversed_connection if item.id == connection.id else item
+                for item in case.graph.connections
+            )
+        }
+    ).with_computed_occupancy()
+
+    report = validate_graph(graph)
+    assert "incompatible_port_role" in report.failed_codes()
+
+
+def test_reversed_measurement_association_is_rejected(
+    make_rendered_case: Callable[[PatternId, int, int], RenderedCase],
+) -> None:
+    case = make_rendered_case(PatternId.MEASUREMENT_CONTROL, 42, 0)
+    assert validate_graph(case.graph).ok
+    connection = next(
+        item for item in case.graph.connections if item.kind is EdgeKind.MEASUREMENT_LINK
+    )
+    reversed_connection = connection.model_copy(
+        update={"source": connection.target, "target": connection.source}
+    )
+    graph = case.graph.model_copy(
+        update={
+            "connections": tuple(
+                reversed_connection if item.id == connection.id else item
+                for item in case.graph.connections
+            )
+        }
+    ).with_computed_occupancy()
+
+    report = validate_graph(graph)
+    assert "invalid_measurement_association" in report.failed_codes()
 
 
 def test_missing_port_endpoint_is_rejected(

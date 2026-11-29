@@ -200,3 +200,11 @@
 - **Decision:** The screen now covers main tasks plus scored pair variants in the CLI, report and multiseed evidence. The quota-miss retry condition was corrected so surplus counterfactual-based questions cannot bypass family scheduling. No answer-polarity rejection was added to generation; the honest screen operates on the complete evaluation set.
 - **Consequence:** The final seed-42 run has 25 scored tasks screened with zero flags and 9/9 family targets met (two tasks per family). Passing this heuristic is necessary but not sufficient to prove that visual reasoning is required.
 
+## ADR-026 - Tighten synthetic connection-role contracts and trace external knowledge
+
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Context:** Graph validation checked only port medium. A process edge could use a same-medium `PROCESS_OUT` port at its target, and control signal direction roles were not checked. The existing measurement association also accepted any signal-medium endpoint pair, although the current pattern generator models vessel measurement ports feeding pressure-transmitter measurement ports.
+- **Decision:** Validate connection roles against edge direction and enforce the current vessel-to-pressure-transmitter measurement association. Record these checks as project profile rules, not quoted standards requirements. Keep the simplified legend, one-circuit exchanger, arbitrary tags, and unconnected off-page boundary IDs clearly scoped. Add source-traceable implemented and candidate records, linked to actual code/tests in `docs/RULE_TRACEABILITY.json`.
+- **Consequence:** Invalid edge roles and reversed synthetic measurement associations now fail graph validation. No visual model-facing symbol or existing source artifact is changed. DEXPI/ISO/ISA/owner documents remain references, not a certification basis; a full DEXPI adapter and owner tag/line profiles remain future work.
+
