@@ -137,6 +137,7 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
     assert not hasattr(request, "graph")
     assert result.metrics["label"] == "LOCAL"
     assert result.metrics["real_models_evaluated"] == 1
+    assert result.metrics["provider_metadata"]["model_revision"] == "test-revision"
     assert result.records[0]["state"] == ScoreState.ABSTAIN.value
     assert result.metrics["denominators"]["attempted"] == 1
     assert result.metrics["denominators"]["scored"] == 0

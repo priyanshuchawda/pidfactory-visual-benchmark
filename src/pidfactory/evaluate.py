@@ -611,7 +611,7 @@ def evaluate_tasks(
             "No real multimodal models were evaluated in this run."
         )
     if preflight["label"] in {"LOCAL", "LIVE"}:
-        metrics["provider_metadata"] = provider_metadata
+        metrics["provider_metadata"] = adapter.metadata
     (out_dir / "metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, sort_keys=True, indent=2),
         encoding="utf-8",
