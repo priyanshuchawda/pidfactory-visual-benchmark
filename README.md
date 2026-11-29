@@ -127,6 +127,7 @@ After installing llama.cpp with a multimodal backend and downloading compatible 
 uv run pidfactory evaluate --run runs/sample --provider local `
   --model Qwen/Qwen3-VL-2B-Instruct-GGUF `
   --model-revision 52d6c8ffea26cc873ac5ad116f8631268d7eb503 `
+  --model-license Apache-2.0 `
   --weight-quantization Q4_K_M --projector-quantization Q8_0 `
   --model-file $env:PIDFACTORY_MODEL --mmproj $env:PIDFACTORY_MMPROJ `
   --llama-server llama-server --gpu-device Vulkan0 --gpu-layers 99 `
@@ -135,7 +136,7 @@ uv run pidfactory evaluate --run runs/sample --provider local `
   --out runs/sample/evaluations/local
 ```
 
-Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Local model runs require an explicit model ID, model revision, and both quantization labels. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
+Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Local model runs require an explicit model ID, revision, license, and both quantization labels. Sampling and image-token settings are configurable and frozen per run. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
 
 Cloud-provider evaluation remains unavailable until a provider adapter, privacy review, current pricing controls and explicit network/spend authorization are implemented. The existing guarded placeholder currently fails closed:
 

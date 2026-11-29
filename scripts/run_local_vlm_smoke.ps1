@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory = $true)][string[]]$TaskIds,
     [Parameter(Mandatory = $true)][string]$ModelName,
     [Parameter(Mandatory = $true)][string]$ModelRevision,
+    [Parameter(Mandatory = $true)][string]$ModelLicense,
     [Parameter(Mandatory = $true)][string]$WeightQuantization,
     [Parameter(Mandatory = $true)][string]$ProjectorQuantization,
     [string[]]$PairIds = @(),
@@ -13,6 +14,10 @@ param(
     [string]$GpuDevice = "Vulkan0",
     [int]$GpuLayers = 99,
     [int]$ContextSize = 2048,
+    [int]$ImageMinTokens = 1024,
+    [double]$Temperature = 0.0,
+    [int]$SamplingSeed = 42,
+    [int]$MaxTokens = 96,
     [switch]$Resume,
     [Nullable[double]]$TotalTimeoutSeconds
 )
@@ -28,12 +33,14 @@ $uv = (Get-Command uv -ErrorAction Stop).Source
 
 $argumentList = @(
     "run", "pidfactory", "evaluate", "--run", $Run, "--provider", "local",
-    "--model", $ModelName, "--model-revision", $ModelRevision,
+    "--model", $ModelName, "--model-revision", $ModelRevision, "--model-license", $ModelLicense,
     "--weight-quantization", $WeightQuantization,
     "--projector-quantization", $ProjectorQuantization,
     "--model-file", $ModelFile, "--mmproj", $Mmproj,
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
+    "--image-min-tokens", "$ImageMinTokens", "--temperature", "$Temperature",
+    "--sampling-seed", "$SamplingSeed", "--max-tokens", "$MaxTokens",
     "--out", $outputPath
 )
 foreach ($taskId in $TaskIds) {

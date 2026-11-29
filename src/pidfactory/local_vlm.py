@@ -137,8 +137,10 @@ class LocalLlamaServerAdapter:
         startup_timeout: float = 300.0,
         model_name: str,
         model_revision: str,
+        model_license: str,
         weight_quantization: str,
         projector_quantization: str,
+        image_min_tokens: int = 1024,
         temperature: float = 0.0,
         seed: int = 42,
         max_tokens: int = 96,
@@ -173,8 +175,10 @@ class LocalLlamaServerAdapter:
                 "quantization_provenance_required",
                 "Local evaluation requires explicit weight and projector quantization labels.",
             )
-        if max_tokens < 1:
-            raise ProviderError("local_settings_invalid", "max_tokens must be positive.")
+        if max_tokens < 1 or image_min_tokens < 1:
+            raise ProviderError(
+                "local_settings_invalid", "max_tokens and image_min_tokens must be positive."
+            )
         self.cpu_only = cpu_only
         self.device = device
         self.gpu_layers = gpu_layers
@@ -183,8 +187,14 @@ class LocalLlamaServerAdapter:
         self.startup_timeout = startup_timeout
         self.model = model_name
         self.model_revision = model_revision
+        if not model_license.strip():
+            raise ProviderError(
+                "model_license_required", "Local evaluation requires an explicit model license."
+            )
+        self.model_license = model_license
         self.weight_quantization = weight_quantization
         self.projector_quantization = projector_quantization
+        self.image_min_tokens = image_min_tokens
         self.generation_settings = {
             "temperature": temperature,
             "seed": seed,
@@ -222,7 +232,7 @@ class LocalLlamaServerAdapter:
             "label": self.label,
             "model": self.model,
             "model_revision": self.model_revision,
-            "model_license": "Apache-2.0",
+            "model_license": self.model_license,
             "model_quantization": self.weight_quantization,
             "projector_quantization": self.projector_quantization,
             "model_sha256": self.weight_sha256,
@@ -232,6 +242,7 @@ class LocalLlamaServerAdapter:
             "gpu_layers_requested": self.gpu_layers,
             "cpu_only": self.cpu_only,
             "context_size": self.context_size,
+            "image_min_tokens": self.image_min_tokens,
             **self.generation_settings,
             "reasoning": "disabled; no chain-of-thought retained",
             "network_policy": "offline; server binds to 127.0.0.1 only",
@@ -273,7 +284,7 @@ class LocalLlamaServerAdapter:
             "-np",
             "1",
             "--image-min-tokens",
-            "1024",
+            str(self.image_min_tokens),
             "--reasoning",
             "off",
             "--verbose",

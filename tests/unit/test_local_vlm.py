@@ -102,6 +102,7 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
         log_path=tmp_path / "server.log",
         model_name="test/model",
         model_revision="test-revision",
+        model_license="test-license",
         weight_quantization="test-q4",
         projector_quantization="test-q8",
     )
@@ -167,6 +168,7 @@ def test_local_evaluation_persists_and_resumes_without_repeating_completed_reque
         log_path=tmp_path / "server.log",
         model_name="test/model",
         model_revision="test-revision",
+        model_license="test-license",
         weight_quantization="test-q4",
         projector_quantization="test-q8",
     )
@@ -253,6 +255,7 @@ def test_local_adapter_supports_explicit_cpu_mode(tmp_path: Path) -> None:
         gpu_layers=0,
         model_name="test/model",
         model_revision="test-revision",
+        model_license="test-license",
         weight_quantization="test-q4",
         projector_quantization="test-q8",
     )
@@ -267,6 +270,7 @@ def test_local_adapter_supports_explicit_cpu_mode(tmp_path: Path) -> None:
             gpu_layers=1,
             model_name="test/model",
             model_revision="test-revision",
+            model_license="test-license",
             weight_quantization="test-q4",
             projector_quantization="test-q8",
         )

@@ -70,6 +70,7 @@ Install a compatible multimodal llama.cpp build, obtain the pinned model and pro
 uv run pidfactory evaluate --run runs/m14_main42 --provider local `
   --model Qwen/Qwen3-VL-2B-Instruct-GGUF `
   --model-revision 52d6c8ffea26cc873ac5ad116f8631268d7eb503 `
+  --model-license Apache-2.0 `
   --weight-quantization Q4_K_M --projector-quantization Q8_0 `
   --model-file $env:PIDFACTORY_MODEL --mmproj $env:PIDFACTORY_MMPROJ `
   --llama-server llama-server --gpu-device Vulkan0 --gpu-layers 99 `

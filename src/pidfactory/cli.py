@@ -273,6 +273,7 @@ def evaluate(
     provider: str = typer.Option("mock", "--provider"),
     model: str = typer.Option("", "--model"),
     model_revision: str | None = typer.Option(None, "--model-revision"),
+    model_license: str | None = typer.Option(None, "--model-license"),
     weight_quantization: str | None = typer.Option(None, "--weight-quantization"),
     projector_quantization: str | None = typer.Option(None, "--projector-quantization"),
     model_file: Path | None = typer.Option(None, "--model-file"),
@@ -281,6 +282,10 @@ def evaluate(
     gpu_device: str = typer.Option("Vulkan0", "--gpu-device"),
     gpu_layers: int = typer.Option(99, "--gpu-layers", min=0),
     context_size: int = typer.Option(2048, "--context-size", min=512),
+    image_min_tokens: int = typer.Option(1024, "--image-min-tokens", min=1),
+    temperature: float = typer.Option(0.0, "--temperature", min=0.0),
+    seed: int = typer.Option(42, "--sampling-seed"),
+    max_tokens: int = typer.Option(96, "--max-tokens", min=1),
     request_timeout: float = typer.Option(300.0, "--request-timeout", min=1.0),
     task_id: list[str] = typer.Option([], "--task-id"),
     pair_id: list[str] = typer.Option([], "--pair-id"),
@@ -317,12 +322,13 @@ def evaluate(
                 or mmproj is None
                 or not model.strip()
                 or not model_revision
+                or not model_license
                 or not weight_quantization
                 or not projector_quantization
             ):
                 raise PidfactoryError(
                     "local_model_provenance_required",
-                    "Local inference requires model/projector paths, model ID, revision, and both quantization labels.",
+                    "Local inference requires model/projector paths, model ID, revision, license, and both quantization labels.",
                 )
             adapter = LocalLlamaServerAdapter(
                 executable=llama_server or "llama-server",
@@ -332,11 +338,16 @@ def evaluate(
                 device=gpu_device,
                 gpu_layers=gpu_layers,
                 context_size=context_size,
+                image_min_tokens=image_min_tokens,
                 request_timeout=request_timeout,
                 model_name=model,
                 model_revision=model_revision,
+                model_license=model_license,
                 weight_quantization=weight_quantization,
                 projector_quantization=projector_quantization,
+                temperature=temperature,
+                seed=seed,
+                max_tokens=max_tokens,
             )
         else:
             adapter = LiveProviderAdapter(
