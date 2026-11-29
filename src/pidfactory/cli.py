@@ -11,6 +11,7 @@ from typing import Any
 import typer
 from rich.console import Console
 
+from pidfactory.blind_review import export_blind_review
 from pidfactory.config import GENERATOR_VERSION, load_config
 from pidfactory.diversity import diversity_summary
 from pidfactory.domain.grammar import compose_graph
@@ -239,6 +240,27 @@ def review_pack(
     console.print(
         f"Prepared {summary['aggregate']['images']} images for review "
         f"(HUMAN_SIGNOFF: PENDING) -> {out or run / 'review_pack'}"
+    )
+
+
+@app.command(name="blind-review-export")
+def blind_review_export(
+    run: Path = typer.Option(Path("runs/sample"), "--run"),
+    out: Path = typer.Option(..., "--out", help="Neutral review package directory."),
+    mapping: Path = typer.Option(..., "--mapping", help="Private owner mapping outside --out."),
+    seed: int = typer.Option(0, "--seed", help="Seed for reproducible presentation order."),
+) -> None:
+    """Export questions and images without answers, graphs, or pattern labels."""
+    try:
+        summary = export_blind_review(run, out, mapping, seed=seed)
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        _fail(
+            PidfactoryError("blind_review_export_failed", str(exc), {"detail": type(exc).__name__})
+        )
+        return
+    console.print(
+        f"Exported {summary['questions']} blinded questions -> {out} "
+        f"(owner mapping: {mapping}; keep private)"
     )
 
 

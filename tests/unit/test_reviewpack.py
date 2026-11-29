@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 from tests.conftest import RenderedCase
 
+from pidfactory.blind_review import export_blind_review
 from pidfactory.config import GeneratorConfig
 from pidfactory.domain.schema import PatternId
 from pidfactory.layout.routing import build_geometry
@@ -81,6 +82,28 @@ def test_review_pack_is_generated_with_pending_signoff(
     assert "human approval" in review_text
     with Image.open(pack / "contact_sheet.png") as sheet:
         assert sheet.width > 0 and sheet.height > 0
+
+    blind = tmp_path / "blind"
+    owner_map = tmp_path / "private" / "mapping.json"
+    summary = export_blind_review(run, blind, owner_map, seed=7)
+    assert summary["questions"] == 1
+    csv_text = (blind / "questions.csv").read_text(encoding="utf-8")
+    assert csv_text.startswith("review_id,image_file,question,answer_type\n")
+    assert "task-001" not in csv_text and "transfer" not in csv_text
+    assert "reference_answer" not in csv_text and "oracle" not in csv_text
+    assert "Is there a depicted process route between the boundaries?" in csv_text
+    assert "task-001" in owner_map.read_text(encoding="utf-8")
+    distributed = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in blind.rglob("*")
+        if path.is_file() and path.suffix.lower() in {".csv", ".md", ".json"}
+    )
+    assert "task-001" not in distributed
+    assert '"answer"' not in distributed and "oracle" not in distributed
+    image_file = blind / "images" / "image_001.png"
+    with Image.open(image_file) as blind_image:
+        assert blind_image.mode == "RGB"
+        assert not blind_image.info
 
 
 def test_pair_label_boxes_use_saved_pair_view_box(

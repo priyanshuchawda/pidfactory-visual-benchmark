@@ -11,10 +11,14 @@ from pidfactory.config import load_config
 from pidfactory.errors import ValidationError
 from pidfactory.evaluate import MockAdapter, evaluate_tasks
 from pidfactory.report import build_report
-from pidfactory.tasks import generate_run, load_tasks
+from pidfactory.tasks import load_tasks
+
+pytestmark = pytest.mark.integration
 
 
-def test_report_discloses_quota_pair_contract_and_limits(tmp_path: Path) -> None:
+def test_report_discloses_quota_pair_contract_and_limits(
+    tmp_path: Path, cached_generate_run
+) -> None:
     run = tmp_path / "run"
     config = load_config(
         seed=42,
@@ -23,7 +27,7 @@ def test_report_discloses_quota_pair_contract_and_limits(tmp_path: Path) -> None
         balance_families=True,
         output_dir=str(run),
     )
-    generate_run(config, run)
+    cached_generate_run(config, run)
     eval_dir = run / "evaluations" / "mock"
     evaluate_tasks(load_tasks(run), out_dir=eval_dir, adapter=MockAdapter(), run_dir=run)
     index = build_report(run, eval_dirs=[eval_dir])

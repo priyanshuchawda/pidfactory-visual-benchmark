@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from pidfactory.config import load_config
 from pidfactory.evaluate import MockAdapter, evaluate_tasks
-from pidfactory.tasks import generate_run, load_tasks
+from pidfactory.tasks import load_tasks
+
+pytestmark = pytest.mark.integration
 
 
-def _run(tmp_path: Path, name: str) -> Path:
+def _run(tmp_path: Path, name: str, cached_generate_run) -> Path:
     out = tmp_path / name
     config = load_config(
         seed=42,
@@ -19,12 +23,12 @@ def _run(tmp_path: Path, name: str) -> Path:
         balance_families=True,
         output_dir=str(out),
     )
-    generate_run(config, out)
+    cached_generate_run(config, out)
     return out
 
 
-def test_pair_scoring_writes_contract_artifacts(tmp_path: Path) -> None:
-    run = _run(tmp_path, "run")
+def test_pair_scoring_writes_contract_artifacts(tmp_path: Path, cached_generate_run) -> None:
+    run = _run(tmp_path, "run", cached_generate_run)
     manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
     result = evaluate_tasks(
         load_tasks(run),

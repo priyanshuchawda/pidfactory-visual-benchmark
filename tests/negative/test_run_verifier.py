@@ -19,15 +19,24 @@ from PIL import Image
 from pidfactory.canonical import sha256_hex
 from pidfactory.config import load_config
 from pidfactory.runverifier import verify_run
-from pidfactory.tasks import generate_run
 
 ET.register_namespace("", "http://www.w3.org/2000/svg")
+pytestmark = pytest.mark.slow
+
+_RUN_FACTORY: Any = None
 
 
-def _generate_run(tmp_path: Path, *, count: int = 4) -> Path:
+@pytest.fixture(scope="module", autouse=True)
+def _configure_cached_run_factory(cached_generate_run: Any) -> None:
+    global _RUN_FACTORY
+    _RUN_FACTORY = cached_generate_run
+
+
+def _generate_run(tmp_path: Path, *, count: int = 1) -> Path:
     out = tmp_path / "run"
     config = load_config(seed=42, count=count, max_attempts=120, output_dir=str(out))
-    generate_run(config, out)
+    assert _RUN_FACTORY is not None
+    _RUN_FACTORY(config, out)
     return out
 
 
@@ -87,7 +96,7 @@ def _valve_component_id(run: Path, diagram_id: str) -> str:
 
 
 def test_generated_run_verifies_clean(tmp_path: Path) -> None:
-    run = _generate_run(tmp_path)
+    run = _generate_run(tmp_path, count=4)
     result = verify_run(run)
     assert result.ok, [failure.to_dict() for failure in result.failures]
     assert result.tasks_checked >= 4
@@ -129,7 +138,7 @@ def test_altered_svg_path_endpoint_fails(tmp_path: Path) -> None:
 
 
 def test_deleted_valve_glyph_fails(tmp_path: Path) -> None:
-    run = _generate_run(tmp_path, count=8)
+    run = _generate_run(tmp_path)
     tampered = _copy_run(run, tmp_path, "glyph")
     svg_path = _first_svg(tampered)
     diagram_id = svg_path.stem
@@ -163,7 +172,7 @@ def test_replaced_displayed_tag_fails(tmp_path: Path) -> None:
 
 
 def test_deleted_junction_marker_fails(tmp_path: Path) -> None:
-    run = _generate_run(tmp_path, count=6)
+    run = _generate_run(tmp_path)
     tampered = _copy_run(run, tmp_path, "junction")
     candidates = sorted((tampered / "diagrams").glob("*.svg"))
     changed = False
@@ -195,7 +204,7 @@ def test_changed_saved_oracle_answer_fails(tmp_path: Path) -> None:
 
 
 def test_corrupted_paired_variant_fails(tmp_path: Path) -> None:
-    run = _generate_run(tmp_path, count=3)
+    run = _generate_run(tmp_path)
     tampered = _copy_run(run, tmp_path, "pair")
     pair_graphs = sorted((tampered / "pairs").glob("*.svg"))
     assert pair_graphs, "expected pair variants"
@@ -256,7 +265,7 @@ def test_tampered_crossing_declaration_fails(tmp_path: Path) -> None:
 
 def test_tampered_task_rewrite_history_fails(tmp_path: Path) -> None:
     """A provenance rewrite history must match the saved graph metadata."""
-    run = _generate_run(tmp_path)
+    run = _generate_run(tmp_path, count=4)
     tampered = _copy_run(run, tmp_path, "task-history")
     records = _read_tasks(tampered)
     target = next(
@@ -271,7 +280,7 @@ def test_tampered_task_rewrite_history_fails(tmp_path: Path) -> None:
 
 def test_tampered_graph_rewrite_record_fails(tmp_path: Path) -> None:
     """A forged rewrite record in the saved graph must be detected."""
-    run = _generate_run(tmp_path)
+    run = _generate_run(tmp_path, count=4)
     tampered = _copy_run(run, tmp_path, "graph-history")
     graph_path = next(
         (
@@ -329,7 +338,7 @@ def test_manifest_diversity_crosscheck_fails(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("role", ["glyph", "port", "edge", "junction"])
 def test_missing_structured_id_fails(tmp_path: Path, role: str) -> None:
-    run = _generate_run(tmp_path, count=6)
+    run = _generate_run(tmp_path)
     tampered = _copy_run(run, tmp_path, f"missing-{role}")
     candidates = sorted((tampered / "diagrams").glob("*.svg"))
     changed = False

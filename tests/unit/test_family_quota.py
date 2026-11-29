@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from pidfactory.config import load_config
 from pidfactory.domain.family_quota import (
     MAX_QUOTA_MISS_STREAK,
@@ -14,7 +16,7 @@ from pidfactory.domain.family_quota import (
 )
 from pidfactory.domain.schema import QuestionFamily
 from pidfactory.shortcuts import screen_shortcuts
-from pidfactory.tasks import generate_run, load_pair_tasks, load_tasks
+from pidfactory.tasks import load_pair_tasks, load_tasks
 
 
 def test_targets_are_equal_integer_shares_summing_to_count() -> None:
@@ -53,7 +55,8 @@ def test_retryable_miss_is_bounded_and_only_rejects_surplus_families() -> None:
     assert state.is_retryable_miss("A", "B", {"A": 3, "B": 1})
 
 
-def test_balanced_generation_meets_every_family_target(tmp_path: Path) -> None:
+@pytest.mark.integration
+def test_balanced_generation_meets_every_family_target(tmp_path: Path, cached_generate_run) -> None:
     out = tmp_path / "balanced"
     config = load_config(
         seed=42,
@@ -62,7 +65,7 @@ def test_balanced_generation_meets_every_family_target(tmp_path: Path) -> None:
         balance_families=True,
         output_dir=str(out),
     )
-    result = generate_run(config, out)
+    result = cached_generate_run(config, out)
     quota = result.manifest["family_quota"]
     assert quota["enabled"] is True
     assert quota["families_met"] == len(QuestionFamily)
@@ -74,9 +77,10 @@ def test_balanced_generation_meets_every_family_target(tmp_path: Path) -> None:
     assert screen["ok"], screen["findings"]
 
 
-def test_unbalanced_generation_keeps_empty_quota_state(tmp_path: Path) -> None:
+@pytest.mark.integration
+def test_unbalanced_generation_keeps_empty_quota_state(tmp_path: Path, cached_generate_run) -> None:
     out = tmp_path / "unbalanced"
     config = load_config(seed=42, count=4, output_dir=str(out))
-    result = generate_run(config, out)
+    result = cached_generate_run(config, out)
     assert result.manifest["family_quota"]["enabled"] is False
     assert result.manifest["family_quota"]["targets"] == {}
