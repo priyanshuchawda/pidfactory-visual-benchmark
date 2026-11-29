@@ -142,6 +142,7 @@ class LocalLlamaServerAdapter:
         projector_quantization: str,
         image_min_tokens: int = 1024,
         mtmd_batch_max_tokens: int = 1024,
+        max_requests_per_server: int = 3,
         temperature: float = 0.0,
         seed: int = 42,
         max_tokens: int = 96,
@@ -176,10 +177,15 @@ class LocalLlamaServerAdapter:
                 "quantization_provenance_required",
                 "Local evaluation requires explicit weight and projector quantization labels.",
             )
-        if max_tokens < 1 or image_min_tokens < 1 or mtmd_batch_max_tokens < 1:
+        if (
+            max_tokens < 1
+            or image_min_tokens < 1
+            or mtmd_batch_max_tokens < 1
+            or max_requests_per_server < 1
+        ):
             raise ProviderError(
                 "local_settings_invalid",
-                "max_tokens, image_min_tokens, and mtmd_batch_max_tokens must be positive.",
+                "Token settings and max_requests_per_server must be positive.",
             )
         self.cpu_only = cpu_only
         self.device = device
@@ -198,6 +204,7 @@ class LocalLlamaServerAdapter:
         self.projector_quantization = projector_quantization
         self.image_min_tokens = image_min_tokens
         self.mtmd_batch_max_tokens = mtmd_batch_max_tokens
+        self.max_requests_per_server = max_requests_per_server
         self.generation_settings = {
             "temperature": temperature,
             "seed": seed,
@@ -211,6 +218,8 @@ class LocalLlamaServerAdapter:
         self._confirmed_gpu_layers = 0
         self._vision_backend_confirmed = False
         self._backend_excerpt: list[str] = []
+        self._server_start_count = 0
+        self._requests_on_server = 0
         self.weight_sha256 = _sha256(self.model_path)
         self.projector_sha256 = _sha256(self.mmproj_path)
         version = subprocess.run(
@@ -247,6 +256,8 @@ class LocalLlamaServerAdapter:
             "context_size": self.context_size,
             "image_min_tokens": self.image_min_tokens,
             "mtmd_batch_max_tokens": self.mtmd_batch_max_tokens,
+            "max_requests_per_server": self.max_requests_per_server,
+            "server_start_count": self._server_start_count,
             **self.generation_settings,
             "reasoning": "disabled; no chain-of-thought retained",
             "network_policy": "offline; server binds to 127.0.0.1 only",
@@ -264,8 +275,11 @@ class LocalLlamaServerAdapter:
         """Launch once and wait for model readiness; fail if the child exits."""
         if self.process is not None and self.process.poll() is None:
             return
+        if self._log_handle is not None:
+            self._log_handle.close()
+            self._log_handle = None
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        self._log_handle = self.log_path.open("wb")
+        self._log_handle = self.log_path.open("ab")
         command = [
             str(self.executable),
             "-m",
@@ -317,6 +331,7 @@ class LocalLlamaServerAdapter:
         except OSError as exc:
             self.close()
             raise ProviderError("llama_server_start_failed", str(exc)) from exc
+        self._server_start_count += 1
         deadline = time.monotonic() + self.startup_timeout
         last_error = "server not ready"
         while time.monotonic() < deadline:
@@ -334,6 +349,7 @@ class LocalLlamaServerAdapter:
                     if response.status == 200:
                         if not self.cpu_only:
                             self._require_gpu_log_evidence()
+                        self._requests_on_server = 0
                         return
             except (OSError, urllib.error.URLError) as exc:
                 last_error = str(exc)
@@ -386,6 +402,7 @@ class LocalLlamaServerAdapter:
             with urllib.request.urlopen(http_request, timeout=self.request_timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except (OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            self.close()
             return ProviderResponse(
                 raw_response=json.dumps({"error": type(exc).__name__, "message": str(exc)}),
                 parsed_answer=None,
@@ -404,6 +421,7 @@ class LocalLlamaServerAdapter:
             if not isinstance(content, str):
                 raise TypeError("response content is not text")
         except (KeyError, IndexError, TypeError):
+            self._account_request()
             return ProviderResponse(
                 raw_response="invalid_local_response_schema",
                 parsed_answer=None,
@@ -423,7 +441,7 @@ class LocalLlamaServerAdapter:
         performance = timings if isinstance(timings, dict) else {}
         if not performance:
             performance = {"wall_latency_ms": elapsed_ms}
-        return ProviderResponse(
+        provider_response = ProviderResponse(
             raw_response=sanitized_content,
             parsed_answer=parsed,
             status=status,
@@ -433,6 +451,13 @@ class LocalLlamaServerAdapter:
             estimated_cost_usd=0.0,
             performance=performance,
         )
+        self._account_request()
+        return provider_response
+
+    def _account_request(self) -> None:
+        self._requests_on_server += 1
+        if self._requests_on_server >= self.max_requests_per_server:
+            self.close()
 
     def close(self) -> None:
         """Stop the local server and close its log file."""
@@ -445,6 +470,7 @@ class LocalLlamaServerAdapter:
                 process.kill()
                 process.wait(timeout=5)
         self.process = None
+        self._requests_on_server = 0
         if self._log_handle is not None:
             self._log_handle.close()
             self._log_handle = None

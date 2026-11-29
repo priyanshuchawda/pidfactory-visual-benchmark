@@ -262,6 +262,11 @@ def test_local_adapter_supports_explicit_cpu_mode(tmp_path: Path) -> None:
     )
     assert adapter.metadata["cpu_only"] is True
     assert adapter.metadata["mtmd_batch_max_tokens"] == 1024
+    adapter._account_request()
+    adapter._account_request()
+    assert adapter._requests_on_server == 2
+    adapter._account_request()
+    assert adapter._requests_on_server == 0
     with pytest.raises(ProviderError, match="CPU with zero GPU layers"):
         LocalLlamaServerAdapter(
             executable=sys.executable,

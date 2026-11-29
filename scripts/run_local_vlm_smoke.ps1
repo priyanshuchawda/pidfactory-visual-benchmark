@@ -16,6 +16,7 @@ param(
     [int]$ContextSize = 2048,
     [int]$ImageMinTokens = 1024,
     [int]$MtmdBatchMaxTokens = 1024,
+    [int]$MaxRequestsPerServer = 3,
     [double]$Temperature = 0.0,
     [int]$SamplingSeed = 42,
     [int]$MaxTokens = 96,
@@ -41,6 +42,7 @@ $argumentList = @(
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
     "--image-min-tokens", "$ImageMinTokens", "--mtmd-batch-max-tokens", "$MtmdBatchMaxTokens",
+    "--max-requests-per-server", "$MaxRequestsPerServer",
     "--temperature", "$Temperature",
     "--sampling-seed", "$SamplingSeed", "--max-tokens", "$MaxTokens",
     "--out", $outputPath
