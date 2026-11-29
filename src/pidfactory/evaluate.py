@@ -387,6 +387,7 @@ def evaluate_tasks(
     include_pairs: bool = True,
     pair_ids: Sequence[str] | None = None,
     resume: bool = False,
+    retry_errors: bool = False,
     total_timeout_seconds: float | None = None,
 ) -> EvaluationResult:
     """Evaluate tasks and persist provider-labeled, reproducible artifacts."""
@@ -398,6 +399,10 @@ def evaluate_tasks(
         )
     if total_timeout_seconds is not None and total_timeout_seconds <= 0:
         raise ProviderError("evaluation_timeout_invalid", "Total time budget must be positive.")
+    if retry_errors and not resume:
+        raise ProviderError(
+            "retry_errors_requires_resume", "Retrying request errors requires resume."
+        )
     out_dir.mkdir(parents=True, exist_ok=True)
     selected_pairs, pair_variant_tasks = _select_pair_inputs(
         run_dir=run_dir,
@@ -499,11 +504,18 @@ def evaluate_tasks(
             )
         if record.get("state") == ScoreState.NOT_RUN.value:
             continue
-        if task_id_value in completed_by_id:
+        previous = completed_by_id.get(task_id_value)
+        if previous is not None and previous.get("state") != ScoreState.REQUEST_ERROR.value:
             raise ProviderError(
                 "resume_duplicate_response", "Saved responses contain a duplicate task ID."
             )
         completed_by_id[task_id_value] = record
+    if retry_errors:
+        completed_by_id = {
+            task_id_value: record
+            for task_id_value, record in completed_by_id.items()
+            if record.get("state") != ScoreState.REQUEST_ERROR.value
+        }
 
     deadline = (
         time.monotonic() + total_timeout_seconds if total_timeout_seconds is not None else None
@@ -545,6 +557,7 @@ def evaluate_tasks(
             cached_responses=cached_pair_responses,
             response_path=pair_response_path,
             deadline=deadline,
+            retry_errors=retry_errors,
         )
         if include_pairs
         else _empty_pair_evaluation(adapter=adapter, max_usd=max_usd)
@@ -737,6 +750,7 @@ def score_pairs(
     cached_responses: Sequence[dict[str, Any]] = (),
     response_path: Path | None = None,
     deadline: float | None = None,
+    retry_errors: bool = False,
 ) -> PairEvaluation:
     """Score both members of every saved pair against their shared key contract.
 
@@ -797,11 +811,18 @@ def score_pairs(
             )
         if record.get("state") == ScoreState.NOT_RUN.value:
             continue
-        if task_id_value in cached_by_task:
+        previous = cached_by_task.get(task_id_value)
+        if previous is not None and previous.get("state") != ScoreState.REQUEST_ERROR.value:
             raise ProviderError(
                 "resume_duplicate_pair_response", "Saved pair responses contain duplicate task IDs."
             )
         cached_by_task[task_id_value] = record
+    if retry_errors:
+        cached_by_task = {
+            task_id_value: record
+            for task_id_value, record in cached_by_task.items()
+            if record.get("state") != ScoreState.REQUEST_ERROR.value
+        }
     total_cost = 0.0
     for index, pair in enumerate(pair_records):
         base_id = str(pair.get("base_task_id", ""))

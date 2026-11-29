@@ -293,6 +293,7 @@ def evaluate(
     pair_id: list[str] = typer.Option([], "--pair-id"),
     include_pairs: bool = typer.Option(True, "--pairs/--no-pairs"),
     resume: bool = typer.Option(False, "--resume"),
+    retry_errors: bool = typer.Option(False, "--retry-errors"),
     total_timeout_seconds: float | None = typer.Option(None, "--total-timeout-seconds", min=1.0),
     out: Path | None = typer.Option(None, "--out"),
     allow_network: bool = typer.Option(False, "--allow-network"),
@@ -371,6 +372,7 @@ def evaluate(
                 include_pairs=include_pairs,
                 pair_ids=pair_id if pair_id else None,
                 resume=resume,
+                retry_errors=retry_errors,
                 total_timeout_seconds=total_timeout_seconds,
             )
         finally:

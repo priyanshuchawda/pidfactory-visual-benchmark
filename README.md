@@ -136,7 +136,7 @@ uv run pidfactory evaluate --run runs/sample --provider local `
   --out runs/sample/evaluations/local
 ```
 
-Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Local model runs require an explicit model ID, revision, license, and both quantization labels. Sampling and image-token settings are configurable and frozen per run. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
+Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Add `--retry-errors` with `--resume` to retry only request errors. The PowerShell runner snapshots previous responses, metrics and telemetry before a resumed attempt. Local model runs require an explicit model ID, revision, license, and both quantization labels. Sampling and image-token settings are configurable and frozen per run. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
 
 Cloud-provider evaluation remains unavailable until a provider adapter, privacy review, current pricing controls and explicit network/spend authorization are implemented. The existing guarded placeholder currently fails closed:
 

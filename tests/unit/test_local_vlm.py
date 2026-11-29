@@ -229,6 +229,83 @@ def test_local_evaluation_persists_and_resumes_without_repeating_completed_reque
     assert mismatch.value.code == "resume_fingerprint_mismatch"
 
 
+def test_resume_can_retry_only_saved_request_errors(
+    make_rendered_case,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = [make_rendered_case(PatternId.TRANSFER, 43, index) for index in (0, 1)]
+    tasks = [_task(case) for case in cases]
+    run_dir = tmp_path / "run"
+    for task, case in zip(tasks, cases, strict=True):
+        image_path = run_dir / task.image_ref
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(case.artifacts.png_bytes)
+    model_path = tmp_path / "weights.gguf"
+    projector_path = tmp_path / "projector.gguf"
+    model_path.write_bytes(b"test model placeholder")
+    projector_path.write_bytes(b"test projector placeholder")
+    adapter = LocalLlamaServerAdapter(
+        executable=sys.executable,
+        model_path=model_path,
+        mmproj_path=projector_path,
+        log_path=tmp_path / "server.log",
+        model_name="test/model",
+        model_revision="test-revision",
+        model_license="test-license",
+        weight_quantization="test-q4",
+        projector_quantization="test-q8",
+    )
+    calls: list[int] = []
+
+    def answer_with_one_transient_error(
+        self: LocalLlamaServerAdapter, request: ModelFacingRequest, *, index: int
+    ) -> ProviderResponse:
+        del self, request
+        calls.append(index)
+        if index == 0 and calls.count(index) == 1:
+            return ProviderResponse(
+                raw_response='{"error":"transient"}',
+                parsed_answer=None,
+                status="error",
+                model="test-local-vlm",
+            )
+        return ProviderResponse(
+            raw_response='{"answer":"ABSTAIN","confidence":null}',
+            parsed_answer=None,
+            status="abstain",
+            model="test-local-vlm",
+        )
+
+    monkeypatch.setattr(LocalLlamaServerAdapter, "answer", answer_with_one_transient_error)
+    output = tmp_path / "evaluation"
+    initial = evaluate_tasks(
+        tasks,
+        out_dir=output,
+        adapter=adapter,
+        run_dir=run_dir,
+        include_pairs=False,
+    )
+    assert [item["state"] for item in initial.records] == [
+        ScoreState.REQUEST_ERROR.value,
+        ScoreState.ABSTAIN.value,
+    ]
+    final = evaluate_tasks(
+        tasks,
+        out_dir=output,
+        adapter=adapter,
+        run_dir=run_dir,
+        include_pairs=False,
+        resume=True,
+        retry_errors=True,
+    )
+    assert calls == [0, 1, 0]
+    assert [item["state"] for item in final.records] == [
+        ScoreState.ABSTAIN.value,
+        ScoreState.ABSTAIN.value,
+    ]
+
+
 def test_incidental_abstain_text_is_an_invalid_response(
     make_rendered_case,
 ) -> None:

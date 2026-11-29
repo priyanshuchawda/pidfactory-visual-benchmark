@@ -21,16 +21,34 @@ param(
     [int]$SamplingSeed = 42,
     [int]$MaxTokens = 96,
     [switch]$Resume,
+    [switch]$RetryErrors,
     [Nullable[double]]$TotalTimeoutSeconds
 )
 
 $ErrorActionPreference = "Stop"
 $outputPath = [System.IO.Path]::GetFullPath($Output)
 New-Item -ItemType Directory -Force -Path $outputPath | Out-Null
-$stdoutPath = Join-Path $outputPath "cli.stdout.txt"
-$stderrPath = Join-Path $outputPath "cli.stderr.txt"
-$samplePath = Join-Path $outputPath "resource_samples.csv"
-$summaryPath = Join-Path $outputPath "resource_summary.json"
+$attemptSuffix = ""
+if ($Resume) {
+    $attemptStamp = Get-Date -Format "yyyyMMdd_HHmmss"
+    $attemptSuffix = "_resume_$attemptStamp"
+    $attemptPath = Join-Path $outputPath "attempts\$attemptStamp"
+    New-Item -ItemType Directory -Force -Path $attemptPath | Out-Null
+    foreach ($artifact in @(
+        "responses.jsonl", "pair_responses.jsonl", "metrics.json", "metrics.csv",
+        "pair_metrics.json", "pair_scores.jsonl", "failures.jsonl",
+        "resource_samples.csv", "resource_summary.json", "cli.stdout.txt", "cli.stderr.txt"
+    )) {
+        $sourceArtifact = Join-Path $outputPath $artifact
+        if (Test-Path -LiteralPath $sourceArtifact -PathType Leaf) {
+            Copy-Item -LiteralPath $sourceArtifact -Destination (Join-Path $attemptPath $artifact)
+        }
+    }
+}
+$stdoutPath = Join-Path $outputPath "cli$attemptSuffix.stdout.txt"
+$stderrPath = Join-Path $outputPath "cli$attemptSuffix.stderr.txt"
+$samplePath = Join-Path $outputPath "resource_samples$attemptSuffix.csv"
+$summaryPath = Join-Path $outputPath "resource_summary$attemptSuffix.json"
 $uv = (Get-Command uv -ErrorAction Stop).Source
 
 $argumentList = @(
@@ -55,6 +73,7 @@ foreach ($pairId in $PairIds) {
 }
 if ($PairIds.Count -eq 0) { $argumentList += "--no-pairs" }
 if ($Resume) { $argumentList += "--resume" }
+if ($RetryErrors) { $argumentList += "--retry-errors" }
 if ($null -ne $TotalTimeoutSeconds) {
     $argumentList += @("--total-timeout-seconds", "$TotalTimeoutSeconds")
 }
@@ -133,9 +152,9 @@ $summary = [pscustomobject]@{
     peak_server_working_set_bytes = ($samples | Measure-Object server_working_set_bytes -Maximum).Maximum
     peak_server_private_bytes = ($samples | Measure-Object server_private_bytes -Maximum).Maximum
     minimum_system_available_memory_bytes = ($samples | Measure-Object system_available_memory_bytes -Minimum).Minimum
-    resource_samples_file = "resource_samples.csv"
-    cli_stdout_file = "cli.stdout.txt"
-    cli_stderr_file = "cli.stderr.txt"
+    resource_samples_file = [System.IO.Path]::GetFileName($samplePath)
+    cli_stdout_file = [System.IO.Path]::GetFileName($stdoutPath)
+    cli_stderr_file = [System.IO.Path]::GetFileName($stderrPath)
 }
 $summary | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -Path $summaryPath
 Write-Output ($summary | ConvertTo-Json -Compress)
