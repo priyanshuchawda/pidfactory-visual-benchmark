@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
+import time
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,11 +18,11 @@ from pidfactory.canonical import canonical_hash
 from pidfactory.errors import ProviderError
 from pidfactory.local_vlm import (
     LOCAL_PROMPT_VERSION,
-    LocalLlamaServerAdapter,
     build_local_prompt,
 )
 from pidfactory.model_io import (
     ModelFacingRequest,
+    ModelProvider,
     ProviderResponse,
     image_input_evidence,
     model_request_for_task,
@@ -42,12 +44,18 @@ class ScoreState(StrEnum):
     INVALID_RESPONSE = "invalid_response"
     REQUEST_ERROR = "request_error"
     UNSCORABLE = "unscorable"
+    NOT_RUN = "not_run"
 
 
 class MockAdapter:
     """Deterministic fake adapter exercising every scoring branch."""
 
     model = "mock/deterministic-v1"
+    label = "MOCK"
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        return {"provider": "mock", "model": self.model}
 
     def answer(
         self,
@@ -114,6 +122,10 @@ class LiveProviderAdapter:
         self.model = model
         self.max_usd = max_usd
 
+    @property
+    def metadata(self) -> dict[str, Any]:
+        return {"provider": self.provider, "model": self.model, "label": self.label}
+
     def answer(self, request: ModelFacingRequest, *, index: int) -> ProviderResponse:
         del request, index
         raise ProviderError(
@@ -123,27 +135,46 @@ class LiveProviderAdapter:
         )
 
 
-def _adapter_label(adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter) -> str:
-    if isinstance(adapter, MockAdapter):
-        return "MOCK"
+EvaluationAdapter = MockAdapter | ModelProvider
+
+
+def _adapter_label(adapter: EvaluationAdapter) -> str:
     return adapter.label
 
 
 def _answer_task(
-    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
+    adapter: EvaluationAdapter,
     task: BenchmarkTask,
     *,
     run_dir: Path,
     index: int,
+    deadline: float | None = None,
 ) -> ProviderResponse:
     if isinstance(adapter, MockAdapter):
         return adapter.answer(task, index=index)
     request = model_request_for_task(
         task,
         run_dir=run_dir,
-        generation_settings={"temperature": 0.0, "seed": 42, "max_tokens": 96},
+        generation_settings=getattr(
+            adapter, "generation_settings", {"temperature": 0.0, "seed": 42, "max_tokens": 96}
+        ),
     )
-    return adapter.answer(request, index=index)
+    original_timeouts = {
+        name: getattr(adapter, name)
+        for name in ("request_timeout", "startup_timeout")
+        if isinstance(getattr(adapter, name, None), int | float)
+    }
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ProviderError("evaluation_time_budget_exhausted", "No request time remains.")
+        for name, original_timeout in original_timeouts.items():
+            setattr(adapter, name, min(float(original_timeout), remaining))
+    try:
+        return adapter.answer(request, index=index)
+    finally:
+        for name, original_timeout in original_timeouts.items():
+            setattr(adapter, name, original_timeout)
 
 
 def _wrong_answer(answer: ScalarAnswer, answer_type: str) -> ScalarAnswer:
@@ -156,6 +187,8 @@ def _wrong_answer(answer: ScalarAnswer, answer_type: str) -> ScalarAnswer:
 
 def score_response(task: BenchmarkTask, response: ProviderResponse) -> ScoreState:
     """Map an adapter response to an explicit scoring state."""
+    if response.status == ScoreState.NOT_RUN.value:
+        return ScoreState.NOT_RUN
     if response.status not in {"ok", "abstain"}:
         return ScoreState.REQUEST_ERROR
     if task.validation.get("status") != "passed":
@@ -211,10 +244,107 @@ class EvaluationResult:
     metrics: dict[str, Any]
 
 
+def _prompt_for_adapter(adapter: EvaluationAdapter, task: BenchmarkTask) -> str:
+    if adapter.label == "LOCAL":
+        return build_local_prompt(task.question)
+    return build_prompt(task)
+
+
+def _select_pair_inputs(
+    *,
+    run_dir: Path,
+    tasks: Sequence[BenchmarkTask],
+    include_pairs: bool,
+    pair_ids: Sequence[str] | None,
+) -> tuple[list[dict[str, Any]], list[BenchmarkTask]]:
+    if not include_pairs:
+        if pair_ids:
+            raise ProviderError(
+                "pairs_disabled", "Pair IDs cannot be selected with pairs disabled."
+            )
+        return [], []
+    manifest_path = run_dir / "manifest.json"
+    if not manifest_path.is_file():
+        if pair_ids:
+            raise ProviderError(
+                "pair_manifest_missing", "Explicit pair selection requires a run manifest."
+            )
+        return [], []
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    declared = [item for item in manifest.get("pairs", []) if isinstance(item, dict)]
+    base_ids = {task.task_id for task in tasks}
+    if pair_ids is None:
+        selected = [item for item in declared if item.get("base_task_id") in base_ids]
+    else:
+        if len(pair_ids) != len(set(pair_ids)):
+            raise ProviderError("duplicate_pair_id", "Specify each pair ID only once.")
+        by_id = {str(item.get("pair_id", "")): item for item in declared}
+        missing = sorted(set(pair_ids) - by_id.keys())
+        if missing:
+            raise ProviderError(
+                "evaluation_pair_missing",
+                "Requested pair ID is not in this run.",
+                {"pair_ids": missing},
+            )
+        selected = [by_id[pair_id] for pair_id in pair_ids]
+        missing_bases = sorted(
+            str(item.get("base_task_id", ""))
+            for item in selected
+            if item.get("base_task_id") not in base_ids
+        )
+        if missing_bases:
+            raise ProviderError(
+                "pair_base_task_missing",
+                "Explicit pairs require their base task in the selected main questions.",
+                {"base_task_ids": missing_bases},
+            )
+    selected_ids = {str(item.get("variant_task_id", "")) for item in selected}
+    variants = [
+        BenchmarkTask.model_validate(item)
+        for item in _read_jsonl(run_dir / "pairs.jsonl")
+        if item.get("task_id") in selected_ids
+    ]
+    variant_by_id = {task.task_id: task for task in variants}
+    missing_variants = sorted(selected_ids - variant_by_id.keys())
+    if missing_variants:
+        raise ProviderError(
+            "pair_variant_missing",
+            "Selected pair variant files are missing.",
+            {"task_ids": missing_variants},
+        )
+    return selected, [variant_by_id[str(item.get("variant_task_id", ""))] for item in selected]
+
+
+def _not_run_record(
+    task: BenchmarkTask, *, adapter: EvaluationAdapter, label: str
+) -> dict[str, Any]:
+    response = ProviderResponse(
+        raw_response="",
+        parsed_answer=None,
+        status=ScoreState.NOT_RUN.value,
+        model=adapter.model,
+    )
+    return _response_record(
+        task,
+        response,
+        ScoreState.NOT_RUN,
+        label=label,
+        prompt=_prompt_for_adapter(adapter, task),
+    )
+
+
+def _append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def preflight_evaluation(
     tasks: Sequence[BenchmarkTask],
     *,
-    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
+    adapter: EvaluationAdapter,
     max_usd: float,
     usd_per_task_ceiling: float = 0.05,
 ) -> dict[str, Any]:
@@ -224,10 +354,8 @@ def preflight_evaluation(
     explicit opt-in flags enforced by :class:`LiveProviderAdapter`; this check
     happens before any request is attempted.
     """
-    is_mock = isinstance(adapter, MockAdapter)
-    is_local = isinstance(adapter, LocalLlamaServerAdapter)
     is_billable = isinstance(adapter, LiveProviderAdapter)
-    label = "MOCK" if is_mock else "LOCAL" if is_local else "LIVE"
+    label = _adapter_label(adapter)
     worst_case = round(len(tasks) * max(0.0, usd_per_task_ceiling), 6) if is_billable else 0.0
     ok = not is_billable or (max_usd > 0 and worst_case <= max_usd)
     result: dict[str, Any] = {
@@ -253,76 +381,169 @@ def evaluate_tasks(
     tasks: list[BenchmarkTask],
     *,
     out_dir: Path,
-    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
+    adapter: EvaluationAdapter,
     run_dir: Path,
     max_usd: float = 0.0,
     include_pairs: bool = True,
+    pair_ids: Sequence[str] | None = None,
+    resume: bool = False,
+    total_timeout_seconds: float | None = None,
 ) -> EvaluationResult:
     """Evaluate tasks and persist provider-labeled, reproducible artifacts."""
-    preflight = preflight_evaluation(tasks, adapter=adapter, max_usd=max_usd)
+    if total_timeout_seconds is not None and total_timeout_seconds <= 0:
+        raise ProviderError("evaluation_timeout_invalid", "Total time budget must be positive.")
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "preflight.json").write_text(
-        json.dumps(preflight, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    selected_pairs, pair_variant_tasks = _select_pair_inputs(
+        run_dir=run_dir,
+        tasks=tasks,
+        include_pairs=include_pairs,
+        pair_ids=pair_ids,
     )
+    selected_pair_ids = [str(item.get("pair_id", "")) for item in selected_pairs]
+    preflight = preflight_evaluation(
+        [*tasks, *pair_variant_tasks], adapter=adapter, max_usd=max_usd
+    )
+    generation_settings = getattr(
+        adapter, "generation_settings", {"temperature": 0.0, "seed": 42, "max_tokens": 96}
+    )
+    provider_metadata = adapter.metadata
+    main_prompt_version = LOCAL_PROMPT_VERSION if adapter.label == "LOCAL" else "v1"
+    evidence_tasks = [(task, "main", None) for task in tasks] + [
+        (task, "pair_variant", str(pair.get("pair_id", "")))
+        for pair, task in zip(selected_pairs, pair_variant_tasks, strict=True)
+    ]
     input_manifest = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "label": preflight["label"],
         "run_manifest_sha256": hashlib.sha256((run_dir / "manifest.json").read_bytes()).hexdigest()
         if (run_dir / "manifest.json").is_file()
         else None,
-        "prompt_version": (
-            LOCAL_PROMPT_VERSION if isinstance(adapter, LocalLlamaServerAdapter) else "v1"
-        ),
-        "generation_settings": {"temperature": 0.0, "seed": 42, "max_tokens": 96},
+        "provider_identity": provider_metadata,
+        "prompt_version": main_prompt_version,
+        "generation_settings": dict(generation_settings),
         "provider_contract": [
             "validated PNG bytes",
             "question",
             "answer response schema",
             "generation settings",
         ],
-        "items": (
-            [image_input_evidence(task, run_dir=run_dir) for task in tasks]
-            if not isinstance(adapter, MockAdapter)
-            else []
-        ),
+        "selected_task_ids": [task.task_id for task in tasks],
+        "selected_pairs": [
+            {
+                "pair_id": pair.get("pair_id"),
+                "pair_type": pair.get("pair_type"),
+                "base_task_id": pair.get("base_task_id"),
+                "variant_task_id": pair.get("variant_task_id"),
+            }
+            for pair in selected_pairs
+        ],
+        "items": [
+            {
+                **image_input_evidence(
+                    task,
+                    run_dir=run_dir,
+                    prompt=_prompt_for_adapter(adapter, task),
+                    generation_settings=dict(generation_settings),
+                ),
+                "role": role,
+                "pair_id": pair_id,
+            }
+            for task, role, pair_id in evidence_tasks
+        ]
+        if not isinstance(adapter, MockAdapter)
+        else [],
     }
-    (out_dir / "frozen_inputs.json").write_text(
-        json.dumps(input_manifest, ensure_ascii=False, sort_keys=True, indent=2),
-        encoding="utf-8",
-    )
-    records: list[dict[str, Any]] = []
-    total_cost = 0.0
-    for index, task in enumerate(tasks):
-        if isinstance(adapter, LiveProviderAdapter) and total_cost + 0.0 > adapter.max_usd:
+    frozen_path = out_dir / "frozen_inputs.json"
+    response_path = out_dir / "responses.jsonl"
+    pair_response_path = out_dir / "pair_responses.jsonl"
+    if resume:
+        if not frozen_path.is_file():
             raise ProviderError(
-                "budget_exceeded", "Estimated spend would exceed the configured cap."
+                "resume_manifest_missing", "Cannot resume without frozen_inputs.json."
             )
-        response = _answer_task(adapter, task, run_dir=run_dir, index=index)
+        previous_manifest = json.loads(frozen_path.read_text(encoding="utf-8"))
+        if previous_manifest != input_manifest:
+            raise ProviderError(
+                "resume_fingerprint_mismatch",
+                "Frozen image, question, schema, prompt, model, pair or generation settings differ.",
+            )
+    elif any(path.is_file() for path in (frozen_path, response_path, pair_response_path)):
+        raise ProviderError(
+            "evaluation_output_exists",
+            "Output already contains a frozen or response artifact; use --resume or a new output directory.",
+        )
+    else:
+        frozen_path.write_text(
+            json.dumps(input_manifest, ensure_ascii=False, sort_keys=True, indent=2),
+            encoding="utf-8",
+        )
+    (out_dir / "preflight.json").write_text(
+        json.dumps(preflight, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    )
+
+    expected_ids = {task.task_id for task in tasks}
+    prior_records = _read_jsonl(response_path) if resume else []
+    completed_by_id: dict[str, dict[str, Any]] = {}
+    for record in prior_records:
+        task_id_value = str(record.get("task_id", ""))
+        if task_id_value not in expected_ids:
+            raise ProviderError(
+                "resume_task_mismatch",
+                "Saved response contains a task outside the frozen selection.",
+            )
+        if record.get("state") == ScoreState.NOT_RUN.value:
+            continue
+        if task_id_value in completed_by_id:
+            raise ProviderError(
+                "resume_duplicate_response", "Saved responses contain a duplicate task ID."
+            )
+        completed_by_id[task_id_value] = record
+
+    deadline = (
+        time.monotonic() + total_timeout_seconds if total_timeout_seconds is not None else None
+    )
+    for index, task in enumerate(tasks):
+        if task.task_id in completed_by_id:
+            continue
+        if deadline is not None and deadline <= time.monotonic():
+            completed_by_id[task.task_id] = _not_run_record(
+                task, adapter=adapter, label=preflight["label"]
+            )
+            continue
+        response = _answer_task(adapter, task, run_dir=run_dir, index=index, deadline=deadline)
         state = score_response(task, response)
-        total_cost += response.estimated_cost_usd
-        if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
-            raise ProviderError("budget_exceeded", "Estimated spend exceeded the configured cap.")
-        prompt = (
-            build_local_prompt(task.question)
-            if isinstance(adapter, LocalLlamaServerAdapter)
-            else build_prompt(task)
+        record = _response_record(
+            task,
+            response,
+            state,
+            label=preflight["label"],
+            prompt=_prompt_for_adapter(adapter, task),
         )
-        assert task.task_id not in prompt
-        records.append(
-            _response_record(
-                task,
-                response,
-                state,
-                label=preflight["label"],
-                prompt=prompt,
-            )
-        )
+        completed_by_id[task.task_id] = record
+        _append_jsonl(response_path, record)
+
+    records = [
+        completed_by_id.get(task.task_id)
+        or _not_run_record(task, adapter=adapter, label=preflight["label"])
+        for task in tasks
+    ]
+    cached_pair_responses = _read_jsonl(pair_response_path) if resume else []
 
     pair_evaluation = (
-        score_pairs(run_dir=run_dir, base_records=records, adapter=adapter, max_usd=max_usd)
+        score_pairs(
+            run_dir=run_dir,
+            base_records=records,
+            adapter=adapter,
+            max_usd=max_usd,
+            pair_ids=selected_pair_ids,
+            cached_responses=cached_pair_responses,
+            response_path=pair_response_path,
+            deadline=deadline,
+        )
         if include_pairs
         else _empty_pair_evaluation(adapter=adapter, max_usd=max_usd)
     )
+    total_cost = sum(float(record.get("estimated_cost_usd", 0.0)) for record in records)
     total_cost += pair_evaluation.total_cost
 
     _write_jsonl(out_dir / "responses.jsonl", records)
@@ -338,6 +559,7 @@ def evaluate_tasks(
         len(records)
         - state_counts[ScoreState.REQUEST_ERROR.value]
         - state_counts[ScoreState.UNSCORABLE.value]
+        - state_counts[ScoreState.NOT_RUN.value]
     )
     by_family: dict[str, Counter[str]] = defaultdict(Counter)
     for record in records:
@@ -360,6 +582,7 @@ def evaluate_tasks(
             "tasks_total": len(records),
             "attempted": attempted,
             "scored": scored,
+            "not_run": state_counts[ScoreState.NOT_RUN.value],
             "excluded": len(records) - scored,
         },
         "state_counts": {key: state_counts.get(key.value, 0) for key in ScoreState},
@@ -371,15 +594,18 @@ def evaluate_tasks(
         "pairs": pair_evaluation.metrics,
         "real_models_evaluated": int(
             preflight["label"] in {"LOCAL", "LIVE"}
-            and any(record["state"] != ScoreState.REQUEST_ERROR.value for record in records)
+            and any(
+                record["state"] not in {ScoreState.REQUEST_ERROR.value, ScoreState.NOT_RUN.value}
+                for record in records
+            )
         ),
     }
     if metrics["real_models_evaluated"] == 0:
         metrics["no_real_models_statement"] = (
             "No real multimodal models were evaluated in this run."
         )
-    if isinstance(adapter, LocalLlamaServerAdapter):
-        metrics["local_runtime"] = adapter.metadata
+    if preflight["label"] in {"LOCAL", "LIVE"}:
+        metrics["provider_metadata"] = provider_metadata
     (out_dir / "metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, sort_keys=True, indent=2),
         encoding="utf-8",
@@ -395,6 +621,7 @@ def evaluate_tasks(
         writer.writerow(["model", metrics["model"]])
         writer.writerow(["tasks_total", len(records)])
         writer.writerow(["attempted", attempted])
+        writer.writerow(["not_run", state_counts[ScoreState.NOT_RUN.value]])
         writer.writerow(["scored", scored])
         writer.writerow(["correct", correct])
         writer.writerow(["accuracy_scored", metrics["accuracy_scored"]])
@@ -472,9 +699,7 @@ class PairEvaluation:
     total_cost: float
 
 
-def _empty_pair_evaluation(
-    *, adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter, max_usd: float
-) -> PairEvaluation:
+def _empty_pair_evaluation(*, adapter: EvaluationAdapter, max_usd: float) -> PairEvaluation:
     return PairEvaluation(
         metrics={
             "label": _adapter_label(adapter),
@@ -500,8 +725,12 @@ def score_pairs(
     *,
     run_dir: Path,
     base_records: list[dict[str, Any]],
-    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
+    adapter: EvaluationAdapter,
     max_usd: float = 0.0,
+    pair_ids: Sequence[str] | None = None,
+    cached_responses: Sequence[dict[str, Any]] = (),
+    response_path: Path | None = None,
+    deadline: float | None = None,
 ) -> PairEvaluation:
     """Score both members of every saved pair against their shared key contract.
 
@@ -539,13 +768,34 @@ def score_pairs(
         BenchmarkTask.model_validate(record) for record in _read_jsonl(run_dir / "pairs.jsonl")
     ]
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    declared = manifest.get("pairs", [])
-    pair_records = [item for item in declared if isinstance(item, dict)]
+    declared = [item for item in manifest.get("pairs", []) if isinstance(item, dict)]
+    if pair_ids is None:
+        pair_records = declared
+    else:
+        by_id = {str(item.get("pair_id", "")): item for item in declared}
+        pair_records = [by_id[pair_id] for pair_id in pair_ids if pair_id in by_id]
+        if len(pair_records) != len(pair_ids):
+            raise ProviderError("evaluation_pair_missing", "Pair selection changed after freezing.")
     base_by_id = {record["task_id"]: record for record in base_records}
     task_by_id = {task.task_id: task for task in pair_tasks}
 
     results: list[dict[str, Any]] = []
     responses: list[dict[str, Any]] = []
+    cached_by_task: dict[str, dict[str, Any]] = {}
+    expected_variant_ids = {str(item.get("variant_task_id", "")) for item in pair_records}
+    for record in cached_responses:
+        task_id_value = str(record.get("task_id", ""))
+        if task_id_value not in expected_variant_ids:
+            raise ProviderError(
+                "resume_pair_mismatch", "Saved pair response is outside the frozen pair selection."
+            )
+        if record.get("state") == ScoreState.NOT_RUN.value:
+            continue
+        if task_id_value in cached_by_task:
+            raise ProviderError(
+                "resume_duplicate_pair_response", "Saved pair responses contain duplicate task IDs."
+            )
+        cached_by_task[task_id_value] = record
     total_cost = 0.0
     for index, pair in enumerate(pair_records):
         base_id = str(pair.get("base_task_id", ""))
@@ -575,22 +825,31 @@ def score_pairs(
             raise ProviderError(
                 "budget_exceeded", "Estimated spend would exceed the configured cap."
             )
-        response = _answer_task(adapter, variant_task, run_dir=run_dir, index=index)
-        state = score_response(variant_task, response)
-        total_cost += response.estimated_cost_usd
-        if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
-            raise ProviderError("budget_exceeded", "Estimated spend exceeded the configured cap.")
-        variant_record = _response_record(
-            variant_task,
-            response,
-            state,
-            label=label,
-            prompt=(
-                build_local_prompt(variant_task.question)
-                if isinstance(adapter, LocalLlamaServerAdapter)
-                else build_prompt(variant_task)
-            ),
-        )
+        variant_record = cached_by_task.get(variant_id)
+        if variant_record is None:
+            if deadline is not None and deadline <= time.monotonic():
+                variant_record = _not_run_record(variant_task, adapter=adapter, label=label)
+            else:
+                response = _answer_task(
+                    adapter, variant_task, run_dir=run_dir, index=index, deadline=deadline
+                )
+                state = score_response(variant_task, response)
+                variant_record = _response_record(
+                    variant_task,
+                    response,
+                    state,
+                    label=label,
+                    prompt=_prompt_for_adapter(adapter, variant_task),
+                )
+            if response_path is not None and variant_record["state"] != ScoreState.NOT_RUN.value:
+                _append_jsonl(response_path, variant_record)
+        try:
+            state = ScoreState(str(variant_record["state"]))
+        except (KeyError, ValueError) as exc:
+            raise ProviderError(
+                "resume_pair_record_invalid", "Saved pair response has an unknown scoring state."
+            ) from exc
+        total_cost += float(variant_record.get("estimated_cost_usd", 0.0))
         responses.append(variant_record)
 
         expected = "equal" if pair.get("pair_type") == "layout_invariant" else "different"
@@ -598,7 +857,7 @@ def score_pairs(
             base_record.get("parsed_answer"), variant_task.answer_type
         )
         variant_prediction = _normalized_prediction(
-            response.parsed_answer, variant_task.answer_type
+            variant_record.get("parsed_answer"), variant_task.answer_type
         )
         if base_prediction is None or variant_prediction is None:
             predicted = "unscorable"

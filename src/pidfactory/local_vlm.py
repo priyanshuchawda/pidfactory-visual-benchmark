@@ -135,8 +135,13 @@ class LocalLlamaServerAdapter:
         context_size: int = 2048,
         request_timeout: float = 300.0,
         startup_timeout: float = 300.0,
-        model_name: str = "Qwen3-VL-2B-Instruct-Q4_K_M",
-        model_revision: str = "52d6c8ffea26cc873ac5ad116f8631268d7eb503",
+        model_name: str,
+        model_revision: str,
+        weight_quantization: str,
+        projector_quantization: str,
+        temperature: float = 0.0,
+        seed: int = 42,
+        max_tokens: int = 96,
     ) -> None:
         resolved_exe = shutil.which(str(executable))
         if resolved_exe is None:
@@ -148,12 +153,29 @@ class LocalLlamaServerAdapter:
         self.executable = Path(resolved_exe).resolve()
         self.model_path = Path(model_path).resolve(strict=True)
         self.mmproj_path = Path(mmproj_path).resolve(strict=True)
-        if gpu_layers < 1 or context_size < 512 or request_timeout <= 0 or startup_timeout <= 0:
+        if gpu_layers < 0 or context_size < 512 or request_timeout <= 0 or startup_timeout <= 0:
             raise ProviderError("local_settings_invalid", "Invalid local inference settings.")
-        if not device.lower().startswith("vulkan"):
+        cpu_only = device.casefold() == "cpu"
+        if (cpu_only and gpu_layers != 0) or (
+            not cpu_only and (gpu_layers < 1 or not device.casefold().startswith("vulkan"))
+        ):
             raise ProviderError(
-                "gpu_device_required", "This GPU smoke configuration requires a Vulkan device."
+                "device_settings_invalid",
+                "Choose CPU with zero GPU layers, or a Vulkan device with at least one GPU layer.",
             )
+        if not model_name.strip() or not model_revision.strip():
+            raise ProviderError(
+                "model_provenance_required",
+                "Local evaluation requires an explicit model ID and revision.",
+            )
+        if not weight_quantization.strip() or not projector_quantization.strip():
+            raise ProviderError(
+                "quantization_provenance_required",
+                "Local evaluation requires explicit weight and projector quantization labels.",
+            )
+        if max_tokens < 1:
+            raise ProviderError("local_settings_invalid", "max_tokens must be positive.")
+        self.cpu_only = cpu_only
         self.device = device
         self.gpu_layers = gpu_layers
         self.context_size = context_size
@@ -161,6 +183,13 @@ class LocalLlamaServerAdapter:
         self.startup_timeout = startup_timeout
         self.model = model_name
         self.model_revision = model_revision
+        self.weight_quantization = weight_quantization
+        self.projector_quantization = projector_quantization
+        self.generation_settings = {
+            "temperature": temperature,
+            "seed": seed,
+            "max_tokens": max_tokens,
+        }
         self.log_path = log_path.resolve()
         self.port = self._unused_loopback_port()
         self.process: subprocess.Popen[bytes] | None = None
@@ -194,17 +223,16 @@ class LocalLlamaServerAdapter:
             "model": self.model,
             "model_revision": self.model_revision,
             "model_license": "Apache-2.0",
-            "model_quantization": "Q4_K_M",
-            "projector_quantization": "Q8_0",
+            "model_quantization": self.weight_quantization,
+            "projector_quantization": self.projector_quantization,
             "model_sha256": self.weight_sha256,
             "projector_sha256": self.projector_sha256,
             "llama_cpp_build": self.build_version,
             "backend_requested": self.device,
             "gpu_layers_requested": self.gpu_layers,
+            "cpu_only": self.cpu_only,
             "context_size": self.context_size,
-            "temperature": 0.0,
-            "seed": 42,
-            "max_tokens": 96,
+            **self.generation_settings,
             "reasoning": "disabled; no chain-of-thought retained",
             "network_policy": "offline; server binds to 127.0.0.1 only",
             "model_weights_file": self.model_path.name,
@@ -287,7 +315,8 @@ class LocalLlamaServerAdapter:
             try:
                 with urllib.request.urlopen(f"{self._base_url}/health", timeout=2) as response:
                     if response.status == 200:
-                        self._require_gpu_log_evidence()
+                        if not self.cpu_only:
+                            self._require_gpu_log_evidence()
                         return
             except (OSError, urllib.error.URLError) as exc:
                 last_error = str(exc)

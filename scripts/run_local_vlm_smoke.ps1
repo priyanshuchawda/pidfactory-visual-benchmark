@@ -4,10 +4,17 @@ param(
     [Parameter(Mandatory = $true)][string]$ModelFile,
     [Parameter(Mandatory = $true)][string]$Mmproj,
     [Parameter(Mandatory = $true)][string[]]$TaskIds,
+    [Parameter(Mandatory = $true)][string]$ModelName,
+    [Parameter(Mandatory = $true)][string]$ModelRevision,
+    [Parameter(Mandatory = $true)][string]$WeightQuantization,
+    [Parameter(Mandatory = $true)][string]$ProjectorQuantization,
+    [string[]]$PairIds = @(),
     [string]$LlamaServer = "llama-server",
     [string]$GpuDevice = "Vulkan0",
     [int]$GpuLayers = 99,
-    [int]$ContextSize = 2048
+    [int]$ContextSize = 2048,
+    [switch]$Resume,
+    [Nullable[double]]$TotalTimeoutSeconds
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,13 +28,24 @@ $uv = (Get-Command uv -ErrorAction Stop).Source
 
 $argumentList = @(
     "run", "pidfactory", "evaluate", "--run", $Run, "--provider", "local",
+    "--model", $ModelName, "--model-revision", $ModelRevision,
+    "--weight-quantization", $WeightQuantization,
+    "--projector-quantization", $ProjectorQuantization,
     "--model-file", $ModelFile, "--mmproj", $Mmproj,
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
-    "--out", $outputPath, "--no-pairs"
+    "--out", $outputPath
 )
 foreach ($taskId in $TaskIds) {
     $argumentList += @("--task-id", $taskId)
+}
+foreach ($pairId in $PairIds) {
+    $argumentList += @("--pair-id", $pairId)
+}
+if ($PairIds.Count -eq 0) { $argumentList += "--no-pairs" }
+if ($Resume) { $argumentList += "--resume" }
+if ($null -ne $TotalTimeoutSeconds) {
+    $argumentList += @("--total-timeout-seconds", "$TotalTimeoutSeconds")
 }
 
 $process = Start-Process -FilePath $uv -ArgumentList $argumentList `

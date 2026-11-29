@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from PIL import Image
 
@@ -36,6 +37,18 @@ class ProviderResponse:
     token_usage: dict[str, int] | None = None
     estimated_cost_usd: float = 0.0
     performance: dict[str, Any] | None = None
+
+
+class ModelProvider(Protocol):
+    """Provider-neutral boundary for real models; no benchmark task is accepted."""
+
+    label: str
+    model: str
+
+    @property
+    def metadata(self) -> dict[str, Any]: ...
+
+    def answer(self, request: ModelFacingRequest, *, index: int) -> ProviderResponse: ...
 
 
 def answer_response_schema(answer_type: str) -> dict[str, Any]:
@@ -105,7 +118,13 @@ def model_request_for_task(
     )
 
 
-def image_input_evidence(task: BenchmarkTask, *, run_dir: Path) -> dict[str, Any]:
+def image_input_evidence(
+    task: BenchmarkTask,
+    *,
+    run_dir: Path,
+    prompt: str,
+    generation_settings: dict[str, Any],
+) -> dict[str, Any]:
     """Return reproducibility metadata without adding it to the model request."""
     request = model_request_for_task(task, run_dir=run_dir, generation_settings={})
     with Image.open(io.BytesIO(request.image_bytes)) as image:
@@ -115,6 +134,13 @@ def image_input_evidence(task: BenchmarkTask, *, run_dir: Path) -> dict[str, Any
         "question_family": task.question_family,
         "answer_type": task.answer_type,
         "question": task.question,
+        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "response_schema_sha256": hashlib.sha256(
+            json.dumps(
+                answer_response_schema(task.answer_type), sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest(),
+        "generation_settings": dict(generation_settings),
         "image_sha256": hashlib.sha256(request.image_bytes).hexdigest(),
         "image_width": width,
         "image_height": height,

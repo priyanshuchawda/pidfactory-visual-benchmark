@@ -100,6 +100,10 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
         model_path=model_path,
         mmproj_path=projector_path,
         log_path=tmp_path / "server.log",
+        model_name="test/model",
+        model_revision="test-revision",
+        weight_quantization="test-q4",
+        projector_quantization="test-q8",
     )
     observed: list[ModelFacingRequest] = []
 
@@ -140,6 +144,88 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
     assert frozen["items"][0]["image_sha256"] == task.provenance["png_hash"]
 
 
+def test_local_evaluation_persists_and_resumes_without_repeating_completed_requests(
+    make_rendered_case,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = [make_rendered_case(PatternId.TRANSFER, 42, index) for index in (0, 1)]
+    tasks = [_task(case) for case in cases]
+    run_dir = tmp_path / "run"
+    for task, case in zip(tasks, cases, strict=True):
+        image_path = run_dir / task.image_ref
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        image_path.write_bytes(case.artifacts.png_bytes)
+    model_path = tmp_path / "weights.gguf"
+    projector_path = tmp_path / "projector.gguf"
+    model_path.write_bytes(b"test model placeholder")
+    projector_path.write_bytes(b"test projector placeholder")
+    adapter = LocalLlamaServerAdapter(
+        executable=sys.executable,
+        model_path=model_path,
+        mmproj_path=projector_path,
+        log_path=tmp_path / "server.log",
+        model_name="test/model",
+        model_revision="test-revision",
+        weight_quantization="test-q4",
+        projector_quantization="test-q8",
+    )
+    calls: list[int] = []
+
+    def interrupted_answer(
+        self: LocalLlamaServerAdapter, request: ModelFacingRequest, *, index: int
+    ) -> ProviderResponse:
+        del self, request
+        calls.append(index)
+        if index == 1 and calls.count(index) == 1:
+            raise RuntimeError("simulated interruption")
+        return ProviderResponse(
+            raw_response='{"answer":"ABSTAIN","confidence":null}',
+            parsed_answer=None,
+            status="abstain",
+            model="test-local-vlm",
+        )
+
+    monkeypatch.setattr(LocalLlamaServerAdapter, "answer", interrupted_answer)
+    output = tmp_path / "evaluation"
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        evaluate_tasks(
+            tasks,
+            out_dir=output,
+            adapter=adapter,
+            run_dir=run_dir,
+            include_pairs=False,
+        )
+    partial = (output / "responses.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(partial) == 1
+    assert json.loads(partial[0])["task_id"] == tasks[0].task_id
+
+    result = evaluate_tasks(
+        tasks,
+        out_dir=output,
+        adapter=adapter,
+        run_dir=run_dir,
+        include_pairs=False,
+        resume=True,
+    )
+    assert calls == [0, 1, 1]
+    assert len(result.records) == 2
+    assert all(record["state"] == ScoreState.ABSTAIN.value for record in result.records)
+    changed_settings = dict(adapter.generation_settings)
+    changed_settings["max_tokens"] = 97
+    adapter.generation_settings = changed_settings
+    with pytest.raises(ProviderError) as mismatch:
+        evaluate_tasks(
+            tasks,
+            out_dir=output,
+            adapter=adapter,
+            run_dir=run_dir,
+            include_pairs=False,
+            resume=True,
+        )
+    assert mismatch.value.code == "resume_fingerprint_mismatch"
+
+
 def test_incidental_abstain_text_is_an_invalid_response(
     make_rendered_case,
 ) -> None:
@@ -153,18 +239,36 @@ def test_incidental_abstain_text_is_an_invalid_response(
     assert score_response(task, response) is ScoreState.INVALID_RESPONSE
 
 
-def test_local_adapter_rejects_non_vulkan_device(tmp_path: Path) -> None:
+def test_local_adapter_supports_explicit_cpu_mode(tmp_path: Path) -> None:
     model_path = tmp_path / "weights.gguf"
     projector_path = tmp_path / "projector.gguf"
     model_path.write_bytes(b"model")
     projector_path.write_bytes(b"projector")
-    with pytest.raises(ProviderError, match="Vulkan"):
+    adapter = LocalLlamaServerAdapter(
+        executable=sys.executable,
+        model_path=model_path,
+        mmproj_path=projector_path,
+        log_path=tmp_path / "server.log",
+        device="CPU",
+        gpu_layers=0,
+        model_name="test/model",
+        model_revision="test-revision",
+        weight_quantization="test-q4",
+        projector_quantization="test-q8",
+    )
+    assert adapter.metadata["cpu_only"] is True
+    with pytest.raises(ProviderError, match="CPU with zero GPU layers"):
         LocalLlamaServerAdapter(
             executable=sys.executable,
             model_path=model_path,
             mmproj_path=projector_path,
-            log_path=tmp_path / "server.log",
+            log_path=tmp_path / "invalid.log",
             device="CPU",
+            gpu_layers=1,
+            model_name="test/model",
+            model_revision="test-revision",
+            weight_quantization="test-q4",
+            projector_quantization="test-q8",
         )
 
 

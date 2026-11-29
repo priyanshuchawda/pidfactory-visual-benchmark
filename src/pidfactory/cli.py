@@ -19,6 +19,7 @@ from pidfactory.domain.patterns import LEGACY_PATTERNS
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import PidfactoryError
 from pidfactory.evaluate import (
+    EvaluationAdapter,
     EvaluationResult,
     LiveProviderAdapter,
     MockAdapter,
@@ -271,18 +272,21 @@ def evaluate(
     run: Path = typer.Option(Path("runs/sample"), "--run"),
     provider: str = typer.Option("mock", "--provider"),
     model: str = typer.Option("", "--model"),
-    model_revision: str = typer.Option(
-        "52d6c8ffea26cc873ac5ad116f8631268d7eb503", "--model-revision"
-    ),
+    model_revision: str | None = typer.Option(None, "--model-revision"),
+    weight_quantization: str | None = typer.Option(None, "--weight-quantization"),
+    projector_quantization: str | None = typer.Option(None, "--projector-quantization"),
     model_file: Path | None = typer.Option(None, "--model-file"),
     mmproj: Path | None = typer.Option(None, "--mmproj"),
     llama_server: Path | None = typer.Option(None, "--llama-server"),
     gpu_device: str = typer.Option("Vulkan0", "--gpu-device"),
-    gpu_layers: int = typer.Option(99, "--gpu-layers", min=1),
+    gpu_layers: int = typer.Option(99, "--gpu-layers", min=0),
     context_size: int = typer.Option(2048, "--context-size", min=512),
     request_timeout: float = typer.Option(300.0, "--request-timeout", min=1.0),
     task_id: list[str] = typer.Option([], "--task-id"),
+    pair_id: list[str] = typer.Option([], "--pair-id"),
     include_pairs: bool = typer.Option(True, "--pairs/--no-pairs"),
+    resume: bool = typer.Option(False, "--resume"),
+    total_timeout_seconds: float | None = typer.Option(None, "--total-timeout-seconds", min=1.0),
     out: Path | None = typer.Option(None, "--out"),
     allow_network: bool = typer.Option(False, "--allow-network"),
     allow_spend: bool = typer.Option(False, "--allow-spend"),
@@ -306,12 +310,19 @@ def evaluate(
             tasks = [by_id[value] for value in task_id]
         eval_dir = out or (run / "evaluations" / provider)
         if provider == "mock":
-            adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter = MockAdapter()
+            adapter: EvaluationAdapter = MockAdapter()
         elif provider == "local":
-            if model_file is None or mmproj is None:
+            if (
+                model_file is None
+                or mmproj is None
+                or not model.strip()
+                or not model_revision
+                or not weight_quantization
+                or not projector_quantization
+            ):
                 raise PidfactoryError(
-                    "local_model_paths_required",
-                    "Local inference requires --model-file and --mmproj paths.",
+                    "local_model_provenance_required",
+                    "Local inference requires model/projector paths, model ID, revision, and both quantization labels.",
                 )
             adapter = LocalLlamaServerAdapter(
                 executable=llama_server or "llama-server",
@@ -322,8 +333,10 @@ def evaluate(
                 gpu_layers=gpu_layers,
                 context_size=context_size,
                 request_timeout=request_timeout,
-                model_name=model or "Qwen3-VL-2B-Instruct-Q4_K_M",
+                model_name=model,
                 model_revision=model_revision,
+                weight_quantization=weight_quantization,
+                projector_quantization=projector_quantization,
             )
         else:
             adapter = LiveProviderAdapter(
@@ -341,6 +354,9 @@ def evaluate(
                 run_dir=run,
                 max_usd=max_usd,
                 include_pairs=include_pairs,
+                pair_ids=pair_id if pair_id else None,
+                resume=resume,
+                total_timeout_seconds=total_timeout_seconds,
             )
         finally:
             if isinstance(adapter, LocalLlamaServerAdapter):

@@ -125,13 +125,17 @@ After installing llama.cpp with a multimodal backend and downloading compatible 
 
 ```powershell
 uv run pidfactory evaluate --run runs/sample --provider local `
+  --model Qwen/Qwen3-VL-2B-Instruct-GGUF `
+  --model-revision 52d6c8ffea26cc873ac5ad116f8631268d7eb503 `
+  --weight-quantization Q4_K_M --projector-quantization Q8_0 `
   --model-file $env:PIDFACTORY_MODEL --mmproj $env:PIDFACTORY_MMPROJ `
   --llama-server llama-server --gpu-device Vulkan0 --gpu-layers 99 `
-  --context-size 2048 --task-id <validated-task-id> --no-pairs `
+  --context-size 2048 --task-id <validated-task-id> --pair-id <pair-id> `
+  --resume --total-timeout-seconds 600 `
   --out runs/sample/evaluations/local
 ```
 
-This is distinct from the mock adapter and from any cloud provider. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) for measured hardware, configuration, limitations and the first smoke result. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
+Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Local model runs require an explicit model ID, model revision, and both quantization labels. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
 
 Cloud-provider evaluation remains unavailable until a provider adapter, privacy review, current pricing controls and explicit network/spend authorization are implemented. The existing guarded placeholder currently fails closed:
 
