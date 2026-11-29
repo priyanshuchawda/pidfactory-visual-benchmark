@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import pairwise
 
-from pidfactory.domain.graph import enumerate_process_paths
+from pidfactory.domain.graph import enumerate_process_paths, process_projection
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind
 from pidfactory.layout.geometry import GeometryIR
 
@@ -27,6 +27,9 @@ class ComplexityMetrics:
     instrument_count: int
     max_process_out_degree: int
     path_multiplicity: int
+    path_multiplicity_truncated: bool
+    longest_process_path_edges: int
+    longest_path_truncated: bool
     crossing_count: int
     label_density: int
     route_length: float
@@ -43,6 +46,9 @@ class ComplexityMetrics:
             "instrument_count": self.instrument_count,
             "max_process_out_degree": self.max_process_out_degree,
             "path_multiplicity": self.path_multiplicity,
+            "path_multiplicity_truncated": self.path_multiplicity_truncated,
+            "longest_process_path_edges": self.longest_process_path_edges,
+            "longest_path_truncated": self.longest_path_truncated,
             "crossing_count": self.crossing_count,
             "label_density": self.label_density,
             "route_length": round(self.route_length, 2),
@@ -88,10 +94,49 @@ def compute_complexity(
     inlets = [item for item in graph.components if item.type is ComponentType.INLET]
     outlets = [item for item in graph.components if item.type is ComponentType.OUTLET]
     paths: list[tuple[list[str], list[str]]] = []
+    path_multiplicity_truncated = False
+    path_limit = 32
     if inlets and outlets:
         for source in inlets:
             for target in outlets:
-                paths.extend(enumerate_process_paths(graph, source.id, target.id, max_paths=32))
+                remaining = path_limit - len(paths)
+                if remaining <= 0:
+                    path_multiplicity_truncated = True
+                    break
+                pair_paths = enumerate_process_paths(
+                    graph, source.id, target.id, max_paths=remaining + 1
+                )
+                if len(pair_paths) > remaining:
+                    path_multiplicity_truncated = True
+                    pair_paths = pair_paths[:remaining]
+                paths.extend(pair_paths)
+            if path_multiplicity_truncated:
+                break
+    projection = process_projection(graph)
+    longest_path_edges = 0
+    longest_path_truncated = False
+    visited_states = 0
+    state_limit = 10_000
+    # Generated process graphs are bounded and expected to be acyclic. Compute
+    # a longest simple path defensively, returning the exact max for this small
+    # graph and avoiding a false DAG assumption on corrupted artifacts.
+    if projection.number_of_nodes() <= 40:
+
+        def visit(current: str, visited: frozenset[str]) -> None:
+            nonlocal longest_path_edges, longest_path_truncated, visited_states
+            if visited_states >= state_limit:
+                longest_path_truncated = True
+                return
+            visited_states += 1
+            longest_path_edges = max(longest_path_edges, len(visited) - 1)
+            for neighbor in projection.successors(current):
+                if neighbor not in visited:
+                    visit(neighbor, visited | {neighbor})
+
+        for source in projection.nodes:
+            visit(source, frozenset({source}))
+    else:
+        longest_path_truncated = True
     raw_crossings = graph.metadata.get("crossing_ids", [])
     crossing_count = len(raw_crossings) if isinstance(raw_crossings, list) else 0
     if geometry is not None:
@@ -122,6 +167,9 @@ def compute_complexity(
         instrument_count=len(instruments),
         max_process_out_degree=max(out_degree.values(), default=0),
         path_multiplicity=len(paths),
+        path_multiplicity_truncated=path_multiplicity_truncated,
+        longest_process_path_edges=longest_path_edges,
+        longest_path_truncated=longest_path_truncated,
         crossing_count=crossing_count,
         label_density=label_density,
         route_length=route_length,

@@ -1,9 +1,10 @@
 """Bounded, typed graph-rewrite operators for educational P&ID schematics.
 
-The six reviewed seed motifs in :mod:`pidfactory.domain.patterns` remain the
-only starting points. This module applies small, explicitly scoped rewrites to
-those motifs. Every operator declares preconditions in domain terms, records a
-machine-checkable history entry, and is rejected if postconditions fail.
+The original six reviewed seed motifs in :mod:`pidfactory.domain.patterns`
+remain the legacy starting points. `expanded_v2` adds two separately versioned
+motifs and an equipment-stage production. Every operator declares preconditions
+in domain terms, records a machine-checkable history entry, and is rejected if
+postconditions fail.
 
 The operators are *synthetic drawing* productions. They never claim that an
 arbitrary process plant may legally be re-piped: each rule only touches typed
@@ -420,6 +421,160 @@ def insert_inline_isolation_valve(
         graph=candidate,
         record=final_record,
         added_components=(valve,),
+        added_connections=(first, second),
+        removed_connections=(edge.id,),
+    )
+
+
+def insert_equipment_stage(
+    graph: DiagramGraph,
+    *,
+    rng: random.Random,
+    seed: int,
+    attempt_index: int,
+    rewrite_index: int,
+) -> RewriteOutcome:
+    """Replace a direct process-pipe edge with one typed equipment stage."""
+    operator = "insert_equipment_stage"
+    record = _base_record(
+        graph=graph,
+        operator=operator,
+        seed=seed,
+        attempt_index=attempt_index,
+        rewrite_index=rewrite_index,
+        parameters={},
+        preconditions=(
+            "process pipe directly joins PROCESS_OUT to PROCESS_IN component ports",
+            "source and target components have layout hints",
+            "component limit permits one addition",
+        ),
+        assumptions=(
+            "Inserted item is a schematic equipment symbol for topology reasoning only.",
+            "No equipment duty, sizing, state, or design suitability is implied.",
+        ),
+    )
+    hints = _hints(graph)
+    candidates = [
+        edge
+        for edge in _process_edges_between_components(graph)
+        if edge.source.kind == "port"
+        and edge.target.kind == "port"
+        and graph.endpoint_owner_id(edge.source) in hints
+        and graph.endpoint_owner_id(edge.target) in hints
+    ]
+    if not candidates:
+        return _reject(record, "no_compatible_component_to_component_process_edge")
+    edge = rng.choice(sorted(candidates, key=lambda item: item.id))
+    source_role = graph.port_map()[edge.source.id].role
+    target_role = graph.port_map()[edge.target.id].role
+    if source_role is not PortRole.PROCESS_OUT or target_role is not PortRole.PROCESS_IN:
+        return _reject(record, "incompatible_process_port_roles")
+    source_id = graph.endpoint_owner_id(edge.source)
+    target_id = graph.endpoint_owner_id(edge.target)
+    sx, sy = hints[source_id]
+    tx, ty = hints[target_id]
+    adjacency: dict[str, set[str]] = {}
+    for connection in graph.connections:
+        if connection.kind is EdgeKind.PROCESS_PIPE:
+            adjacency.setdefault(graph.endpoint_owner_id(connection.source), set()).add(
+                graph.endpoint_owner_id(connection.target)
+            )
+    downstream = {target_id}
+    pending = [target_id]
+    while pending:
+        current = pending.pop()
+        for neighbor in adjacency.get(current, set()):
+            if neighbor not in downstream:
+                downstream.add(neighbor)
+                pending.append(neighbor)
+    shift = 150.0
+    shifted_positions = {
+        node_id: (x + shift, y) for node_id, (x, y) in hints.items() if node_id in downstream
+    }
+    used = _ids(graph)
+    component_id = _new_id(used, "EQRW")
+    # Alternate a vessel and a simplified single-circuit exchanger by stable
+    # rewrite index so composition is reproducible and has typed variation.
+    if rewrite_index % 2 == 0:
+        component = Component(
+            id=component_id,
+            type=ComponentType.VESSEL,
+            tag=f"V-RW{_tag_suffix(seed, attempt_index, rewrite_index)}",
+            ports=(
+                _port(component_id, "in", PortRole.PROCESS_IN, PortMedium.PROCESS, "left"),
+                _port(component_id, "out", PortRole.PROCESS_OUT, PortMedium.PROCESS, "right"),
+            ),
+            role="buffer vessel",
+        )
+    else:
+        component = Component(
+            id=component_id,
+            type=ComponentType.EXCHANGER,
+            tag=f"E-RW{_tag_suffix(seed, attempt_index, rewrite_index)}",
+            ports=(
+                _port(component_id, "in", PortRole.PROCESS_IN, PortMedium.PROCESS, "left"),
+                _port(component_id, "out", PortRole.PROCESS_OUT, PortMedium.PROCESS, "right"),
+            ),
+            role="single-circuit schematic exchanger",
+            attributes={"circuits": "1-simplified"},
+        )
+    first = _pipe(
+        _new_id(used, "LW"), edge.source, _port_endpoint(f"{component_id}.in"), edge.service
+    )
+    second = _pipe(
+        _new_id(used, "LW"), _port_endpoint(f"{component_id}.out"), edge.target, edge.service
+    )
+    new_connections = (
+        *tuple(item for item in graph.connections if item.id != edge.id),
+        first,
+        second,
+    )
+    stage_position = ((sx + tx + shift) / 2, (sy + ty) / 2)
+    positions = {**shifted_positions, component_id: stage_position}
+    new_metadata = _metadata(
+        graph,
+        component_ids={item.id for item in graph.components} | {component_id},
+        junction_ids=set(graph.junction_map()),
+        connection_ids={item.id for item in new_connections},
+        positions=positions,
+    )
+    raw_waypoints = _waypoints(graph)
+    original_connections = graph.connection_map()
+    retained_waypoints: dict[str, list[list[float]]] = {}
+    for connection_id, points in raw_waypoints.items():
+        if connection_id not in {item.id for item in new_connections}:
+            continue
+        original = original_connections.get(connection_id)
+        affected = original is not None and (
+            graph.endpoint_owner_id(original.source) in downstream
+            or graph.endpoint_owner_id(original.target) in downstream
+        )
+        retained_waypoints[connection_id] = [
+            [x + shift if affected and x >= tx else x, y] for x, y in points
+        ]
+    new_metadata["route_waypoints"] = retained_waypoints
+    candidate = graph.model_copy(
+        update={
+            "components": (*graph.components, component),
+            "connections": new_connections,
+            "metadata": new_metadata,
+            "assumptions": (*graph.assumptions, *record.engineering_assumptions),
+        }
+    )
+    record = record.model_copy(
+        update={
+            "parameters": {
+                "edge_id": edge.id,
+                "component_id": component_id,
+                "component_type": component.type.value,
+            },
+            "destination_graph_hash": semantic_graph_hash(candidate.with_computed_occupancy()),
+        }
+    )
+    return _accept(
+        graph=candidate,
+        record=record,
+        added_components=(component,),
         added_connections=(first, second),
         removed_connections=(edge.id,),
     )
@@ -866,6 +1021,16 @@ OPERATORS: dict[str, Callable[..., RewriteOutcome]] = {
     "insert_valve_bypass": insert_valve_bypass,
 }
 
+LEGACY_OPERATORS: tuple[str, ...] = (
+    "insert_inline_isolation_valve",
+    "insert_measurement_association",
+    "insert_inline_control_valve",
+    "attach_control_loop",
+    "insert_valve_bypass",
+)
+EXPANDED_OPERATORS: tuple[str, ...] = (*LEGACY_OPERATORS, "insert_equipment_stage")
+OPERATORS["insert_equipment_stage"] = insert_equipment_stage
+
 
 def apply_rewrites(
     graph: DiagramGraph,
@@ -874,7 +1039,7 @@ def apply_rewrites(
     attempt_index: int,
     steps: int,
     max_components: int = 16,
-    operators: Sequence[str] = tuple(OPERATORS),
+    operators: Sequence[str] = LEGACY_OPERATORS,
 ) -> ComposedGraph:
     """Apply bounded, deterministic rewrites; stop on first precondition failure."""
     current = graph
@@ -902,6 +1067,16 @@ def apply_rewrites(
                 rewrite_index=next_index,
             )
             if outcome.graph is not None:
+                if len(outcome.graph.components) > max_components:
+                    rejected.append(
+                        outcome.record.model_copy(
+                            update={
+                                "status": "rejected",
+                                "rejection_reason": "component_limit_exceeded",
+                            }
+                        )
+                    )
+                    continue
                 current = outcome.graph
                 accepted.append(outcome.record)
                 next_index += 1
@@ -913,7 +1088,7 @@ def apply_rewrites(
         # Dependency closure: once a transmitter and a free control-valve signal
         # port coexist, always try to complete the symbolic control loop. This is
         # recorded as its own typed rewrite, not hidden inside another operator.
-        if "attach_control_loop" in operators and len(current.components) < max_components:
+        if "attach_control_loop" in operators and len(current.components) + 1 <= max_components:
             closure = OPERATORS["attach_control_loop"](
                 current,
                 rng=rng,

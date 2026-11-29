@@ -240,6 +240,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 rewrite_steps=rewrite_steps,
                 max_components=config.max_components,
                 operators=config.rewrite_operators,
+                grammar_profile=config.grammar_profile,
             )
             graph = composed.graph
             rewrite_history = [
@@ -314,6 +315,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     seed=config.seed,
                     sample_index=attempt_index,
                     preferred_family=preferred,
+                    grammar_profile=config.grammar_profile,
                 )
             if candidate_spec is None:
                 layout_reasons.append(f"{layout_key}:no_applicable_question_family")

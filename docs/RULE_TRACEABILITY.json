@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "access_date": "2026-11-29",
   "scope": "Synthetic benchmark validity and source-traceable candidate gaps; not standards compliance.",
-  "implemented_rule_ids": ["PBF-001", "PBF-002", "PBF-003", "PBF-004", "PBF-005", "PBF-006", "PBF-007", "PBF-008", "PBF-009", "PBF-010", "PBF-011", "PBF-012", "PBF-013"],
+  "implemented_rule_ids": ["PBF-001", "PBF-002", "PBF-003", "PBF-004", "PBF-005", "PBF-006", "PBF-007", "PBF-008", "PBF-009", "PBF-010", "PBF-011", "PBF-012", "PBF-013", "PBF-021", "PBF-022", "PBF-023", "PBF-024"],
   "candidate_rule_ids": ["PBF-014", "PBF-015", "PBF-016", "PBF-017", "PBF-018", "PBF-019", "PBF-020"],
   "rules": [
     {
@@ -304,6 +304,66 @@
       "test_references": [],
       "verification_status": "candidate",
       "limitations": "Questions may ask route topology but not heat duty, exchanger performance, or process adequacy."
+    },
+    {
+      "rule_id": "PBF-021",
+      "title": "Expanded motifs remain inside the synthetic topology profile",
+      "description": "Multi-stage and parallel-equipment patterns reuse declared typed ports, directed process pipes, explicit junctions, and non-operational assumptions.",
+      "source_type": "benchmark_profile_rule",
+      "source_url": "https://dexpi.org/specification/2.0.1/html/index.html",
+      "source_edition": "PIDFactory expanded_v2; DEXPI 2.0.1 consulted as model reference only",
+      "source_section": "src/pidfactory/domain/patterns.py::build_multi_stage; build_parallel_equipment",
+      "applicability": "Synthetic reasoning motifs; not DEXPI exports or process designs.",
+      "severity": "fatal",
+      "implementation": "src/pidfactory/domain/patterns.py; src/pidfactory/validate.py",
+      "test_references": ["tests/unit/test_expanded_grammar.py::test_new_motifs_are_valid_and_have_expected_structure"],
+      "verification_status": "implemented",
+      "limitations": "Typed graph validity does not establish a feasible or approved plant arrangement."
+    },
+    {
+      "rule_id": "PBF-022",
+      "title": "Equipment-stage insertion preserves typed route continuity",
+      "description": "The expanded rewrite replaces one compatible component-to-component process edge with two process edges through one new typed stage and preserves deterministic provenance.",
+      "source_type": "benchmark_profile_rule",
+      "source_url": "",
+      "source_edition": "PIDFactory expanded_v2",
+      "source_section": "src/pidfactory/domain/rewrites.py::insert_equipment_stage",
+      "applicability": "Opt-in compositional graph generation only.",
+      "severity": "fatal",
+      "implementation": "src/pidfactory/domain/rewrites.py::insert_equipment_stage",
+      "test_references": ["tests/unit/test_expanded_grammar.py::test_equipment_stage_rewrite_is_valid_reproducible_and_changes_topology", "tests/unit/test_expanded_grammar.py::test_equipment_stage_rewrite_reports_missing_compatible_route"],
+      "verification_status": "implemented",
+      "limitations": "Insertion models connectivity only and does not assert equipment suitability."
+    },
+    {
+      "rule_id": "PBF-023",
+      "title": "Shortest-route segment question uses an independently checked graph answer",
+      "description": "Expanded PATH items may request an integer count of process-pipe edges along a shortest depicted directed route; oracle and question evidence are recomputed from graph edges.",
+      "source_type": "benchmark_specific_validity_rule",
+      "source_url": "",
+      "source_edition": "PIDFactory expanded_v2 oracle contract",
+      "source_section": "src/pidfactory/oracle.py::make_shortest_route_length; src/pidfactory/oracle_registry.py::shortest_process_route_length",
+      "applicability": "Expanded grammar profile only; answer is diagram path length in edges, not physical distance or operating flow.",
+      "severity": "fatal",
+      "implementation": "src/pidfactory/oracle.py; src/pidfactory/oracle_registry.py",
+      "test_references": ["tests/unit/test_expanded_grammar.py::test_expanded_path_question_can_ask_shortest_route_segment_count", "tests/unit/test_expanded_grammar.py::test_shortest_route_template_abstains_when_there_is_no_route"],
+      "verification_status": "implemented",
+      "limitations": "No human or VLM difficulty calibration is implied."
+    },
+    {
+      "rule_id": "PBF-024",
+      "title": "Branch comparison requires exactly two visible, distinct routes",
+      "description": "The expanded branch-length comparison is generated only when split and merge junctions bound exactly two simple process routes with unequal edge counts and distinct equipment markers.",
+      "source_type": "benchmark_specific_validity_rule",
+      "source_url": "",
+      "source_edition": "PIDFactory expanded_v2 oracle contract",
+      "source_section": "src/pidfactory/oracle.py::make_branch_route_comparison; src/pidfactory/oracle_registry.py::_compare_branch_route_lengths",
+      "applicability": "Expanded grammar profile only; route length is process-pipe edge count.",
+      "severity": "fatal",
+      "implementation": "src/pidfactory/oracle.py; src/pidfactory/oracle_registry.py",
+      "test_references": ["tests/unit/test_expanded_grammar.py::test_parallel_branch_comparison_oracle_has_true_and_false_cases", "tests/unit/test_expanded_grammar.py::test_branch_comparison_oracle_rejects_more_than_two_routes"],
+      "verification_status": "implemented",
+      "limitations": "No operating-flow, route capacity, valve-state, or plant suitability inference is made."
     }
   ]
 }

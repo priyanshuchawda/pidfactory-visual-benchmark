@@ -9,6 +9,7 @@ from pidfactory.canonical import canonical_hash
 from pidfactory.config import GeneratorConfig
 from pidfactory.domain.grammar import compose_graph
 from pidfactory.domain.graph import reachable, reachable_by_enumeration, semantic_graph_hash
+from pidfactory.domain.patterns import LEGACY_PATTERNS
 from pidfactory.domain.schema import PatternId, QuestionFamily
 from pidfactory.domain.seeding import stage_rng, stage_seed
 from pidfactory.oracle import generate_question
@@ -38,7 +39,7 @@ def test_canonical_hash_is_order_insensitive(values: list[str], number: int) -> 
 @settings(max_examples=30, suppress_health_check=[HealthCheck.too_slow])
 @given(seed=st.integers(min_value=0, max_value=10_000), attempt=st.integers(0, 20))
 def test_every_generated_graph_has_compatible_ports(seed: int, attempt: int) -> None:
-    for pattern in PatternId:
+    for pattern in LEGACY_PATTERNS:
         graph = compose_graph(pattern, seed=seed, attempt_index=attempt)
         report = validate_graph(graph)
         assert report.ok, (pattern.value, report.failed_codes())
@@ -51,7 +52,7 @@ def test_every_generated_graph_has_compatible_ports(seed: int, attempt: int) -> 
 
 
 def test_reachability_cross_check_holds_for_every_pattern() -> None:
-    for pattern in PatternId:
+    for pattern in LEGACY_PATTERNS:
         graph = compose_graph(pattern, seed=42, attempt_index=0)
         ids = [component.id for component in graph.components]
         for source in ids:
@@ -63,7 +64,7 @@ def test_reachability_cross_check_holds_for_every_pattern() -> None:
 
 def test_layout_mirror_preserves_semantics_and_validates() -> None:
     config = GeneratorConfig(seed=42, count=1)
-    for pattern in PatternId:
+    for pattern in LEGACY_PATTERNS:
         graph = compose_graph(pattern, seed=42, attempt_index=0)
         spec = generate_question(graph, tuple(QuestionFamily), seed=42, sample_index=0)
         assert spec is not None

@@ -51,6 +51,8 @@ class PatternId(StrEnum):
     MEASUREMENT_CONTROL = "measurement_control"
     EXCHANGER_BYPASS = "exchanger_bypass"
     CROSSING = "crossing"
+    MULTI_STAGE = "multi_stage"
+    PARALLEL_EQUIPMENT = "parallel_equipment"
 
 
 class QuestionFamily(StrEnum):

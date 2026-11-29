@@ -64,3 +64,14 @@ pressure-transmitter and controller shapes are simplified benchmark glyphs.
 The present target is a reproducible visual-reasoning benchmark using simplified
 engineering-grounded semantics. The diagrams are not equipment schedules,
 construction documents, operating P&IDs, or process designs.
+
+## Expanded grammar profile (M18)
+
+`expanded_v2` adds a multi-stage connectivity motif and a parallel equipment
+motif with a two-stage exchanger/vessel branch compared with a pump branch. The `insert_equipment_stage`
+rewrite subdivides a compatible process connection with a vessel or the existing
+single-circuit exchanger abstraction. These are controlled graph structures for
+visual questions. They do not model process conditions, equipment selection,
+utility circuits, operating mode, or engineering approval. See
+[`docs/GRAMMAR_EXPANSION.md`](GRAMMAR_EXPANSION.md) for measured topology
+comparison and rendering evidence.

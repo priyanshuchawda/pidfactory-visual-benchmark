@@ -28,6 +28,25 @@ answer(image_path, question, response_schema, generation_settings)
 - Use low randomness (e.g. temperature 0 where API permits) with recorded sampling settings. Note nondeterminism may remain; repeat limited samples if measuring stability.
 - Cache by stable content hash: provider, model/version, prompt version, image hash, question hash and generation parameters. Never reuse cache across different image bytes.
 
+### M19 local VLM direction (owner requested)
+
+Prioritize an offline local vision-language model on the owner's Intel Iris Xe
+system for the first real-model smoke evaluation. The reported Core i7-1255U,
+Iris Xe, and Vulkan/llama.cpp route are owner-provided environment details and
+must be checked on the actual machine before selecting a backend or model. No
+model, quantization, vision projector, or GPU-offload level is yet verified.
+Before scoring, record model revision/license, quantization, backend/build,
+whether image encoding and weight layers actually use the GPU, peak system and
+shared-GPU memory, context/image settings, latency, and exact prompt inputs.
+Start with a small smoke set spanning all nine families and pair conditions;
+scale only after request isolation and scoring are verified. Model rankings and
+published general benchmark numbers are hypotheses, not PIDFactory results.
+
+Keep the provider boundary offline by default and send only the validated PNG
+bytes, question, response schema, and generation settings. Do not transmit
+graphs, oracle programs, source metadata, or answer keys. Do not make paid API
+calls as part of this local evaluation path.
+
 ## 3. Prompt contract for model-under-test
 
 ```text

@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pidfactory.domain.graph import (
     count_components,
     direct_connection,
+    enumerate_process_paths,
+    find_process_path,
     outgoing_process_degree,
     process_predecessors,
     reachable,
@@ -324,6 +326,40 @@ def make_path(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     )
 
 
+def make_shortest_route_length(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+    """Ask for process-pipe segment count on the shortest depicted route."""
+    inlets = _components_of(graph, ComponentType.INLET)
+    outlets = _components_of(graph, ComponentType.OUTLET)
+    pairs = [
+        (source, target)
+        for source in inlets
+        for target in outlets
+        if reachable(graph, source.id, target.id)
+    ]
+    if not pairs:
+        return None
+    source, target = rng.choice(pairs)
+    route = find_process_path(graph, source.id, target.id)
+    if route is None:
+        return None
+    distance = len(route[1])
+    return _spec(
+        family=QuestionFamily.PATH,
+        prompt=(
+            f"On the shortest depicted process-piping route following the arrows, "
+            f"how many pipe segments connect {source.tag} to {target.tag}? Give an integer."
+        ),
+        answer=distance,
+        answer_type=AnswerType.INTEGER,
+        solution=f"The shortest directed route uses {distance} process-pipe segments.",
+        program="shortest_process_route_length",
+        arguments={"source_id": source.id, "target_id": target.id},
+        component_ids=tuple(route[0]),
+        edge_ids=tuple(route[1]),
+        difficulty=_difficulty(graph, hops=distance),
+    )
+
+
 def make_bypass(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     """Generate a route-avoidance question for split/bypass patterns."""
     junctions = sorted(graph.junctions, key=lambda item: item.id)
@@ -403,6 +439,65 @@ def make_branch(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
         component_ids=(junction.id,),
         difficulty=_difficulty(graph, hops=1),
     )
+
+
+def make_branch_route_comparison(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+    """Compare segment counts for two unique routes between a split and merge."""
+    split_merge_pairs = [
+        (split, merge)
+        for split in graph.junctions
+        if split.kind == "tee"
+        for merge in graph.junctions
+        if merge.kind == "merge"
+    ]
+    for split, merge in split_merge_pairs:
+        routes = enumerate_process_paths(graph, split.id, merge.id, max_paths=65)
+        if len(routes) != 2:
+            continue
+        branch_components: list[set[str]] = []
+        for nodes, _ in routes:
+            branch_components.append(set(nodes) & set(graph.component_map()))
+        first_only = branch_components[0] - branch_components[1]
+        second_only = branch_components[1] - branch_components[0]
+        if not first_only or not second_only or len(routes[0][1]) == len(routes[1][1]):
+            continue
+        route_a_index = rng.choice((0, 1))
+        route_b_index = 1 - route_a_index
+        ids_a = sorted(branch_components[route_a_index] - branch_components[route_b_index])
+        ids_b = sorted(branch_components[route_b_index] - branch_components[route_a_index])
+        if not ids_a or not ids_b:
+            continue
+        component_a = graph.component_map()[rng.choice(ids_a)]
+        component_b = graph.component_map()[rng.choice(ids_b)]
+        longer = len(routes[route_a_index][1]) > len(routes[route_b_index][1])
+        all_nodes = tuple(sorted(set(routes[0][0]) | set(routes[1][0])))
+        all_edges = tuple(sorted(set(routes[0][1]) | set(routes[1][1])))
+        return _spec(
+            family=QuestionFamily.BRANCH,
+            prompt=(
+                f"Between junctions {split.tag} and {merge.tag}, does the depicted route "
+                f"through {component_a.tag} use more process-pipe segments than the "
+                f"route through {component_b.tag}?"
+            ),
+            answer=longer,
+            answer_type=AnswerType.BOOLEAN,
+            solution=(
+                f"The route through {component_a.tag} uses {len(routes[route_a_index][1])} "
+                f"segments; the route through {component_b.tag} uses "
+                f"{len(routes[route_b_index][1])}."
+            ),
+            program="compare_branch_route_lengths",
+            arguments={
+                "split_id": split.id,
+                "merge_id": merge.id,
+                "branch_a_id": component_a.id,
+                "branch_b_id": component_b.id,
+            },
+            component_ids=all_nodes,
+            edge_ids=all_edges,
+            difficulty=_difficulty(graph, hops=max(len(route[1]) for route in routes)),
+        )
+    return None
 
 
 def make_instrument(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
@@ -545,6 +640,7 @@ def generate_question(
     seed: int,
     sample_index: int,
     preferred_family: QuestionFamily | None = None,
+    grammar_profile: str = "legacy_v1",
 ) -> QuestionSpec | None:
     """Select an applicable family, trying *preferred_family* first when given.
 
@@ -560,6 +656,22 @@ def generate_question(
     for family in rotated:
         generator = GENERATORS.get(family)
         if generator is None:
+            continue
+        if grammar_profile == "expanded_v2" and family is QuestionFamily.PATH:
+            candidates = [make_shortest_route_length, make_path]
+            rng.shuffle(candidates)
+            for candidate in candidates:
+                spec = candidate(graph, rng)
+                if spec is not None:
+                    return spec
+            continue
+        if grammar_profile == "expanded_v2" and family is QuestionFamily.BRANCH:
+            candidates = [make_branch_route_comparison, make_branch]
+            rng.shuffle(candidates)
+            for candidate in candidates:
+                spec = candidate(graph, rng)
+                if spec is not None:
+                    return spec
             continue
         spec = generator(graph, rng)
         if spec is not None:

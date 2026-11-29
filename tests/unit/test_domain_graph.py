@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import random
+from pathlib import Path
+
 from pidfactory.domain.grammar import compose_graph
 from pidfactory.domain.graph import (
     count_components,
@@ -69,15 +72,58 @@ def _signal_only_graph() -> DiagramGraph:
 
 
 def test_all_patterns_have_internally_consistent_semantic_graphs() -> None:
-    for pattern in PatternId:
-        graph = compose_graph(pattern, seed=13, attempt_index=1)
+    from pidfactory.domain.patterns import BUILDERS
+
+    for pattern in BUILDERS:
+        graph = BUILDERS[pattern](13, random.Random(1))
         report = validate_graph(graph)
         assert report.ok, (pattern.value, report.failed_codes())
 
 
+def test_grammar_profiles_keep_legacy_default_and_opt_in_expansion() -> None:
+    from pidfactory.config import GeneratorConfig, load_config
+    from pidfactory.domain.patterns import EXPANDED_PATTERNS, LEGACY_PATTERNS
+    from pidfactory.domain.rewrites import EXPANDED_OPERATORS, LEGACY_OPERATORS
+
+    legacy = GeneratorConfig()
+    expanded = load_config(None, grammar_profile="expanded_v2")
+    example = load_config(Path("examples/expanded_v2.yaml"))
+    explicit = load_config(None, grammar_profile="expanded_v2", patterns=["transfer"])
+    direct_explicit = GeneratorConfig(grammar_profile="expanded_v2", patterns=(PatternId.TRANSFER,))
+    assert legacy.patterns == LEGACY_PATTERNS
+    assert legacy.rewrite_operators == LEGACY_OPERATORS
+    assert expanded.patterns == EXPANDED_PATTERNS
+    assert expanded.rewrite_operators == EXPANDED_OPERATORS
+    assert example.grammar_profile == "expanded_v2"
+    assert example.patterns == EXPANDED_PATTERNS
+    assert explicit.patterns == (PatternId.TRANSFER,)
+    assert explicit.rewrite_operators == EXPANDED_OPERATORS
+    assert direct_explicit.patterns == (PatternId.TRANSFER,)
+    try:
+        compose_graph(PatternId.MULTI_STAGE, seed=42, attempt_index=0)
+    except ValueError as exc:
+        assert "expanded_v2" in str(exc)
+    else:
+        raise AssertionError("expanded pattern must require explicit profile opt-in")
+    expanded_graph = compose_graph(
+        PatternId.MULTI_STAGE,
+        seed=42,
+        attempt_index=0,
+        grammar_profile="expanded_v2",
+    )
+    assert expanded_graph.metadata["grammar_profile"] == "expanded_v2"
+
+
 def test_bfs_and_path_enumeration_agree_for_all_component_pairs() -> None:
-    for pattern in PatternId:
-        graph = compose_graph(pattern, seed=42, attempt_index=0)
+    from pidfactory.domain.patterns import EXPANDED_PATTERNS, LEGACY_PATTERNS
+
+    for pattern in EXPANDED_PATTERNS:
+        graph = compose_graph(
+            pattern,
+            seed=42,
+            attempt_index=0,
+            grammar_profile="expanded_v2" if pattern not in LEGACY_PATTERNS else "legacy_v1",
+        )
         ids = [component.id for component in graph.components]
         for source in ids:
             for target in ids:

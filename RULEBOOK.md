@@ -256,3 +256,9 @@ synthetic profile and require the existing vessel measurement association to
 terminate at a pressure-transmitter measurement port. These are
 `benchmark_profile_rule`s. They are not attributed to a particular ISO, ISA,
 DEXPI or Water Corporation clause.
+
+M18 adds two `expanded_v2` synthetic motifs, a typed equipment-stage rewrite,
+shortest-route segment counts, and branch-length comparison questions/oracles. Their scope and
+current measured evidence are recorded in
+[`docs/GRAMMAR_EXPANSION.md`](docs/GRAMMAR_EXPANSION.md). The legacy profile
+remains pinned as the default.

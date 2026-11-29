@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pidfactory.domain.grammar import choose_rewrite_steps, compose_graph_detailed
+from pidfactory.domain.patterns import LEGACY_PATTERNS
 from pidfactory.domain.schema import EdgeKind, PatternId
 from pidfactory.layout.geometry import Point, Rect, collinear_overlap
 from pidfactory.layout.routing import (
@@ -17,7 +18,7 @@ from pidfactory.pipeline import prepare_graph_geometry
 
 
 def test_rewritten_layouts_have_no_component_overlaps() -> None:
-    for pattern in PatternId:
+    for pattern in LEGACY_PATTERNS:
         for attempt in range(4):
             graph = compose_graph_detailed(
                 pattern, seed=42, attempt_index=attempt, rewrite_steps=3

@@ -208,3 +208,19 @@
 - **Decision:** Validate connection roles against edge direction and enforce the current vessel-to-pressure-transmitter measurement association. Record these checks as project profile rules, not quoted standards requirements. Keep the simplified legend, one-circuit exchanger, arbitrary tags, and unconnected off-page boundary IDs clearly scoped. Add source-traceable implemented and candidate records, linked to actual code/tests in `docs/RULE_TRACEABILITY.json`.
 - **Consequence:** Invalid edge roles and reversed synthetic measurement associations now fail graph validation. No visual model-facing symbol or existing source artifact is changed. DEXPI/ISO/ISA/owner documents remain references, not a certification basis; a full DEXPI adapter and owner tag/line profiles remain future work.
 
+## ADR-027 - Prioritize offline local VLM evaluation after M18
+
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Context:** The benchmark still has no real multimodal model measurements. The owner intends to use the laptop's reported Intel Iris Xe shared-memory GPU for local VLM testing and avoid paid API calls.
+- **Decision:** After the expanded grammar milestone, verify the actual hardware/runtime and run a small offline image-capable model smoke evaluation before scaling to a larger model comparison. Candidate models, quantization, and llama.cpp Vulkan support must be rechecked against current official model/runtime documentation; the current recommendations are not measured PIDFactory results.
+- **Consequence:** M19 should report actual GPU offload, shared-memory use, model/license/revision, latency, accuracy, family and pair metrics. Local inference still receives only PNG bytes and question; no graph, oracle, or answer key. No model download or evaluation was performed in M18.
+
+## ADR-028 - Version expanded grammar without changing legacy defaults
+
+- **Date:** 2026-11-29
+- **Status:** Accepted
+- **Context:** Adding enum values and rewrite operators to dynamic defaults would silently change seeded tasks and make old configuration replay ambiguous.
+- **Decision:** Keep the original six motifs and five operators in `legacy_v1`. Require explicit `expanded_v2` to select the two compositional motifs, equipment-stage rewrite and new path/branch question templates. Persist the profile in run configuration and graph metadata; retain explicit custom lists.
+- **Consequence:** Existing default configurations preserve their motif/operator lists. The expanded profile is a separate benchmark condition and its measured topology overlap must be reported.
+

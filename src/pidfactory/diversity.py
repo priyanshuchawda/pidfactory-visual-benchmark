@@ -341,7 +341,55 @@ def diversity_summary(
     }
 
 
+def compare_topology_splits(
+    splits: Mapping[str, Sequence[DiagramGraph]],
+) -> dict[str, Any]:
+    """Report exact typed-topology overlap across named graph splits."""
+    names = sorted(splits)
+    per_split: dict[str, dict[str, Any]] = {}
+    for name in names:
+        graphs = list(splits[name])
+        classes = topology_classes(graphs)
+        per_split[name] = {
+            "graph_count": len(graphs),
+            "topology_class_count": len(classes),
+            "class_sizes": sorted((len(group) for group in classes), reverse=True),
+        }
+    overlaps: list[dict[str, Any]] = []
+    representatives: list[tuple[str, DiagramGraph, set[str]]] = []
+    for name in names:
+        for graph in splits[name]:
+            projected = typed_graph(graph)
+            matched = False
+            for _, representative, member_splits in representatives:
+                candidate = typed_graph(representative)
+                if nx.is_isomorphic(
+                    candidate, projected, node_match=_node_match, edge_match=multi_edge_match
+                ):
+                    member_splits.add(name)
+                    matched = True
+                    break
+            if not matched:
+                representatives.append((name, graph, {name}))
+    for index, (_, graph, member_splits) in enumerate(representatives):
+        if len(member_splits) > 1:
+            overlaps.append(
+                {
+                    "topology_class": index,
+                    "split_names": sorted(member_splits),
+                    "node_count": len(graph.components) + len(graph.junctions),
+                }
+            )
+    return {
+        "per_split": per_split,
+        "cross_split_overlap_count": len(overlaps),
+        "cross_split_overlaps": overlaps,
+        "method": "exact typed MultiDiGraph isomorphism; IDs, tags, layout, and service captions ignored",
+    }
+
+
 __all__ = [
+    "compare_topology_splits",
     "diversity_summary",
     "multi_edge_match",
     "topology_classes",

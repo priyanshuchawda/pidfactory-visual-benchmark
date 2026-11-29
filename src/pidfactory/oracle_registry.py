@@ -14,6 +14,8 @@ from typing import Any
 
 from pidfactory.domain.graph import (
     direct_connection,
+    enumerate_process_paths,
+    find_process_path,
     outgoing_process_degree,
     process_predecessors,
     reachable,
@@ -132,6 +134,34 @@ def _reachable_process(graph: DiagramGraph, arguments: dict[str, Any]) -> Oracle
     return _reachability(graph, arguments, avoid=False)
 
 
+def _shortest_process_route_length(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    path = find_process_path(graph, source, target)
+    if path is None:
+        raise OracleArgumentError("no depicted directed process route exists")
+    node_ids, edge_ids = path
+    # Independent check using a separately constructed, breadth-first edge
+    # frontier. The reference is edge count, not operating flow.
+    adjacency: dict[str, list[tuple[str, str]]] = {}
+    for connection in graph.connections:
+        if connection.kind is EdgeKind.PROCESS_PIPE:
+            a = graph.endpoint_owner_id(connection.source)
+            b = graph.endpoint_owner_id(connection.target)
+            adjacency.setdefault(a, []).append((b, connection.id))
+    frontier = [(source, 0)]
+    distances = {source: 0}
+    while frontier:
+        current, distance = frontier.pop(0)
+        for neighbor, _ in adjacency.get(current, []):
+            if neighbor not in distances:
+                distances[neighbor] = distance + 1
+                frontier.append((neighbor, distance + 1))
+    if distances.get(target) != len(edge_ids):
+        raise OracleArgumentError("independent shortest-route algorithms disagree")
+    return OracleResult(len(edge_ids), AnswerType.INTEGER, tuple(node_ids), tuple(edge_ids))
+
+
 def _exists_path_avoiding(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     return _reachability(graph, arguments, avoid=True)
 
@@ -143,6 +173,30 @@ def _outgoing_process_degree(graph: DiagramGraph, arguments: dict[str, Any]) -> 
     return OracleResult(
         outgoing_process_degree(graph, junction_id), AnswerType.INTEGER, (junction_id,), ()
     )
+
+
+def _compare_branch_route_lengths(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    split_id = _resolve_node(graph, _str_arg(arguments, "split_id"))
+    merge_id = _resolve_node(graph, _str_arg(arguments, "merge_id"))
+    branch_a = _resolve_node(graph, _str_arg(arguments, "branch_a_id"))
+    branch_b = _resolve_node(graph, _str_arg(arguments, "branch_b_id"))
+    if split_id not in graph.junction_map() or merge_id not in graph.junction_map():
+        raise OracleArgumentError("split_id and merge_id must name explicit junctions")
+    if branch_a not in graph.component_map() or branch_b not in graph.component_map():
+        raise OracleArgumentError("branch markers must name components")
+    if branch_a == branch_b:
+        raise OracleArgumentError("branch markers must identify different components")
+    routes = enumerate_process_paths(graph, split_id, merge_id, max_paths=65)
+    if len(routes) != 2:
+        raise OracleArgumentError("branch comparison requires exactly two unambiguous routes")
+    route_a = [route for route in routes if branch_a in route[0]]
+    route_b = [route for route in routes if branch_b in route[0]]
+    if len(route_a) != 1 or len(route_b) != 1 or route_a[0] == route_b[0]:
+        raise OracleArgumentError("branch marker does not identify one distinct route")
+    result = len(route_a[0][1]) > len(route_b[0][1])
+    nodes = tuple(sorted(set(route_a[0][0]) | set(route_b[0][0])))
+    edges = tuple(sorted(set(route_a[0][1]) | set(route_b[0][1])))
+    return OracleResult(result, AnswerType.BOOLEAN, nodes, edges)
 
 
 def _measurement_target(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
@@ -216,11 +270,17 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
         QuestionFamily.DIRECT, AnswerType.BOOLEAN, _direct_process_connection
     ),
     "reachable_process": OracleImpl(QuestionFamily.PATH, AnswerType.BOOLEAN, _reachable_process),
+    "shortest_process_route_length": OracleImpl(
+        QuestionFamily.PATH, AnswerType.INTEGER, _shortest_process_route_length
+    ),
     "exists_path_avoiding": OracleImpl(
         QuestionFamily.BYPASS, AnswerType.BOOLEAN, _exists_path_avoiding
     ),
     "outgoing_process_degree": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.INTEGER, _outgoing_process_degree
+    ),
+    "compare_branch_route_lengths": OracleImpl(
+        QuestionFamily.BRANCH, AnswerType.BOOLEAN, _compare_branch_route_lengths
     ),
     "measurement_target": OracleImpl(
         QuestionFamily.INSTRUMENT, AnswerType.TAG, _measurement_target

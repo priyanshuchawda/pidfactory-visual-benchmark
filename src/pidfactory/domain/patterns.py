@@ -525,6 +525,130 @@ def build_crossing(base: int, _rng: random.Random) -> DiagramGraph:
     )
 
 
+def build_multi_stage(base: int, _rng: random.Random) -> DiagramGraph:
+    """A longer synthetic route: vessel, pump, vessel, exchanger, outlet."""
+    tags = (
+        f"IN-{base}",
+        f"V-{base + 1}",
+        f"P-{base + 2}",
+        f"V-{base + 3}",
+        f"E-{base + 4}",
+        f"OUT-{base + 5}",
+    )
+    inlet, first_vessel, pump, second_vessel, exchanger, outlet = tags
+    components = (
+        _terminal(inlet, outlet=False),
+        _vessel(first_vessel),
+        _pump(pump),
+        _vessel(second_vessel, measurement=False),
+        _exchanger(exchanger),
+        _terminal(outlet, outlet=True),
+    )
+    connections = (
+        _pipe(1, _port_endpoint(_id(inlet), "out"), _port_endpoint(_id(first_vessel), "in")),
+        _pipe(2, _port_endpoint(_id(first_vessel), "out"), _port_endpoint(_id(pump), "suction")),
+        _pipe(3, _port_endpoint(_id(pump), "discharge"), _port_endpoint(_id(second_vessel), "in")),
+        _pipe(4, _port_endpoint(_id(second_vessel), "out"), _port_endpoint(_id(exchanger), "in")),
+        _pipe(5, _port_endpoint(_id(exchanger), "out"), _port_endpoint(_id(outlet), "in")),
+    )
+    return _finish(
+        pattern=PatternId.MULTI_STAGE,
+        base=base,
+        components=components,
+        junctions=(),
+        connections=connections,
+        hints={
+            _id(inlet): (80, 350),
+            _id(first_vessel): (245, 350),
+            _id(pump): (420, 350),
+            _id(second_vessel): (590, 350),
+            _id(exchanger): (760, 350),
+            _id(outlet): (960, 350),
+        },
+        assumptions=(
+            "Synthetic multi-stage route for connectivity reasoning; not a process design.",
+            "The exchanger is the single simplified circuit defined by educational_synthetic_v1.",
+            "No operating state, duty, sizing, or actual flow is implied.",
+        ),
+    )
+
+
+def build_parallel_equipment(base: int, _rng: random.Random) -> DiagramGraph:
+    """Split and merge around a two-stage exchanger branch and a pump branch."""
+    inlet, split, exchanger, vessel, pump, merge, outlet = (
+        f"IN-{base}",
+        f"J-{base + 1}",
+        f"E-{base + 2}",
+        f"V-{base + 3}",
+        f"P-{base + 4}",
+        f"J-{base + 5}",
+        f"OUT-{base + 6}",
+    )
+    components = (
+        _terminal(inlet, outlet=False),
+        _exchanger(exchanger),
+        _vessel(vessel, measurement=False),
+        _pump(pump),
+        _terminal(outlet, outlet=True),
+    )
+    junctions = (
+        Junction(id=_id(split), tag=split, kind="tee"),
+        Junction(id=_id(merge), tag=merge, kind="merge"),
+    )
+    connections = (
+        _pipe(1, _port_endpoint(_id(inlet), "out"), _junction_endpoint(_id(split))),
+        _pipe(
+            2, _junction_endpoint(_id(split)), _port_endpoint(_id(exchanger), "in"), "upper branch"
+        ),
+        _pipe(
+            3,
+            _port_endpoint(_id(exchanger), "out"),
+            _port_endpoint(_id(vessel), "in"),
+            "upper branch",
+        ),
+        _pipe(
+            4, _port_endpoint(_id(vessel), "out"), _junction_endpoint(_id(merge)), "upper branch"
+        ),
+        _pipe(
+            5, _junction_endpoint(_id(split)), _port_endpoint(_id(pump), "suction"), "lower branch"
+        ),
+        _pipe(
+            6,
+            _port_endpoint(_id(pump), "discharge"),
+            _junction_endpoint(_id(merge)),
+            "lower branch",
+        ),
+        _pipe(7, _junction_endpoint(_id(merge)), _port_endpoint(_id(outlet), "in")),
+    )
+    return _finish(
+        pattern=PatternId.PARALLEL_EQUIPMENT,
+        base=base,
+        components=components,
+        junctions=junctions,
+        connections=connections,
+        hints={
+            _id(inlet): (90, 350),
+            _id(split): (240, 350),
+            _id(exchanger): (470, 230),
+            _id(vessel): (660, 230),
+            _id(pump): (500, 485),
+            _id(merge): (870, 350),
+            _id(outlet): (1070, 350),
+        },
+        assumptions=(
+            "Two depicted equipment branches share explicit split and merge junctions; one contains a simplified exchanger followed by a vessel, the other a pump.",
+            "No flow split, balancing, pump duty, or valve operating state is implied.",
+        ),
+        waypoints={
+            connections[1].id: ((240, 230), (425, 230)),
+            connections[2].id: ((515, 230), (620, 230)),
+            connections[3].id: ((755, 230), (870, 230), (870, 350)),
+            connections[4].id: ((240, 485), (455, 485)),
+            connections[5].id: ((545, 485), (870, 485), (870, 350)),
+        },
+    )
+
+
 BUILDERS: dict[PatternId, Builder] = {
     PatternId.TRANSFER: build_transfer,
     PatternId.SPLIT_MERGE: build_split_merge,
@@ -532,7 +656,23 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.MEASUREMENT_CONTROL: build_measurement_control,
     PatternId.EXCHANGER_BYPASS: build_exchanger_bypass,
     PatternId.CROSSING: build_crossing,
+    PatternId.MULTI_STAGE: build_multi_stage,
+    PatternId.PARALLEL_EQUIPMENT: build_parallel_equipment,
 }
+
+LEGACY_PATTERNS: tuple[PatternId, ...] = (
+    PatternId.TRANSFER,
+    PatternId.SPLIT_MERGE,
+    PatternId.BYPASS,
+    PatternId.MEASUREMENT_CONTROL,
+    PatternId.EXCHANGER_BYPASS,
+    PatternId.CROSSING,
+)
+EXPANDED_PATTERNS: tuple[PatternId, ...] = (
+    *LEGACY_PATTERNS,
+    PatternId.MULTI_STAGE,
+    PatternId.PARALLEL_EQUIPMENT,
+)
 
 PATTERN_ASSUMPTIONS: dict[PatternId, tuple[str, ...]] = {
     pattern: builder(101, random.Random(0)).assumptions for pattern, builder in BUILDERS.items()

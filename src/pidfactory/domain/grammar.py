@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from pidfactory.domain.patterns import BUILDERS
+from pidfactory.domain.patterns import BUILDERS, EXPANDED_PATTERNS, LEGACY_PATTERNS
 from pidfactory.domain.rewrites import (
-    OPERATORS,
+    EXPANDED_OPERATORS,
+    LEGACY_OPERATORS,
     RULE_PROFILE,
     ComposedGraph,
     apply_rewrites,
@@ -35,13 +36,25 @@ def compose_graph_detailed(
     attempt_index: int,
     rewrite_steps: int = 0,
     max_components: int = 16,
-    operators: tuple[str, ...] = tuple(OPERATORS),
+    operators: tuple[str, ...] = LEGACY_OPERATORS,
+    grammar_profile: str = "legacy_v1",
 ) -> ComposedGraph:
     """Build one semantic graph with its complete rewrite history."""
+    allowed_patterns = LEGACY_PATTERNS if grammar_profile == "legacy_v1" else EXPANDED_PATTERNS
+    allowed_operators = LEGACY_OPERATORS if grammar_profile == "legacy_v1" else EXPANDED_OPERATORS
+    if grammar_profile not in {"legacy_v1", "expanded_v2"}:
+        raise ValueError(f"unknown grammar profile: {grammar_profile}")
+    if pattern not in allowed_patterns:
+        raise ValueError(f"pattern {pattern.value} requires grammar_profile='expanded_v2'")
+    if any(operator not in allowed_operators for operator in operators):
+        raise ValueError(f"rewrite operator requires grammar_profile='expanded_v2': {operators}")
     rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
     # Nonsequential base numbers avoid a text-only shortcut from regular
     # tag-number arithmetic across images while keeping replay deterministic.
     base = BUILDERS[pattern](101 + rng.randrange(0, 9000), rng).with_computed_occupancy()
+    base = base.model_copy(
+        update={"metadata": {**base.metadata, "grammar_profile": grammar_profile}}
+    )
     if rewrite_steps <= 0:
         unchanged = base.model_copy(
             update={
@@ -54,13 +67,21 @@ def compose_graph_detailed(
             }
         )
         return ComposedGraph(graph=unchanged, rewrite_history=(), rejected_attempts=())
-    return apply_rewrites(
+    composed = apply_rewrites(
         base,
         seed=seed,
         attempt_index=attempt_index,
         steps=rewrite_steps,
         max_components=max_components,
         operators=operators,
+    )
+    expanded_graph = composed.graph.model_copy(
+        update={"metadata": {**composed.graph.metadata, "grammar_profile": grammar_profile}}
+    )
+    return ComposedGraph(
+        graph=expanded_graph,
+        rewrite_history=composed.rewrite_history,
+        rejected_attempts=composed.rejected_attempts,
     )
 
 
@@ -71,7 +92,8 @@ def compose_graph(
     attempt_index: int,
     rewrite_steps: int = 0,
     max_components: int = 16,
-    operators: tuple[str, ...] = tuple(OPERATORS),
+    operators: tuple[str, ...] = LEGACY_OPERATORS,
+    grammar_profile: str = "legacy_v1",
 ) -> DiagramGraph:
     """Build one semantic graph from an approved pattern and stage RNG.
 
@@ -85,6 +107,7 @@ def compose_graph(
         rewrite_steps=rewrite_steps,
         max_components=max_components,
         operators=operators,
+        grammar_profile=grammar_profile,
     ).graph
 
 

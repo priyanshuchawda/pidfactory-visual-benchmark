@@ -15,7 +15,8 @@ from pidfactory.blind_review import export_blind_review
 from pidfactory.config import GENERATOR_VERSION, load_config
 from pidfactory.diversity import diversity_summary
 from pidfactory.domain.grammar import compose_graph
-from pidfactory.domain.schema import DiagramGraph, PatternId
+from pidfactory.domain.patterns import LEGACY_PATTERNS
+from pidfactory.domain.schema import DiagramGraph
 from pidfactory.errors import PidfactoryError
 from pidfactory.evaluate import (
     EvaluationResult,
@@ -415,7 +416,7 @@ def self_test() -> None:
         from pidfactory.render import render_png, render_svg
 
         checked: list[str] = []
-        for pattern in tuple(PatternId):
+        for pattern in LEGACY_PATTERNS:
             graph = compose_graph(pattern, seed=42, attempt_index=0)
             geometry = build_geometry(graph, svg_width=1200, svg_height=750, font_size=14)
             svg1 = render_svg(graph, geometry, svg_width=1200, svg_height=750, font_size=14)
