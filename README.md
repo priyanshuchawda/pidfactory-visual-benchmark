@@ -101,8 +101,10 @@ Structured failures are printed as JSON with a stable `error.code` and a nonzero
 - `label`: always `MOCK` for this adapter.
 - `model`: `mock/deterministic-v1`.
 - `denominators.scored`: correct + incorrect only.
-- `denominators.excluded`: abstentions, invalid responses and request errors.
+- `denominators.attempted`: completed model responses, including abstentions and invalid responses but excluding request errors and unscorable inputs.
+- `denominators.excluded`: tasks outside scored accuracy (abstentions, invalid responses, request errors and unscorable inputs).
 - `accuracy_scored`: correct / scored, or `null` when nothing is scored.
+- `accuracy_attempted`: correct / attempted, counting abstentions and invalid responses as not correct.
 - `state_counts`: correct, incorrect, abstain, invalid_response, request_error, unscorable.
 - `real_models_evaluated`: `0`, with the explicit statement `No real multimodal models were evaluated in this run.`
 - `pairs`: first-class paired scoring (`pair_scores.jsonl`, `pair_responses.jsonl`, `pair_metrics.json`). For each pair the base response is reused from the main evaluation and the variant is scored once; `expected_relation` is `equal` for layout pairs and `different` for topology counterfactuals. `relation_accuracy` checks that contract independently of `both_correct`, and `strict_pair_accuracy` requires both correct answers plus the right relation.
@@ -113,25 +115,39 @@ Do not interpret mock accuracy as a measurement of any VLM.
 
 ## Report contents
 
-`pidfactory report --run <dir>` writes a static `report/index.html` plus `summary.json` and `tasks.csv`. It shows run and saved-run-validation status, tag-vs-topology diversity, the per-family quota table, rejection reasons, mock evaluation metrics, per-pair contract results, an example gallery, and an explicit **Untested / unimplemented claims** list. Machine-readable summaries include `family_quota`, `pair_metrics`, `saved_run_validation_ok` and `untested_or_unimplemented_claims`.
+`pidfactory report --run <dir>` writes a static `report/index.html` plus `summary.json` and `tasks.csv`. It shows run and saved-run-validation status, tag-vs-topology diversity, the per-family quota table, rejection reasons, provider-labeled evaluation metrics, per-pair contract results, an example gallery, and an explicit **Untested / unimplemented claims** list. Machine-readable summaries include `family_quota`, `pair_metrics`, `saved_run_validation_ok` and `untested_or_unimplemented_claims`.
 
-## Optional live model evaluation
+## Optional local VLM evaluation
 
-This build intentionally bundles **no live provider SDK adapter**. Live evaluation requires all of:
+PIDFactory supports an opt-in local llama.cpp server adapter. It sends only validated PNG bytes, the question, a scalar JSON response schema and sampling settings to a loopback server. Model weights and the vision projector stay on the machine; the adapter starts llama-server in offline mode and binds to `127.0.0.1`.
+
+After installing llama.cpp with a multimodal backend and downloading compatible model and projector files outside the repository, run:
+
+```powershell
+uv run pidfactory evaluate --run runs/sample --provider local `
+  --model-file $env:PIDFACTORY_MODEL --mmproj $env:PIDFACTORY_MMPROJ `
+  --llama-server llama-server --gpu-device Vulkan0 --gpu-layers 99 `
+  --context-size 2048 --task-id <validated-task-id> --no-pairs `
+  --out runs/sample/evaluations/local
+```
+
+This is distinct from the mock adapter and from any cloud provider. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) for measured hardware, configuration, limitations and the first smoke result. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
+
+Cloud-provider evaluation remains unavailable until a provider adapter, privacy review, current pricing controls and explicit network/spend authorization are implemented. The existing guarded placeholder currently fails closed:
 
 ```powershell
 uv run pidfactory evaluate --run runs/sample --provider <provider> --model <model-id> --allow-network --allow-spend --max-usd 1.00
 ```
 
-Without all three flags, the command fails before any network call with `live_provider_not_permitted`. Even with them, the current placeholder adapter fails with `live_provider_adapter_unavailable`. Implement and audit a provider-specific adapter, including response schema, cost accounting, retries and privacy review, before any paid evaluation. Never put API keys in command-line arguments or commit `.env` files.
+Without all three flags, the command fails before any network call with `live_provider_not_permitted`. Even with them, the cloud placeholder fails with `live_provider_adapter_unavailable`. No paid calls are part of the recorded local experiment. Never put API keys in command-line arguments or commit `.env` files.
 
 ## Reported evidence and known gaps
 
 - Verified commands, exit codes, hashes, counts and artifact paths are recorded in `docs/VALIDATION_EVIDENCE.md`.
-- Static checks and 76 tests pass locally; CI runs the same gates plus an offline demo and saved-run validation.
+- Historical automated evidence and the measured fast test tier are recorded in [validation evidence](docs/VALIDATION_EVIDENCE.md); targeted local VLM regression results are recorded in the M19 evaluation report.
 - A contact sheet for one image per pattern is generated for human audit. The coding agent could not view images directly in this environment, so **human visual sign-off is still required**; automated geometry and raster QA passed but do not certify legibility.
 - pyDEXPI is permitted by the owner (`docs/DECISIONS.md`, ADR-001) but is not bundled: the current deterministic, project-owned graph format already satisfies the P0/P1 requirements.
-- Live model adapters, cost cache, human domain-review coverage, and standards certification are not implemented or claimed.
+- Cloud model adapters, cost cache, human domain-review coverage, and standards certification are not implemented or claimed. One local VLM adapter has a small real smoke result; it is not a leaderboard or broad model evaluation.
 
 ## Repository layout
 

@@ -1,0 +1,184 @@
+"""Local VLM input isolation and response parsing regressions."""
+
+from __future__ import annotations
+
+import base64
+import json
+import sys
+from dataclasses import fields
+from pathlib import Path
+
+import pytest
+from tests.conftest import RenderedCase
+
+from pidfactory.domain.schema import PatternId
+from pidfactory.errors import ProviderError
+from pidfactory.evaluate import EvaluationResult, ScoreState, evaluate_tasks, score_response
+from pidfactory.local_vlm import (
+    LocalLlamaServerAdapter,
+    _gpu_backend_evidence,
+    build_chat_payload,
+    parse_local_response,
+)
+from pidfactory.model_io import ModelFacingRequest, ProviderResponse
+from pidfactory.task_schema import build_task
+
+
+def _task(case: RenderedCase):
+    return build_task(
+        graph=case.graph,
+        spec=case.spec,
+        geometry=case.artifacts.geometry,
+        image_ref=f"diagrams/{case.graph.id}.png",
+        svg_hash=case.artifacts.svg_hash,
+        png_hash=case.artifacts.png_hash,
+        seed=42,
+        png_width=1600,
+        png_height=1000,
+    )
+
+
+def test_model_request_contract_has_only_permitted_fields() -> None:
+    assert {field.name for field in fields(ModelFacingRequest)} == {
+        "image_bytes",
+        "question",
+        "response_schema",
+        "generation_settings",
+    }
+
+
+def test_local_payload_contains_only_safe_image_question_schema_and_settings() -> None:
+    image = b"synthetic-png-payload"
+    request = ModelFacingRequest(
+        image_bytes=image,
+        question="Does this route reach the outlet?",
+        response_schema={"type": "object", "properties": {"answer": {"type": "boolean"}}},
+        generation_settings={"temperature": 0.0, "seed": 42, "max_tokens": 96},
+    )
+    payload = build_chat_payload(request, model="local-vlm")
+    encoded = json.dumps(payload)
+    assert base64.b64encode(image).decode("ascii") in encoded
+    assert "Does this route reach the outlet?" in encoded
+    assert "answer" in payload["response_format"]["json_schema"]["schema"]["properties"]
+    assert "oracle" not in encoded and "answer_key" not in encoded
+    assert "task_id" not in encoded and "graph" not in encoded
+
+
+@pytest.mark.parametrize(
+    ("raw", "answer", "status"),
+    [
+        ('{"answer": true, "confidence": null}', True, "ok"),
+        ('{"answer": 7, "confidence": null}', 7, "ok"),
+        ('{"answer": "PT-101", "confidence": null}', "PT-101", "ok"),
+        ('{"answer": "ABSTAIN", "confidence": null}', None, "abstain"),
+        ("The label says ABSTAIN but I cannot format JSON", None, "ok"),
+        ('{"note": "ABSTAIN", "confidence": null}', None, "ok"),
+    ],
+)
+def test_local_response_parser_is_typed_and_abstains_only_explicitly(
+    raw: str, answer: object | None, status: str
+) -> None:
+    assert parse_local_response(raw) == (answer, status)
+
+
+def test_local_inference_passes_no_benchmark_task_to_adapter(
+    make_rendered_case,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = make_rendered_case(PatternId.TRANSFER, 42, 0)
+    task = _task(case)
+    image_path = tmp_path / task.image_ref
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(case.artifacts.png_bytes)
+    model_path = tmp_path / "weights.gguf"
+    projector_path = tmp_path / "projector.gguf"
+    model_path.write_bytes(b"test model placeholder")
+    projector_path.write_bytes(b"test projector placeholder")
+    adapter = LocalLlamaServerAdapter(
+        executable=sys.executable,
+        model_path=model_path,
+        mmproj_path=projector_path,
+        log_path=tmp_path / "server.log",
+    )
+    observed: list[ModelFacingRequest] = []
+
+    def fake_answer(
+        self: LocalLlamaServerAdapter, request: ModelFacingRequest, *, index: int
+    ) -> ProviderResponse:
+        del self, index
+        observed.append(request)
+        return ProviderResponse(
+            raw_response='{"answer":"ABSTAIN","confidence":null}',
+            parsed_answer=None,
+            status="abstain",
+            model="test-local-vlm",
+        )
+
+    monkeypatch.setattr(LocalLlamaServerAdapter, "answer", fake_answer)
+    result: EvaluationResult = evaluate_tasks(
+        [task],
+        out_dir=tmp_path / "evaluation",
+        adapter=adapter,
+        run_dir=tmp_path,
+        include_pairs=False,
+    )
+    assert len(observed) == 1
+    request = observed[0]
+    assert request.image_bytes == case.artifacts.png_bytes
+    assert request.question == task.question
+    assert not hasattr(request, "answer")
+    assert not hasattr(request, "oracle")
+    assert not hasattr(request, "graph")
+    assert result.metrics["label"] == "LOCAL"
+    assert result.metrics["real_models_evaluated"] == 1
+    assert result.records[0]["state"] == ScoreState.ABSTAIN.value
+    assert result.metrics["denominators"]["attempted"] == 1
+    assert result.metrics["denominators"]["scored"] == 0
+    assert result.metrics["accuracy_attempted"] == 0
+    frozen = json.loads((tmp_path / "evaluation" / "frozen_inputs.json").read_text())
+    assert frozen["items"][0]["image_sha256"] == task.provenance["png_hash"]
+
+
+def test_incidental_abstain_text_is_an_invalid_response(
+    make_rendered_case,
+) -> None:
+    task = _task(make_rendered_case(PatternId.TRANSFER, 42, 0))
+    response = ProviderResponse(
+        raw_response="The model says ABSTAIN is not warranted.",
+        parsed_answer=None,
+        status="ok",
+        model="test-local-vlm",
+    )
+    assert score_response(task, response) is ScoreState.INVALID_RESPONSE
+
+
+def test_local_adapter_rejects_non_vulkan_device(tmp_path: Path) -> None:
+    model_path = tmp_path / "weights.gguf"
+    projector_path = tmp_path / "projector.gguf"
+    model_path.write_bytes(b"model")
+    projector_path.write_bytes(b"projector")
+    with pytest.raises(ProviderError, match="Vulkan"):
+        LocalLlamaServerAdapter(
+            executable=sys.executable,
+            model_path=model_path,
+            mmproj_path=projector_path,
+            log_path=tmp_path / "server.log",
+            device="CPU",
+        )
+
+
+def test_gpu_backend_evidence_requires_layer_offload_and_multimodal_backend() -> None:
+    complete_log = """Vulkan0: Intel Iris Xe
+load_tensors: offloaded 29/29 layers to GPU
+mtmd_backends: using Vulkan0 backend
+"""
+    layers, vision_backend, excerpt = _gpu_backend_evidence(complete_log, "Vulkan0")
+    assert layers == 29
+    assert vision_backend is True
+    assert any("offloaded 29/29" in line for line in excerpt)
+
+    with pytest.raises(ProviderError, match="model-layer offload"):
+        _gpu_backend_evidence("Vulkan0: Intel Iris Xe", "Vulkan0")
+    with pytest.raises(ProviderError, match="multimodal backend"):
+        _gpu_backend_evidence("Vulkan0: Intel Iris Xe\noffloaded 29/29 layers to GPU", "Vulkan0")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -13,6 +14,17 @@ from typing import Any
 
 from pidfactory.canonical import canonical_hash
 from pidfactory.errors import ProviderError
+from pidfactory.local_vlm import (
+    LOCAL_PROMPT_VERSION,
+    LocalLlamaServerAdapter,
+    build_local_prompt,
+)
+from pidfactory.model_io import (
+    ModelFacingRequest,
+    ProviderResponse,
+    image_input_evidence,
+    model_request_for_task,
+)
 from pidfactory.oracle import (
     AnswerType,
     ScalarAnswer,
@@ -30,19 +42,6 @@ class ScoreState(StrEnum):
     INVALID_RESPONSE = "invalid_response"
     REQUEST_ERROR = "request_error"
     UNSCORABLE = "unscorable"
-
-
-@dataclass(frozen=True)
-class ProviderResponse:
-    """Adapter response contract; no credentials or hidden reasoning are stored."""
-
-    raw_response: str
-    parsed_answer: object | None
-    status: str
-    model: str
-    latency_ms: int = 0
-    token_usage: dict[str, int] | None = None
-    estimated_cost_usd: float = 0.0
 
 
 class MockAdapter:
@@ -84,7 +83,7 @@ class MockAdapter:
         return ProviderResponse(
             raw_response=raw,
             parsed_answer=value,
-            status="ok",
+            status="abstain" if branch == 2 else "ok",
             model=self.model,
             token_usage={"input": 0, "output": 0},
             estimated_cost_usd=0.0,
@@ -93,6 +92,8 @@ class MockAdapter:
 
 class LiveProviderAdapter:
     """Explicitly guarded placeholder; no network client is bundled in P0."""
+
+    label = "LIVE"
 
     def __init__(
         self,
@@ -113,12 +114,36 @@ class LiveProviderAdapter:
         self.model = model
         self.max_usd = max_usd
 
-    def answer(self, task: BenchmarkTask, *, index: int) -> ProviderResponse:
+    def answer(self, request: ModelFacingRequest, *, index: int) -> ProviderResponse:
+        del request, index
         raise ProviderError(
             "live_provider_adapter_unavailable",
             f"No official {self.provider} SDK adapter is bundled in this offline build.",
             {"provider": self.provider, "model": self.model},
         )
+
+
+def _adapter_label(adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter) -> str:
+    if isinstance(adapter, MockAdapter):
+        return "MOCK"
+    return adapter.label
+
+
+def _answer_task(
+    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
+    task: BenchmarkTask,
+    *,
+    run_dir: Path,
+    index: int,
+) -> ProviderResponse:
+    if isinstance(adapter, MockAdapter):
+        return adapter.answer(task, index=index)
+    request = model_request_for_task(
+        task,
+        run_dir=run_dir,
+        generation_settings={"temperature": 0.0, "seed": 42, "max_tokens": 96},
+    )
+    return adapter.answer(request, index=index)
 
 
 def _wrong_answer(answer: ScalarAnswer, answer_type: str) -> ScalarAnswer:
@@ -131,12 +156,22 @@ def _wrong_answer(answer: ScalarAnswer, answer_type: str) -> ScalarAnswer:
 
 def score_response(task: BenchmarkTask, response: ProviderResponse) -> ScoreState:
     """Map an adapter response to an explicit scoring state."""
-    if response.status != "ok":
+    if response.status not in {"ok", "abstain"}:
         return ScoreState.REQUEST_ERROR
     if task.validation.get("status") != "passed":
         return ScoreState.UNSCORABLE
+    if response.status == "abstain":
+        return ScoreState.ABSTAIN
     if response.parsed_answer is None:
-        if "ABSTAIN" in response.raw_response.upper():
+        try:
+            raw_value = json.loads(response.raw_response)
+        except json.JSONDecodeError:
+            raw_value = None
+        if (
+            isinstance(raw_value, dict)
+            and isinstance(raw_value.get("answer"), str)
+            and raw_value["answer"].strip().upper() == "ABSTAIN"
+        ):
             return ScoreState.ABSTAIN
         return ScoreState.INVALID_RESPONSE
     try:
@@ -149,16 +184,21 @@ def score_response(task: BenchmarkTask, response: ProviderResponse) -> ScoreStat
     return ScoreState.CORRECT
 
 
-def build_prompt(task: BenchmarkTask, *, prompt_version: str = "v1") -> str:
+def build_prompt(task_or_question: BenchmarkTask | str, *, prompt_version: str = "v1") -> str:
     """Build the model-facing prompt; never include task_id, answer or oracle."""
     if prompt_version != "v1":
         raise ProviderError("prompt_version_unsupported", "Only prompt v1 is implemented.")
+    question = (
+        task_or_question.question
+        if isinstance(task_or_question, BenchmarkTask)
+        else task_or_question
+    )
     return (
         "You are answering a question about the provided engineering diagram.\n"
         "Use only the image and the question. The drawing is synthetic for evaluation.\n"
         "If the required visual information is not legible or available, respond with ABSTAIN.\n"
         'Return one JSON object: {"answer": ..., "confidence": null}.\n'
-        f"Question: {task.question}"
+        f"Question: {question}"
     )
 
 
@@ -174,7 +214,7 @@ class EvaluationResult:
 def preflight_evaluation(
     tasks: Sequence[BenchmarkTask],
     *,
-    adapter: MockAdapter | LiveProviderAdapter,
+    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
     max_usd: float,
     usd_per_task_ceiling: float = 0.05,
 ) -> dict[str, Any]:
@@ -185,17 +225,20 @@ def preflight_evaluation(
     happens before any request is attempted.
     """
     is_mock = isinstance(adapter, MockAdapter)
-    worst_case = 0.0 if is_mock else round(len(tasks) * max(0.0, usd_per_task_ceiling), 6)
-    ok = is_mock or (max_usd > 0 and worst_case <= max_usd)
+    is_local = isinstance(adapter, LocalLlamaServerAdapter)
+    is_billable = isinstance(adapter, LiveProviderAdapter)
+    label = "MOCK" if is_mock else "LOCAL" if is_local else "LIVE"
+    worst_case = round(len(tasks) * max(0.0, usd_per_task_ceiling), 6) if is_billable else 0.0
+    ok = not is_billable or (max_usd > 0 and worst_case <= max_usd)
     result: dict[str, Any] = {
-        "label": "MOCK" if is_mock else "LIVE",
+        "label": label,
         "tasks": len(tasks),
-        "usd_per_task_ceiling": 0.0 if is_mock else usd_per_task_ceiling,
+        "usd_per_task_ceiling": usd_per_task_ceiling if is_billable else 0.0,
         "worst_case_usd": worst_case,
         "max_usd": max_usd,
         "ok": ok,
-        "network_allowed": not is_mock,
-        "spend_allowed": not is_mock,
+        "network_allowed": is_billable,
+        "spend_allowed": is_billable,
     }
     if not ok:
         raise ProviderError(
@@ -210,15 +253,42 @@ def evaluate_tasks(
     tasks: list[BenchmarkTask],
     *,
     out_dir: Path,
-    adapter: MockAdapter | LiveProviderAdapter,
+    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
     run_dir: Path,
     max_usd: float = 0.0,
+    include_pairs: bool = True,
 ) -> EvaluationResult:
-    """Run scoring over tasks and persist traceable, mock-labeled artifacts."""
+    """Evaluate tasks and persist provider-labeled, reproducible artifacts."""
     preflight = preflight_evaluation(tasks, adapter=adapter, max_usd=max_usd)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "preflight.json").write_text(
         json.dumps(preflight, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    )
+    input_manifest = {
+        "schema_version": "1.0",
+        "label": preflight["label"],
+        "run_manifest_sha256": hashlib.sha256((run_dir / "manifest.json").read_bytes()).hexdigest()
+        if (run_dir / "manifest.json").is_file()
+        else None,
+        "prompt_version": (
+            LOCAL_PROMPT_VERSION if isinstance(adapter, LocalLlamaServerAdapter) else "v1"
+        ),
+        "generation_settings": {"temperature": 0.0, "seed": 42, "max_tokens": 96},
+        "provider_contract": [
+            "validated PNG bytes",
+            "question",
+            "answer response schema",
+            "generation settings",
+        ],
+        "items": (
+            [image_input_evidence(task, run_dir=run_dir) for task in tasks]
+            if not isinstance(adapter, MockAdapter)
+            else []
+        ),
+    }
+    (out_dir / "frozen_inputs.json").write_text(
+        json.dumps(input_manifest, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
     )
     records: list[dict[str, Any]] = []
     total_cost = 0.0
@@ -227,28 +297,31 @@ def evaluate_tasks(
             raise ProviderError(
                 "budget_exceeded", "Estimated spend would exceed the configured cap."
             )
-        response = adapter.answer(task, index=index)
+        response = _answer_task(adapter, task, run_dir=run_dir, index=index)
         state = score_response(task, response)
         total_cost += response.estimated_cost_usd
         if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
             raise ProviderError("budget_exceeded", "Estimated spend exceeded the configured cap.")
-        prompt = build_prompt(task)
+        prompt = (
+            build_local_prompt(task.question)
+            if isinstance(adapter, LocalLlamaServerAdapter)
+            else build_prompt(task)
+        )
         assert task.task_id not in prompt
         records.append(
             _response_record(
                 task,
                 response,
                 state,
-                label="MOCK" if isinstance(adapter, MockAdapter) else "LIVE",
+                label=preflight["label"],
                 prompt=prompt,
             )
         )
 
-    pair_evaluation = score_pairs(
-        run_dir=run_dir,
-        base_records=records,
-        adapter=adapter,
-        max_usd=max_usd,
+    pair_evaluation = (
+        score_pairs(run_dir=run_dir, base_records=records, adapter=adapter, max_usd=max_usd)
+        if include_pairs
+        else _empty_pair_evaluation(adapter=adapter, max_usd=max_usd)
     )
     total_cost += pair_evaluation.total_cost
 
@@ -259,7 +332,13 @@ def evaluate_tasks(
     _write_jsonl(out_dir / "pair_scores.jsonl", pair_evaluation.results)
 
     state_counts = Counter(record["state"] for record in records)
+    correct = state_counts[ScoreState.CORRECT.value]
     scored = state_counts[ScoreState.CORRECT.value] + state_counts[ScoreState.INCORRECT.value]
+    attempted = (
+        len(records)
+        - state_counts[ScoreState.REQUEST_ERROR.value]
+        - state_counts[ScoreState.UNSCORABLE.value]
+    )
     by_family: dict[str, Counter[str]] = defaultdict(Counter)
     for record in records:
         by_family[record["question_family"]][record["state"]] += 1
@@ -271,7 +350,7 @@ def evaluate_tasks(
         )
     macro_values = [value for value in family_accuracy.values() if value is not None]
     metrics: dict[str, Any] = {
-        "label": "MOCK" if isinstance(adapter, MockAdapter) else "LIVE",
+        "label": preflight["label"],
         "model": adapter.model,
         "run_dir_name": run_dir.name,
         "max_usd": max_usd,
@@ -279,17 +358,28 @@ def evaluate_tasks(
         "total_estimated_cost_usd": round(total_cost, 6),
         "denominators": {
             "tasks_total": len(records),
+            "attempted": attempted,
             "scored": scored,
             "excluded": len(records) - scored,
         },
         "state_counts": {key: state_counts.get(key.value, 0) for key in ScoreState},
-        "accuracy_scored": state_counts[ScoreState.CORRECT.value] / scored if scored else None,
+        "correct": correct,
+        "accuracy_scored": correct / scored if scored else None,
+        "accuracy_attempted": correct / attempted if attempted else None,
         "macro_family_accuracy": (sum(macro_values) / len(macro_values) if macro_values else None),
         "per_family": family_accuracy,
         "pairs": pair_evaluation.metrics,
-        "real_models_evaluated": 0,
-        "no_real_models_statement": "No real multimodal models were evaluated in this run.",
+        "real_models_evaluated": int(
+            preflight["label"] in {"LOCAL", "LIVE"}
+            and any(record["state"] != ScoreState.REQUEST_ERROR.value for record in records)
+        ),
     }
+    if metrics["real_models_evaluated"] == 0:
+        metrics["no_real_models_statement"] = (
+            "No real multimodal models were evaluated in this run."
+        )
+    if isinstance(adapter, LocalLlamaServerAdapter):
+        metrics["local_runtime"] = adapter.metadata
     (out_dir / "metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, sort_keys=True, indent=2),
         encoding="utf-8",
@@ -304,8 +394,11 @@ def evaluate_tasks(
         writer.writerow(["label", metrics["label"]])
         writer.writerow(["model", metrics["model"]])
         writer.writerow(["tasks_total", len(records)])
+        writer.writerow(["attempted", attempted])
         writer.writerow(["scored", scored])
+        writer.writerow(["correct", correct])
         writer.writerow(["accuracy_scored", metrics["accuracy_scored"]])
+        writer.writerow(["accuracy_attempted", metrics["accuracy_attempted"]])
         writer.writerow(["pairs_total", pair_evaluation.metrics["pairs_total"]])
         writer.writerow(["pairs_scorable", pair_evaluation.metrics["pairs_scorable"]])
         writer.writerow(["strict_pair_accuracy", pair_evaluation.metrics["strict_pair_accuracy"]])
@@ -355,6 +448,7 @@ def _response_record(
         "state": state.value,
         "latency_ms": response.latency_ms,
         "token_usage": response.token_usage or {},
+        "performance": response.performance or {},
         "estimated_cost_usd": response.estimated_cost_usd,
     }
 
@@ -378,11 +472,35 @@ class PairEvaluation:
     total_cost: float
 
 
+def _empty_pair_evaluation(
+    *, adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter, max_usd: float
+) -> PairEvaluation:
+    return PairEvaluation(
+        metrics={
+            "label": _adapter_label(adapter),
+            "model": adapter.model,
+            "max_usd": max_usd,
+            "total_estimated_cost_usd": 0.0,
+            "pairs_total": 0,
+            "pairs_scorable": 0,
+            "both_correct": 0,
+            "both_correct_rate": None,
+            "relation_accuracy": None,
+            "strict_pair_accuracy": None,
+            "by_type": {},
+            "contract": "pair evaluation disabled for this run",
+        },
+        results=[],
+        responses=[],
+        total_cost=0.0,
+    )
+
+
 def score_pairs(
     *,
     run_dir: Path,
     base_records: list[dict[str, Any]],
-    adapter: MockAdapter | LiveProviderAdapter,
+    adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter,
     max_usd: float = 0.0,
 ) -> PairEvaluation:
     """Score both members of every saved pair against their shared key contract.
@@ -392,7 +510,7 @@ def score_pairs(
     reused from the main evaluation so the pair contract is checked against the
     exact response already scored, not a second simulated call.
     """
-    label = "MOCK" if isinstance(adapter, MockAdapter) else "LIVE"
+    label = _adapter_label(adapter)
     manifest_path = run_dir / "manifest.json"
     if not manifest_path.is_file():
         return PairEvaluation(
@@ -457,7 +575,7 @@ def score_pairs(
             raise ProviderError(
                 "budget_exceeded", "Estimated spend would exceed the configured cap."
             )
-        response = adapter.answer(variant_task, index=index)
+        response = _answer_task(adapter, variant_task, run_dir=run_dir, index=index)
         state = score_response(variant_task, response)
         total_cost += response.estimated_cost_usd
         if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
@@ -467,7 +585,11 @@ def score_pairs(
             response,
             state,
             label=label,
-            prompt=build_prompt(variant_task),
+            prompt=(
+                build_local_prompt(variant_task.question)
+                if isinstance(adapter, LocalLlamaServerAdapter)
+                else build_prompt(variant_task)
+            ),
         )
         responses.append(variant_record)
 

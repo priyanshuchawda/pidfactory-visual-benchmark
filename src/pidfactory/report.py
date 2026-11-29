@@ -120,7 +120,7 @@ def _pair_details(eval_dirs: list[Path]) -> tuple[str, dict[str, Any] | None]:
 
 _UNTESTED_CLAIMS = (
     "No human visual sign-off of rendered diagrams has been recorded.",
-    "No live provider model was called; all evaluation labels are MOCK and spend is USD 0.00.",
+    "No live provider model was called.",
     "No independent machine-vision proof of rendered geometry exists; automated SVG/PNG checks are structural only.",
     "No ISO, ISA or DEXPI standard compliance, process-safety or industrial-deployment claim is made.",
     "Difficulty factors are a structural proxy derived from the synthetic graph, not calibrated human or model difficulty.",
@@ -188,6 +188,37 @@ def build_report(run_dir: Path, *, eval_dirs: list[Path], out_dir: Path | None =
     metrics_html = _metrics_rows(metrics_list)
     if not metrics_html:
         metrics_html = "<tr><td colspan='9'>No evaluation artifacts found.</td></tr>"
+    labels = sorted({str(item.get("label", "")) for item in metrics_list})
+    is_mock_only = bool(labels) and labels == ["MOCK"]
+    real_models = sorted(
+        {
+            str(item.get("model"))
+            for item in metrics_list
+            if item.get("label") in {"LOCAL", "LIVE"} and item.get("model")
+        }
+    )
+    if is_mock_only:
+        evaluation_banner = (
+            "<strong>MOCK DATA / OFFLINE DEMO.</strong> No real multimodal models were "
+            "evaluated in this run. Mock labels below are deterministic fake responses "
+            "used only to exercise the scoring pipeline."
+        )
+    elif real_models:
+        evaluation_banner = (
+            "<strong>REAL MODEL INFERENCE.</strong> Evaluation rows are individually "
+            "labeled LOCAL or LIVE; inspect model-specific evidence and sample sizes."
+        )
+    else:
+        evaluation_banner = "<strong>NO MODEL EVALUATION ARTIFACTS.</strong>"
+    untested_claims = list(_UNTESTED_CLAIMS)
+    if not real_models:
+        untested_claims.insert(1, "No real multimodal model was evaluated in this run.")
+    else:
+        untested_claims.insert(
+            1, "No remote paid-provider evaluation was performed unless a row is labeled LIVE."
+        )
+    if any(item.get("label") == "MOCK" for item in metrics_list):
+        untested_claims.append("MOCK scores are deterministic pipeline checks, not model results.")
 
     body = f"""<!doctype html>
 <html lang="en">
@@ -207,8 +238,7 @@ code {{ background: #f1f5f9; padding: 0.1rem 0.3rem; }}
 <body>
 <h1>PIDFactory visual benchmark report</h1>
 <div class="banner">
-<strong>MOCK DATA / OFFLINE DEMO.</strong> No real multimodal models were evaluated in this run.
-Mock labels below are deterministic fake responses used only to exercise the scoring pipeline.
+{evaluation_banner}
 </div>
 <h2>Run summary</h2>
 <ul>
@@ -229,12 +259,12 @@ Mock labels below are deterministic fake responses used only to exercise the sco
 <table><tr><th>Code</th><th>Count</th></tr>
 {"".join(f"<tr><td><code>{html.escape(str(code))}</code></td><td>{number}</td></tr>" for code, number in sorted(counts.get("reject_reason_counts", {}).items()))}
 </table>
-<h2>Evaluation (all rows are MOCK unless explicitly labeled LIVE)</h2>
+<h2>Evaluation (each row is labeled by execution mode)</h2>
 <table>
 <tr><th>Label</th><th>Model</th><th>Scored</th><th>Accuracy</th><th>Macro family</th><th>Abstain</th><th>Invalid</th><th>Request error</th><th>Cost USD</th></tr>
 {metrics_html}
 </table>
-<h2>Paired scoring contract (mock only)</h2>
+<h2>Paired scoring contract</h2>
 <p class="small">Layout pairs require an equal answer; topology counterfactuals require a different answer.</p>
 <table>
 <tr><th>Pair</th><th>Type</th><th>Expected</th><th>Predicted</th><th>Both correct</th><th>Strict pair correct</th></tr>
@@ -270,11 +300,11 @@ They are <strong>not</strong> engineering designs, and no claim of industrial sa
 standard certification, or operational validity is made. Line styles, glyphs and
 legend are project-owned conventions. Signal lines never create process paths.
 Automated geometry checks cannot certify human legibility; manual visual audit of
-representative images is still required. Mock scores are NOT model results.
+representative images is still required. Mock scores are pipeline checks, not model results.
 </p>
 <h3>Untested / unimplemented claims</h3>
 <ul>
-{"".join(f"<li>{html.escape(claim)}</li>" for claim in _UNTESTED_CLAIMS)}
+{"".join(f"<li>{html.escape(claim)}</li>" for claim in untested_claims)}
 </ul>
 <p class="small">Report generated locally from saved artifacts; no network access or credentials are used.</p>
 </body>
@@ -283,9 +313,7 @@ representative images is still required. Mock scores are NOT model results.
     (report_dir / "index.html").write_text(body, encoding="utf-8")
 
     summary = {
-        "label": "MOCK"
-        if metrics_list and all(item.get("label") == "MOCK" for item in metrics_list)
-        else "MIXED",
+        "label": labels[0] if len(labels) == 1 else "MIXED" if labels else "NONE",
         "manifest_counts": counts,
         "diversity": diversity,
         "family_quota": quota,
@@ -293,7 +321,7 @@ representative images is still required. Mock scores are NOT model results.
         "pair_metrics": pair_metrics,
         "difficulty_proxy": difficulty_proxy,
         "shortcut_screen": shortcut,
-        "untested_or_unimplemented_claims": list(_UNTESTED_CLAIMS),
+        "untested_or_unimplemented_claims": untested_claims,
         "metrics": metrics_list,
         "tasks": [
             {
@@ -305,7 +333,8 @@ representative images is still required. Mock scores are NOT model results.
             }
             for task in tasks
         ],
-        "real_models_evaluated": 0,
+        "real_models_evaluated": len(real_models),
+        "real_model_names": real_models,
     }
     (report_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=2),

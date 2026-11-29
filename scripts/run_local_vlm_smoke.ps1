@@ -1,0 +1,113 @@
+param(
+    [Parameter(Mandatory = $true)][string]$Run,
+    [Parameter(Mandatory = $true)][string]$Output,
+    [Parameter(Mandatory = $true)][string]$ModelFile,
+    [Parameter(Mandatory = $true)][string]$Mmproj,
+    [Parameter(Mandatory = $true)][string[]]$TaskIds,
+    [string]$LlamaServer = "llama-server",
+    [string]$GpuDevice = "Vulkan0",
+    [int]$GpuLayers = 99,
+    [int]$ContextSize = 2048
+)
+
+$ErrorActionPreference = "Stop"
+$outputPath = [System.IO.Path]::GetFullPath($Output)
+New-Item -ItemType Directory -Force -Path $outputPath | Out-Null
+$stdoutPath = Join-Path $outputPath "cli.stdout.txt"
+$stderrPath = Join-Path $outputPath "cli.stderr.txt"
+$samplePath = Join-Path $outputPath "resource_samples.csv"
+$summaryPath = Join-Path $outputPath "resource_summary.json"
+$uv = (Get-Command uv -ErrorAction Stop).Source
+
+$argumentList = @(
+    "run", "pidfactory", "evaluate", "--run", $Run, "--provider", "local",
+    "--model-file", $ModelFile, "--mmproj", $Mmproj,
+    "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
+    "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
+    "--out", $outputPath, "--no-pairs"
+)
+foreach ($taskId in $TaskIds) {
+    $argumentList += @("--task-id", $taskId)
+}
+
+$process = Start-Process -FilePath $uv -ArgumentList $argumentList `
+    -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow `
+    -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+$samples = [System.Collections.Generic.List[object]]::new()
+
+while (-not $process.HasExited) {
+    $process.Refresh()
+    $servers = @(Get-Process -Name "llama-server" -ErrorAction SilentlyContinue)
+    $gpuUtil = 0.0
+    $gpuEnginePeak = 0.0
+    $gpuEngines = [System.Collections.Generic.List[object]]::new()
+    $sharedBytes = 0.0
+    $workingSet = 0.0
+    $privateBytes = 0.0
+    $serverIds = @($servers | ForEach-Object { $_.Id })
+    foreach ($server in $servers) {
+        $workingSet += [double]$server.WorkingSet64
+        $privateBytes += [double]$server.PrivateMemorySize64
+        $instancePattern = "pid_$($server.Id)_"
+        $engine = Get-Counter '\GPU Engine(*)\Utilization Percentage' `
+            -ErrorAction SilentlyContinue
+        if ($engine) {
+            foreach ($counter in $engine.CounterSamples | Where-Object { $_.Path -match $instancePattern }) {
+                $value = [double]$counter.CookedValue
+                $gpuUtil += $value
+                $gpuEnginePeak = [math]::Max($gpuEnginePeak, $value)
+                $gpuEngines.Add([pscustomobject]@{
+                    counter_path = $counter.Path
+                    utilization_percent = [math]::Round($value, 3)
+                })
+            }
+        }
+        $memory = Get-Counter '\GPU Process Memory(*)\Shared Usage' `
+            -ErrorAction SilentlyContinue
+        if ($memory) {
+            $sharedBytes += [double](
+                $memory.CounterSamples |
+                    Where-Object { $_.Path -match $instancePattern } |
+                    Measure-Object -Property CookedValue -Sum
+            ).Sum
+        }
+    }
+    $cpuUtilization = $null
+    $cpu = Get-Counter '\Processor(_Total)\% Processor Time' -ErrorAction SilentlyContinue
+    if ($cpu -and $cpu.CounterSamples.Count -gt 0) {
+        $cpuUtilization = [math]::Round([double]$cpu.CounterSamples[0].CookedValue, 3)
+    }
+    $samples.Add([pscustomobject]@{
+        utc = [DateTime]::UtcNow.ToString("o")
+        evaluation_pid = $process.Id
+        server_pids = ($serverIds -join ";")
+        gpu_engine_activity_sum_percentage_points = [math]::Round($gpuUtil, 3)
+        gpu_engine_peak_instance_utilization_percent = [math]::Round($gpuEnginePeak, 3)
+        gpu_engine_instances_json = ConvertTo-Json -InputObject @($gpuEngines) -Compress -Depth 3
+        gpu_shared_memory_bytes = [math]::Round($sharedBytes)
+        cpu_total_utilization_percent = $cpuUtilization
+        server_working_set_bytes = [math]::Round($workingSet)
+        server_private_bytes = [math]::Round($privateBytes)
+        system_available_memory_bytes = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
+    })
+    Start-Sleep -Seconds 1
+}
+$process.WaitForExit()
+$samples | Export-Csv -Encoding utf8 -Path $samplePath
+$summary = [pscustomobject]@{
+    evaluation_exit_code = $process.ExitCode
+    samples = $samples.Count
+    gpu_activity_samples = @($samples | Where-Object { $_.gpu_engine_activity_sum_percentage_points -gt 0 }).Count
+    peak_gpu_engine_activity_sum_percentage_points = ($samples | Measure-Object gpu_engine_activity_sum_percentage_points -Maximum).Maximum
+    peak_single_gpu_engine_utilization_percent = ($samples | Measure-Object gpu_engine_peak_instance_utilization_percent -Maximum).Maximum
+    peak_gpu_shared_memory_bytes = ($samples | Measure-Object gpu_shared_memory_bytes -Maximum).Maximum
+    peak_server_working_set_bytes = ($samples | Measure-Object server_working_set_bytes -Maximum).Maximum
+    peak_server_private_bytes = ($samples | Measure-Object server_private_bytes -Maximum).Maximum
+    minimum_system_available_memory_bytes = ($samples | Measure-Object system_available_memory_bytes -Minimum).Minimum
+    resource_samples_file = "resource_samples.csv"
+    cli_stdout_file = "cli.stdout.txt"
+    cli_stderr_file = "cli.stderr.txt"
+}
+$summary | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -Path $summaryPath
+Write-Output ($summary | ConvertTo-Json -Compress)
+exit $process.ExitCode

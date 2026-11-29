@@ -24,6 +24,7 @@ from pidfactory.evaluate import (
     MockAdapter,
     evaluate_tasks,
 )
+from pidfactory.local_vlm import LocalLlamaServerAdapter
 from pidfactory.oracle import question_spec_from_task
 from pidfactory.report import build_report
 from pidfactory.reviewpack import build_review_pack
@@ -270,18 +271,60 @@ def evaluate(
     run: Path = typer.Option(Path("runs/sample"), "--run"),
     provider: str = typer.Option("mock", "--provider"),
     model: str = typer.Option("", "--model"),
+    model_revision: str = typer.Option(
+        "52d6c8ffea26cc873ac5ad116f8631268d7eb503", "--model-revision"
+    ),
+    model_file: Path | None = typer.Option(None, "--model-file"),
+    mmproj: Path | None = typer.Option(None, "--mmproj"),
+    llama_server: Path | None = typer.Option(None, "--llama-server"),
+    gpu_device: str = typer.Option("Vulkan0", "--gpu-device"),
+    gpu_layers: int = typer.Option(99, "--gpu-layers", min=1),
+    context_size: int = typer.Option(2048, "--context-size", min=512),
+    request_timeout: float = typer.Option(300.0, "--request-timeout", min=1.0),
+    task_id: list[str] = typer.Option([], "--task-id"),
+    include_pairs: bool = typer.Option(True, "--pairs/--no-pairs"),
     out: Path | None = typer.Option(None, "--out"),
     allow_network: bool = typer.Option(False, "--allow-network"),
     allow_spend: bool = typer.Option(False, "--allow-spend"),
     max_usd: float = typer.Option(0.0, "--max-usd", min=0.0),
     show_answers: bool = typer.Option(False, "--show-answers"),
 ) -> None:
-    """Score tasks through the real pipeline; provider mock is the offline default."""
+    """Score tasks; mock is default, while local runs use offline loopback inference."""
     try:
         tasks = load_tasks(run)
+        if task_id:
+            by_id = {task.task_id: task for task in tasks}
+            missing = sorted(set(task_id) - set(by_id))
+            if missing:
+                raise PidfactoryError(
+                    "evaluation_task_missing",
+                    "Requested task ID is not in this run.",
+                    {"task_ids": missing},
+                )
+            if len(task_id) != len(set(task_id)):
+                raise PidfactoryError("duplicate_task_id", "Specify each --task-id only once.")
+            tasks = [by_id[value] for value in task_id]
         eval_dir = out or (run / "evaluations" / provider)
         if provider == "mock":
-            adapter: MockAdapter | LiveProviderAdapter = MockAdapter()
+            adapter: MockAdapter | LiveProviderAdapter | LocalLlamaServerAdapter = MockAdapter()
+        elif provider == "local":
+            if model_file is None or mmproj is None:
+                raise PidfactoryError(
+                    "local_model_paths_required",
+                    "Local inference requires --model-file and --mmproj paths.",
+                )
+            adapter = LocalLlamaServerAdapter(
+                executable=llama_server or "llama-server",
+                model_path=model_file,
+                mmproj_path=mmproj,
+                log_path=eval_dir / "llama-server.log",
+                device=gpu_device,
+                gpu_layers=gpu_layers,
+                context_size=context_size,
+                request_timeout=request_timeout,
+                model_name=model or "Qwen3-VL-2B-Instruct-Q4_K_M",
+                model_revision=model_revision,
+            )
         else:
             adapter = LiveProviderAdapter(
                 provider=provider,
@@ -290,13 +333,18 @@ def evaluate(
                 allow_spend=allow_spend,
                 max_usd=max_usd,
             )
-        result: EvaluationResult = evaluate_tasks(
-            tasks,
-            out_dir=eval_dir,
-            adapter=adapter,
-            run_dir=run,
-            max_usd=max_usd,
-        )
+        try:
+            result: EvaluationResult = evaluate_tasks(
+                tasks,
+                out_dir=eval_dir,
+                adapter=adapter,
+                run_dir=run,
+                max_usd=max_usd,
+                include_pairs=include_pairs,
+            )
+        finally:
+            if isinstance(adapter, LocalLlamaServerAdapter):
+                adapter.close()
         pair_metrics = result.metrics["pairs"]
         console.print(
             f"Evaluation label={result.metrics['label']} model={result.metrics['model']} "
