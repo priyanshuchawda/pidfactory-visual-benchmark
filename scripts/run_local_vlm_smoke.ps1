@@ -56,7 +56,7 @@ if ($null -ne $TotalTimeoutSeconds) {
 }
 
 $process = Start-Process -FilePath $uv -ArgumentList $argumentList `
-    -WorkingDirectory (Get-Location).Path -PassThru -NoNewWindow `
+    -WorkingDirectory (Get-Location).Path -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 $samples = [System.Collections.Generic.List[object]]::new()
 
