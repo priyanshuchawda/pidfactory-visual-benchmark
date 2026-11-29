@@ -15,6 +15,7 @@ param(
     [int]$GpuLayers = 99,
     [int]$ContextSize = 2048,
     [int]$ImageMinTokens = 1024,
+    [int]$MtmdBatchMaxTokens = 1024,
     [double]$Temperature = 0.0,
     [int]$SamplingSeed = 42,
     [int]$MaxTokens = 96,
@@ -39,7 +40,8 @@ $argumentList = @(
     "--model-file", $ModelFile, "--mmproj", $Mmproj,
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
-    "--image-min-tokens", "$ImageMinTokens", "--temperature", "$Temperature",
+    "--image-min-tokens", "$ImageMinTokens", "--mtmd-batch-max-tokens", "$MtmdBatchMaxTokens",
+    "--temperature", "$Temperature",
     "--sampling-seed", "$SamplingSeed", "--max-tokens", "$MaxTokens",
     "--out", $outputPath
 )
@@ -83,7 +85,7 @@ while (-not $process.HasExited) {
                 $gpuEnginePeak = [math]::Max($gpuEnginePeak, $value)
                 $gpuEngines.Add([pscustomobject]@{
                     counter_path = $counter.Path
-                    utilization_percent = [math]::Round($value, 3)
+                    raw_counter_cooked_value = [math]::Round($value, 3)
                 })
             }
         }
@@ -106,8 +108,8 @@ while (-not $process.HasExited) {
         utc = [DateTime]::UtcNow.ToString("o")
         evaluation_pid = $process.Id
         server_pids = ($serverIds -join ";")
-        gpu_engine_activity_sum_percentage_points = [math]::Round($gpuUtil, 3)
-        gpu_engine_peak_instance_utilization_percent = [math]::Round($gpuEnginePeak, 3)
+        gpu_engine_cooked_value_sum = [math]::Round($gpuUtil, 3)
+        gpu_engine_max_raw_counter_value = [math]::Round($gpuEnginePeak, 3)
         gpu_engine_instances_json = ConvertTo-Json -InputObject @($gpuEngines) -Compress -Depth 3
         gpu_shared_memory_bytes = [math]::Round($sharedBytes)
         cpu_total_utilization_percent = $cpuUtilization
@@ -122,9 +124,9 @@ $samples | Export-Csv -Encoding utf8 -Path $samplePath
 $summary = [pscustomobject]@{
     evaluation_exit_code = $process.ExitCode
     samples = $samples.Count
-    gpu_activity_samples = @($samples | Where-Object { $_.gpu_engine_activity_sum_percentage_points -gt 0 }).Count
-    peak_gpu_engine_activity_sum_percentage_points = ($samples | Measure-Object gpu_engine_activity_sum_percentage_points -Maximum).Maximum
-    peak_single_gpu_engine_utilization_percent = ($samples | Measure-Object gpu_engine_peak_instance_utilization_percent -Maximum).Maximum
+    gpu_activity_samples = @($samples | Where-Object { $_.gpu_engine_cooked_value_sum -gt 0 }).Count
+    peak_gpu_engine_cooked_value_sum = ($samples | Measure-Object gpu_engine_cooked_value_sum -Maximum).Maximum
+    max_single_gpu_engine_raw_counter_value = ($samples | Measure-Object gpu_engine_max_raw_counter_value -Maximum).Maximum
     peak_gpu_shared_memory_bytes = ($samples | Measure-Object gpu_shared_memory_bytes -Maximum).Maximum
     peak_server_working_set_bytes = ($samples | Measure-Object server_working_set_bytes -Maximum).Maximum
     peak_server_private_bytes = ($samples | Measure-Object server_private_bytes -Maximum).Maximum
@@ -136,3 +138,4 @@ $summary = [pscustomobject]@{
 $summary | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -Path $summaryPath
 Write-Output ($summary | ConvertTo-Json -Compress)
 exit $process.ExitCode
+

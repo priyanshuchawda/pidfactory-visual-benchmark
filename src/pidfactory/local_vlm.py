@@ -141,6 +141,7 @@ class LocalLlamaServerAdapter:
         weight_quantization: str,
         projector_quantization: str,
         image_min_tokens: int = 1024,
+        mtmd_batch_max_tokens: int = 1024,
         temperature: float = 0.0,
         seed: int = 42,
         max_tokens: int = 96,
@@ -175,9 +176,10 @@ class LocalLlamaServerAdapter:
                 "quantization_provenance_required",
                 "Local evaluation requires explicit weight and projector quantization labels.",
             )
-        if max_tokens < 1 or image_min_tokens < 1:
+        if max_tokens < 1 or image_min_tokens < 1 or mtmd_batch_max_tokens < 1:
             raise ProviderError(
-                "local_settings_invalid", "max_tokens and image_min_tokens must be positive."
+                "local_settings_invalid",
+                "max_tokens, image_min_tokens, and mtmd_batch_max_tokens must be positive.",
             )
         self.cpu_only = cpu_only
         self.device = device
@@ -195,6 +197,7 @@ class LocalLlamaServerAdapter:
         self.weight_quantization = weight_quantization
         self.projector_quantization = projector_quantization
         self.image_min_tokens = image_min_tokens
+        self.mtmd_batch_max_tokens = mtmd_batch_max_tokens
         self.generation_settings = {
             "temperature": temperature,
             "seed": seed,
@@ -243,6 +246,7 @@ class LocalLlamaServerAdapter:
             "cpu_only": self.cpu_only,
             "context_size": self.context_size,
             "image_min_tokens": self.image_min_tokens,
+            "mtmd_batch_max_tokens": self.mtmd_batch_max_tokens,
             **self.generation_settings,
             "reasoning": "disabled; no chain-of-thought retained",
             "network_policy": "offline; server binds to 127.0.0.1 only",
@@ -285,6 +289,8 @@ class LocalLlamaServerAdapter:
             "1",
             "--image-min-tokens",
             str(self.image_min_tokens),
+            "--mtmd-batch-max-tokens",
+            str(self.mtmd_batch_max_tokens),
             "--reasoning",
             "off",
             "--verbose",
