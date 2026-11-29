@@ -1,5 +1,7 @@
 # Local VLM evaluation: first smoke run
 
+The follow-up nine-question 2B versus 4B comparison, including per-question predictions, answer-key scoring, pair results, retries, hardware telemetry and artifact hashes, is documented in [M19.2 Local VLM Comparison](MODEL_COMPARISON_M19_2.md). Those results are a small development sample and do not represent a reliable model ranking. The 4B run experienced three Vulkan device-loss request failures on its first attempt; error-only resume preserved successful requests and recovered two main questions.
+
 ## Status and scope
 
 This records one real, offline local inference run with Qwen3-VL-2B-Instruct. The run is a smoke test, not a reliable estimate of general model ability. Three frozen questions were sent once each, with no pair requests, prompt tuning, cloud inference, or API expenditure. The validated source run was `runs/m14_main42`; source manifest SHA-256: `e57f90f32cbab9c58d41c0a7d0fac3881ea4beb7116515a008ba7f4140d2c4dd`.
