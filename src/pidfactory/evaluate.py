@@ -390,6 +390,12 @@ def evaluate_tasks(
     total_timeout_seconds: float | None = None,
 ) -> EvaluationResult:
     """Evaluate tasks and persist provider-labeled, reproducible artifacts."""
+    task_ids = [task.task_id for task in tasks]
+    if len(task_ids) != len(set(task_ids)):
+        raise ProviderError(
+            "evaluation_duplicate_task_id",
+            "Each selected evaluation task must have a unique task ID.",
+        )
     if total_timeout_seconds is not None and total_timeout_seconds <= 0:
         raise ProviderError("evaluation_timeout_invalid", "Total time budget must be positive.")
     out_dir.mkdir(parents=True, exist_ok=True)

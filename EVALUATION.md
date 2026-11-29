@@ -28,19 +28,31 @@ answer(image_path, question, response_schema, generation_settings)
 - Use low randomness (e.g. temperature 0 where API permits) with recorded sampling settings. Note nondeterminism may remain; repeat limited samples if measuring stability.
 - Cache by stable content hash: provider, model/version, prompt version, image hash, question hash and generation parameters. Never reuse cache across different image bytes.
 
-### M19 local VLM direction (owner requested)
+### M19 local VLM direction and current baseline
 
-Prioritize an offline local vision-language model on the owner's Intel Iris Xe
-system for the first real-model smoke evaluation. The reported Core i7-1255U,
-Iris Xe, and Vulkan/llama.cpp route are owner-provided environment details and
-must be checked on the actual machine before selecting a backend or model. No
-model, quantization, vision projector, or GPU-offload level is yet verified.
-Before scoring, record model revision/license, quantization, backend/build,
-whether image encoding and weight layers actually use the GPU, peak system and
-shared-GPU memory, context/image settings, latency, and exact prompt inputs.
-Start with a small smoke set spanning all nine families and pair conditions;
-scale only after request isolation and scoring are verified. Model rankings and
-published general benchmark numbers are hypotheses, not PIDFactory results.
+M19.1 verified an offline Qwen3-VL-2B-Instruct Q4_K_M run on the owner's Intel
+Iris Xe through llama.cpp Vulkan. Its three-question smoke result is recorded in
+`docs/LOCAL_VLM_EVALUATION.md`; it is not a population-level capability estimate.
+The M19.2 comparison protocol freezes nine main questions (one per family) and
+two pair variants in `docs/evidence/m19_2/frozen_comparison.json` before new
+model outputs are examined. That selection is a small development comparison,
+not a holdout leaderboard.
+
+Local adapters implement the provider-neutral `ModelProvider` boundary. The
+request contains only validated PNG bytes, question, answer schema and
+generation settings. Evaluation outputs are written incrementally and can be
+resumed only when model provenance, image hashes, question/prompt/schema,
+pair selection and generation settings exactly match the frozen manifest.
+`not_run`, request errors, abstentions, invalid responses and incorrect answers
+remain separate scoring states. Model revisions, weight/projector quantization
+and file hashes must be explicit for every local model; do not carry provenance
+defaults from a different model.
+
+GPU evidence must distinguish requested device, enumerated device, offloaded
+language-model layers, multimodal backend, GPU activity, and CPU/shared-memory
+work. Layer offload or GPU enumeration alone does not prove every inference
+operation executed on the GPU. Model rankings and published general benchmark
+numbers are hypotheses, not PIDFactory results.
 
 Keep the provider boundary offline by default and send only the validated PNG
 bytes, question, response schema, and generation settings. Do not transmit

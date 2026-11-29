@@ -114,8 +114,11 @@ def test_mock_evaluation_writes_labeled_metrics_and_all_states(
 ) -> None:
     case = make_rendered_case(PatternId.TRANSFER, 42, 0)
     task = _task(case)
+    repeated_tasks = [
+        task.model_copy(update={"task_id": f"{task.task_id}-{index}"}) for index in range(5)
+    ]
     result = evaluate_tasks(
-        [task] * 5,
+        repeated_tasks,
         out_dir=tmp_path / "eval",
         adapter=MockAdapter(),
         run_dir=tmp_path,

@@ -93,3 +93,17 @@ Detailed local artifacts are under `runs/m19_local_smoke_v2/` (ignored from Git 
 | `runs/m19_local_smoke_v2/resource_samples.csv` | `7488fb213bee1157332464f46f3c5a8f7de5d0574e6c092d9d33998d279db5de` |
 
 The source run was generated on 2026-11-29. The test suite was not rerun for this documentation update. The focused local adapter suite and selective evaluation/report checks had previously passed before this evidence closure; updated scoring-denominator assertions receive a focused rerun as part of this change. Full release acceptance, M15 independent blind review, human/domain expert review, CPU-vs-GPU comparison and broad model evaluation remain open. No paid model calls were made.
+## M19.2 comparison protocol and resumable runs
+
+The working adapter is llama.cpp `llama-server`, bound to IPv4 loopback and launched in offline mode. `ModelProvider` defines the provider-neutral boundary. A local adapter must receive only the validated PNG bytes, question, typed response schema and generation settings; benchmark tasks, answers, graph data and oracle programs remain in the scoring process.
+
+Before inference, freeze the selected task and pair-variant IDs and image SHA-256 values. M19.2 selection is recorded in `docs/evidence/m19_2/frozen_comparison.json`. Main and selected pair-variant responses are appended and flushed individually. Resume requires the frozen input manifest to match exactly, including model identity/revision, model and projector hashes, prompt and schema hashes, generation settings and selected pairs. A changed fingerprint is rejected. Requests not launched because the total time budget expired remain `not_run` and can be attempted by a compatible resume. Completed responses, including abstentions and request errors, are not silently repeated.
+
+Example for an explicit model and frozen task selection:
+
+```powershell
+.\scripts\run_local_vlm_smoke.ps1 -Run runs/m14_main42 -Output runs/m19_compare/model -ModelFile $env:PIDFACTORY_MODEL -Mmproj $env:PIDFACTORY_MMPROJ -TaskIds t-... -ModelName Qwen/org-model -ModelRevision <hub-commit> -WeightQuantization Q4_K_M -ProjectorQuantization Q8_0 -PairIds pair-layout-002 -TotalTimeoutSeconds 1500
+```
+
+Do not treat the wrapper's successful process exit as evidence of correct answers. Inspect response records and scoring denominators. Local inference uses no paid API budget.
+
