@@ -1,5 +1,7 @@
 # Execution plan
 
+> Historical execution record. See [current checkpoint and remaining work](handoff/WORK_PLAN.md) and [release matrix](handoff/TEST_RELEASE.md). Checkbox status below is not a current release signoff.
+
 ## Guiding constraints
 
 1. Read every spec before editing — completed 2026-11-23.

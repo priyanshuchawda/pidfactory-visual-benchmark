@@ -4,6 +4,14 @@ Deterministic, graph-grounded P&ID **visual benchmark generator** for synthetic 
 
 > **Safety:** These are original synthetic schematics for benchmarking. They are **not** engineering designs and make no claim of industrial safety, standards certification, or operational validity.
 
+## Start here — contributors and AI agents
+
+Current implementation checkpoint: M19.3 (`f66edd6`, `feature/m18-compositional-grammar`). The owner paused coding; documentation is the handoff. **M19.3 input conditions are implemented, but matched inference has not run** (memory guard blocked the 4B run). Independent blind review and final release acceptance remain pending.
+
+Read the [handoff index](docs/handoff/README.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
+
+Windows is the original measured environment. Fedora, Arch and other platforms should add separate OS-specific launchers/configuration and reports; preserve the existing Windows workflows and historical data. Python 3.13 and uv are the shared baseline. The source run under ignored `runs/` is not guaranteed to exist in a clone; retrieve exact historical artifacts from the owner before reproducing frozen experiments. The current package metadata declares a proprietary license; publication requires owner approval.
+
 ## Quick start (Windows PowerShell)
 
 Verified with Python 3.13.17, uv 0.13.9, Windows 11, and the versions in `uv.lock`:
@@ -70,7 +78,7 @@ Structured failures are printed as JSON with a stable `error.code` and a nonzero
 
 ## Benchmark design
 
-- Six synthetic pattern families: transfer, split/merge, bypass, measurement/control, exchanger bypass, and explicit line crossing.
+- Six legacy synthetic pattern families: transfer, split/merge, bypass, measurement/control, exchanger bypass, and explicit line crossing.
 - Typed semantic graph with separate process, measurement and signal edge classes. A crossing coordinate is **not** a junction.
 - Industrial scope is deliberately limited: see [engineering reference and gaps](docs/ENGINEERING_REFERENCE.md) and the [machine-readable rule registry](docs/RULE_TRACEABILITY.json). Current motifs use simplified project-owned symbols; they are not DEXPI exports or ISO/ISA-conforming engineering drawings.
 - Grammar expansion is opt-in: `legacy_v1` preserves the original six motifs and five operators; `expanded_v2` adds multi-stage and asymmetric parallel-equipment graphs, a stage-insertion rewrite, shortest-route counts and branch-length comparison questions. See [M18 grammar expansion](docs/GRAMMAR_EXPANSION.md) and the recorded graph-only comparison.
@@ -132,7 +140,7 @@ uv run pidfactory evaluate --run runs/sample --provider local `
   --model-file $env:PIDFACTORY_MODEL --mmproj $env:PIDFACTORY_MMPROJ `
   --llama-server llama-server --gpu-device Vulkan0 --gpu-layers 99 `
   --context-size 2048 --task-id <validated-task-id> --pair-id <pair-id> `
-  --resume --total-timeout-seconds 600 `
+  --total-timeout-seconds 600 `
   --out runs/sample/evaluations/local
 ```
 
@@ -152,7 +160,7 @@ Without all three flags, the command fails before any network call with `live_pr
 - Historical automated evidence and the measured fast test tier are recorded in [validation evidence](docs/VALIDATION_EVIDENCE.md); targeted local VLM regression results are recorded in the M19 evaluation report.
 - A contact sheet for one image per pattern is generated for human audit. The coding agent could not view images directly in this environment, so **human visual sign-off is still required**; automated geometry and raster QA passed but do not certify legibility.
 - pyDEXPI is permitted by the owner (`docs/DECISIONS.md`, ADR-001) but is not bundled: the current deterministic, project-owned graph format already satisfies the P0/P1 requirements.
-- Cloud model adapters, cost cache, human domain-review coverage, and standards certification are not implemented or claimed. One local VLM adapter has a small real smoke result; it is not a leaderboard or broad model evaluation.
+- Cloud model adapters, human/domain-review coverage, and standards certification are not implemented or claimed. Local VLM smoke and small 2B/4B comparisons are recorded, including initial GPU errors and retries; they are not a leaderboard. The M19.3 matched experiment is frozen but not executed.
 
 ## Repository layout
 

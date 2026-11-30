@@ -1,5 +1,7 @@
 # CLI contract, cross-platform execution and verifiable acceptance tests
 
+> Historical CLI design/acceptance contract; the CLI is now implemented. Use [current README](README.md), [evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), current `pidfactory --help`, and [release matrix](docs/handoff/TEST_RELEASE.md) for current commands. Full tests are release gates, not routine per-edit commands; local VLM support is implemented but cloud providers remain unavailable.
+
 The **real** project built by the agent must expose `pidfactory` and `python -m pidfactory` entry points. This document is a contract for the coding agent; commands below will **not run from this handoff pack alone**.
 
 ## 1. CLI syntax and desired behavior

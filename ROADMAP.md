@@ -1,5 +1,7 @@
 # Agent implementation roadmap and prioritization
 
+> Historical P0–P3 planning document. Current M19.3 checkpoint, remaining milestones and open gates: [docs/handoff/WORK_PLAN.md](docs/handoff/WORK_PLAN.md). Do not repeat completed work or treat historical dates as current verification.
+
 **Hackathon timeline:** public event lists submission deadline **December 6, 2026** and finale December 20. Current research date Nov 23, 2026. Verify organizer portal for any updates. Timebox strictly; don't trade away valid P0 task evidence for unproven advanced features.
 
 ## P0 — Functional, completely offline vertical slice (must complete first)
