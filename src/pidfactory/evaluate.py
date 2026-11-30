@@ -21,11 +21,14 @@ from pidfactory.local_vlm import (
     build_local_prompt,
 )
 from pidfactory.model_io import (
+    INPUT_CONDITION_CONTRACT_VERSION,
+    InputCondition,
     ModelFacingRequest,
     ModelProvider,
     ProviderResponse,
     image_input_evidence,
     model_request_for_task,
+    neutral_graph_evidence,
 )
 from pidfactory.oracle import (
     AnswerType,
@@ -158,6 +161,8 @@ def _answer_task(
         generation_settings=getattr(
             adapter, "generation_settings", {"temperature": 0.0, "seed": 42, "max_tokens": 96}
         ),
+        input_condition=getattr(adapter, "input_condition", InputCondition.IMAGE_QUESTION),
+        prompt_version=getattr(adapter, "prompt_version", LOCAL_PROMPT_VERSION),
     )
     original_timeouts = {
         name: getattr(adapter, name)
@@ -244,9 +249,27 @@ class EvaluationResult:
     metrics: dict[str, Any]
 
 
-def _prompt_for_adapter(adapter: EvaluationAdapter, task: BenchmarkTask) -> str:
+def _prompt_for_adapter(
+    adapter: EvaluationAdapter, task: BenchmarkTask, *, run_dir: Path | None = None
+) -> str:
     if adapter.label == "LOCAL":
-        return build_local_prompt(task.question)
+        condition = getattr(adapter, "input_condition", InputCondition.IMAGE_QUESTION)
+        graph_evidence = None
+        if condition == InputCondition.GRAPH_QUESTION:
+            if run_dir is None:
+                raise ProviderError(
+                    "graph_evidence_path_missing", "Graph condition requires run data."
+                )
+            graph = json.loads(
+                (run_dir / "graphs" / f"{task.diagram_id}.json").read_text(encoding="utf-8")
+            )
+            graph_evidence = neutral_graph_evidence(graph)
+        return build_local_prompt(
+            task.question,
+            input_condition=condition,
+            prompt_version=getattr(adapter, "prompt_version", LOCAL_PROMPT_VERSION),
+            graph_evidence=graph_evidence,
+        )
     return build_prompt(task)
 
 
@@ -316,7 +339,7 @@ def _select_pair_inputs(
 
 
 def _not_run_record(
-    task: BenchmarkTask, *, adapter: EvaluationAdapter, label: str
+    task: BenchmarkTask, *, adapter: EvaluationAdapter, label: str, run_dir: Path
 ) -> dict[str, Any]:
     response = ProviderResponse(
         raw_response="",
@@ -329,7 +352,7 @@ def _not_run_record(
         response,
         ScoreState.NOT_RUN,
         label=label,
-        prompt=_prompt_for_adapter(adapter, task),
+        prompt=_prompt_for_adapter(adapter, task, run_dir=run_dir),
     )
 
 
@@ -418,22 +441,25 @@ def evaluate_tasks(
         adapter, "generation_settings", {"temperature": 0.0, "seed": 42, "max_tokens": 96}
     )
     provider_metadata = adapter.metadata
-    main_prompt_version = LOCAL_PROMPT_VERSION if adapter.label == "LOCAL" else "v1"
+    main_prompt_version = getattr(adapter, "prompt_version", "v1")
+    input_condition = getattr(adapter, "input_condition", InputCondition.IMAGE_QUESTION)
     evidence_tasks = [(task, "main", None) for task in tasks] + [
         (task, "pair_variant", str(pair.get("pair_id", "")))
         for pair, task in zip(selected_pairs, pair_variant_tasks, strict=True)
     ]
     input_manifest = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "label": preflight["label"],
         "run_manifest_sha256": hashlib.sha256((run_dir / "manifest.json").read_bytes()).hexdigest()
         if (run_dir / "manifest.json").is_file()
         else None,
         "provider_identity": provider_metadata,
         "prompt_version": main_prompt_version,
+        "input_condition": input_condition.value,
+        "input_condition_contract_version": INPUT_CONDITION_CONTRACT_VERSION,
         "generation_settings": dict(generation_settings),
         "provider_contract": [
-            "validated PNG bytes",
+            "condition-specific validated evidence",
             "question",
             "answer response schema",
             "generation settings",
@@ -453,8 +479,10 @@ def evaluate_tasks(
                 **image_input_evidence(
                     task,
                     run_dir=run_dir,
-                    prompt=_prompt_for_adapter(adapter, task),
+                    prompt=_prompt_for_adapter(adapter, task, run_dir=run_dir),
                     generation_settings=dict(generation_settings),
+                    input_condition=input_condition,
+                    prompt_version=main_prompt_version,
                 ),
                 "role": role,
                 "pair_id": pair_id,
@@ -525,7 +553,7 @@ def evaluate_tasks(
             continue
         if deadline is not None and deadline <= time.monotonic():
             completed_by_id[task.task_id] = _not_run_record(
-                task, adapter=adapter, label=preflight["label"]
+                task, adapter=adapter, label=preflight["label"], run_dir=run_dir
             )
             continue
         response = _answer_task(adapter, task, run_dir=run_dir, index=index, deadline=deadline)
@@ -535,14 +563,14 @@ def evaluate_tasks(
             response,
             state,
             label=preflight["label"],
-            prompt=_prompt_for_adapter(adapter, task),
+            prompt=_prompt_for_adapter(adapter, task, run_dir=run_dir),
         )
         completed_by_id[task.task_id] = record
         _append_jsonl(response_path, record)
 
     records = [
         completed_by_id.get(task.task_id)
-        or _not_run_record(task, adapter=adapter, label=preflight["label"])
+        or _not_run_record(task, adapter=adapter, label=preflight["label"], run_dir=run_dir)
         for task in tasks
     ]
     cached_pair_responses = _read_jsonl(pair_response_path) if resume else []
@@ -855,7 +883,9 @@ def score_pairs(
         variant_record = cached_by_task.get(variant_id)
         if variant_record is None:
             if deadline is not None and deadline <= time.monotonic():
-                variant_record = _not_run_record(variant_task, adapter=adapter, label=label)
+                variant_record = _not_run_record(
+                    variant_task, adapter=adapter, label=label, run_dir=run_dir
+                )
             else:
                 response = _answer_task(
                     adapter, variant_task, run_dir=run_dir, index=index, deadline=deadline
@@ -866,7 +896,7 @@ def score_pairs(
                     response,
                     state,
                     label=label,
-                    prompt=_prompt_for_adapter(adapter, variant_task),
+                    prompt=_prompt_for_adapter(adapter, variant_task, run_dir=run_dir),
                 )
             if response_path is not None and variant_record["state"] != ScoreState.NOT_RUN.value:
                 _append_jsonl(response_path, variant_record)

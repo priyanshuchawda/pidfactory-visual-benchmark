@@ -10,6 +10,9 @@ param(
     [Parameter(Mandatory = $true)][string]$WeightQuantization,
     [Parameter(Mandatory = $true)][string]$ProjectorQuantization,
     [string[]]$PairIds = @(),
+    [ValidateSet("image_question", "question_only", "graph_question")]
+    [string]$InputCondition = "image_question",
+    [string]$PromptVersion = "m19_local_v1",
     [string]$LlamaServer = "llama-server",
     [string]$GpuDevice = "Vulkan0",
     [int]$GpuLayers = 99,
@@ -70,6 +73,7 @@ $argumentList = @(
     "--weight-quantization", $WeightQuantization,
     "--projector-quantization", $ProjectorQuantization,
     "--model-file", $ModelFile, "--mmproj", $Mmproj,
+    "--input-condition", $InputCondition, "--prompt-version", $PromptVersion,
     "--llama-server", $LlamaServer, "--gpu-device", $GpuDevice,
     "--gpu-layers", "$GpuLayers", "--context-size", "$ContextSize",
     "--batch-size", "$BatchSize", "--ubatch-size", "$UbatchSize",

@@ -12,7 +12,7 @@ from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import GeometryIR
-from pidfactory.oracle import QuestionSpec
+from pidfactory.oracle import QUESTION_TEMPLATE_VERSION, QuestionSpec
 
 
 class BenchmarkTask(BaseModel):
@@ -181,6 +181,7 @@ def build_task(
         provenance={
             "seed": seed,
             "generator_version": GENERATOR_VERSION,
+            "question_template_version": QUESTION_TEMPLATE_VERSION,
             "graph_hash": semantic_graph_hash(graph),
             "svg_hash": svg_hash,
             "png_hash": png_hash,

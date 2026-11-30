@@ -26,6 +26,7 @@ from pidfactory.evaluate import (
     evaluate_tasks,
 )
 from pidfactory.local_vlm import LocalLlamaServerAdapter
+from pidfactory.model_io import InputCondition
 from pidfactory.oracle import question_spec_from_task
 from pidfactory.report import build_report
 from pidfactory.reviewpack import build_review_pack
@@ -278,6 +279,10 @@ def evaluate(
     projector_quantization: str | None = typer.Option(None, "--projector-quantization"),
     model_file: Path | None = typer.Option(None, "--model-file"),
     mmproj: Path | None = typer.Option(None, "--mmproj"),
+    input_condition: InputCondition = typer.Option(
+        InputCondition.IMAGE_QUESTION, "--input-condition"
+    ),
+    prompt_version: str = typer.Option("m19_local_v1", "--prompt-version"),
     llama_server: Path | None = typer.Option(None, "--llama-server"),
     gpu_device: str = typer.Option("Vulkan0", "--gpu-device"),
     gpu_layers: int = typer.Option(99, "--gpu-layers", min=0),
@@ -362,6 +367,8 @@ def evaluate(
                 model_license=model_license,
                 weight_quantization=weight_quantization,
                 projector_quantization=projector_quantization,
+                input_condition=input_condition,
+                prompt_version=prompt_version,
                 temperature=temperature,
                 seed=seed,
                 max_tokens=max_tokens,

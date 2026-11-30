@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from pidfactory.errors import ProviderError
-from pidfactory.model_io import ModelFacingRequest, ProviderResponse
+from pidfactory.model_io import InputCondition, ModelFacingRequest, ProviderResponse
 
 _SYSTEM_PROMPT = (
     "You are answering a question about the provided synthetic engineering diagram. "
@@ -25,10 +25,32 @@ _SYSTEM_PROMPT = (
     'respond with ABSTAIN. Return a JSON object with "answer" and "confidence": null.'
 )
 LOCAL_PROMPT_VERSION = "m19_local_v1"
+MATCHED_PROMPT_VERSION = "m19_matched_v1"
 
 
-def build_local_prompt(question: str) -> str:
-    return f"{_SYSTEM_PROMPT}\nQuestion: {question}"
+def build_local_prompt(
+    question: str,
+    *,
+    input_condition: InputCondition = InputCondition.IMAGE_QUESTION,
+    prompt_version: str = LOCAL_PROMPT_VERSION,
+    graph_evidence: str | None = None,
+) -> str:
+    if prompt_version == LOCAL_PROMPT_VERSION:
+        if input_condition != InputCondition.IMAGE_QUESTION:
+            raise ProviderError(
+                "prompt_condition_invalid", "Legacy prompt supports image input only."
+            )
+        instruction = _SYSTEM_PROMPT
+    elif prompt_version == MATCHED_PROMPT_VERSION:
+        instruction = (
+            "You are answering a question about a synthetic engineering diagram. "
+            "Use only evidence included in this request. If that evidence is insufficient, "
+            'respond with ABSTAIN. Return one JSON object with "answer" and "confidence": null.'
+        )
+    else:
+        raise ProviderError("prompt_version_unsupported", "Requested local prompt is unsupported.")
+    evidence = f"\nDiagram facts: {graph_evidence}" if graph_evidence is not None else ""
+    return f"{instruction}{evidence}\nQuestion: {question}"
 
 
 def parse_local_response(raw_content: str) -> tuple[object | None, str]:
@@ -52,21 +74,25 @@ def parse_local_response(raw_content: str) -> tuple[object | None, str]:
 
 def build_chat_payload(request: ModelFacingRequest, *, model: str) -> dict[str, Any]:
     """Build a wire payload exclusively from the four safe request fields."""
-    prompt = build_local_prompt(request.question)
-    image = base64.b64encode(request.image_bytes).decode("ascii")
+    prompt = build_local_prompt(
+        request.question,
+        input_condition=request.input_condition,
+        prompt_version=request.prompt_version,
+        graph_evidence=request.graph_evidence,
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    if request.image_bytes is not None:
+        image = base64.b64encode(request.image_bytes).decode("ascii")
+        content.append(
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}}
+        )
     settings = request.generation_settings
     return {
         "model": model,
         "messages": [
             {
                 "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{image}"},
-                    },
-                ],
+                "content": content,
             }
         ],
         "response_format": {
@@ -143,6 +169,8 @@ class LocalLlamaServerAdapter:
         model_license: str,
         weight_quantization: str,
         projector_quantization: str,
+        input_condition: InputCondition = InputCondition.IMAGE_QUESTION,
+        prompt_version: str = LOCAL_PROMPT_VERSION,
         image_min_tokens: int = 1024,
         mtmd_batch_max_tokens: int = 1024,
         max_requests_per_server: int = 3,
@@ -237,6 +265,19 @@ class LocalLlamaServerAdapter:
         self.model_license = model_license
         self.weight_quantization = weight_quantization
         self.projector_quantization = projector_quantization
+        if (
+            prompt_version == LOCAL_PROMPT_VERSION
+            and input_condition != InputCondition.IMAGE_QUESTION
+        ):
+            raise ProviderError(
+                "prompt_condition_invalid", "Legacy prompt supports image input only."
+            )
+        if prompt_version not in {LOCAL_PROMPT_VERSION, MATCHED_PROMPT_VERSION}:
+            raise ProviderError(
+                "prompt_version_unsupported", "Requested local prompt is unsupported."
+            )
+        self.input_condition = input_condition
+        self.prompt_version = prompt_version
         self.image_min_tokens = image_min_tokens
         self.mtmd_batch_max_tokens = mtmd_batch_max_tokens
         self.max_requests_per_server = max_requests_per_server
@@ -310,7 +351,8 @@ class LocalLlamaServerAdapter:
             "model_weights_file": self.model_path.name,
             "projector_file": self.mmproj_path.name,
             "server_log_file": self.log_path.name,
-            "prompt_version": LOCAL_PROMPT_VERSION,
+            "prompt_version": self.prompt_version,
+            "input_condition": self.input_condition.value,
             "gpu_offload_log_confirmed": self._confirmed_gpu_layers > 0,
             "model_layers_offloaded": self._confirmed_gpu_layers,
             "multimodal_gpu_backend_log_confirmed": self._vision_backend_confirmed,

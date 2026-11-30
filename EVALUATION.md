@@ -128,3 +128,14 @@ Ensure API-specific structured output support is actually available before enfor
 - At what difficulty settings do models shift from high to low accuracy (if measured)?
 
 All outcomes require actual experiment logs. Do not invent findings because research literature suggests a trend.
+
+### Controlled local input conditions
+
+The local adapter supports versioned `image_question`, `question_only`, and
+optional `graph_question` conditions for matched diagnosis. The primary visual
+condition sends the validated PNG and question. The question-only condition
+sends the same question and schema without any image payload. The graph
+condition is privileged diagnosis and is excluded from image-benchmark scores.
+Input condition and condition-specific payload hashes are frozen and checked
+during resume. See `docs/VISUAL_REASONING_ANALYSIS.md` for the M19.3 protocol and
+shortcut audit; model results are reported only after actual inference.

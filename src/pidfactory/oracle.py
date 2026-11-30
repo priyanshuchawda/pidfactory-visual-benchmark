@@ -31,6 +31,8 @@ from pidfactory.domain.schema import (
 )
 from pidfactory.domain.seeding import stage_rng
 
+QUESTION_TEMPLATE_VERSION = "m19_3_neutral_crossing_v2"
+
 
 class AnswerType(StrEnum):
     BOOLEAN = "boolean"
@@ -608,7 +610,7 @@ def make_crossing(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | Non
         junction = rng.choice(sorted(graph.junctions, key=lambda item: item.id))
         return _spec(
             family=QuestionFamily.CROSSING,
-            prompt=f"Are the process lines joined at the filled-dot junction {junction.tag}?",
+            prompt=f"Do the process lines connect at marker {junction.tag}?",
             answer=True,
             answer_type=AnswerType.BOOLEAN,
             solution=f"{junction.tag} is an explicit filled-dot process junction.",

@@ -58,6 +58,17 @@ def test_answer_token_in_question_is_flagged() -> None:
     assert "answer_in_question_text" in result["flags_by_code"]
 
 
+def test_marker_wording_that_asserts_the_answer_is_flagged() -> None:
+    task = _task(
+        "task-marker",
+        "Are the lines joined at the filled-dot junction J-7?",
+        True,
+        family="crossing",
+    )
+    result = screen_shortcuts([task])
+    assert "question_states_marker_semantics" in result["flags_by_code"]
+
+
 def test_identifier_leak_is_flagged() -> None:
     tasks = [
         _task(
@@ -86,7 +97,7 @@ def test_marker_questions_declare_visual_regions(
         update={
             "program": "marker_has_junction",
             "arguments": {"marker_id": junction.id},
-            "prompt": "Are the process lines joined at the filled-dot junction?",
+            "prompt": "Do the process lines connect at marker J-1?",
         }
     )
     task = build_task(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import random
 import sys
 from dataclasses import fields
 from pathlib import Path
@@ -15,12 +16,19 @@ from pidfactory.domain.schema import PatternId
 from pidfactory.errors import ProviderError
 from pidfactory.evaluate import EvaluationResult, ScoreState, evaluate_tasks, score_response
 from pidfactory.local_vlm import (
+    MATCHED_PROMPT_VERSION,
     LocalLlamaServerAdapter,
     _gpu_backend_evidence,
     build_chat_payload,
     parse_local_response,
 )
-from pidfactory.model_io import ModelFacingRequest, ProviderResponse
+from pidfactory.model_io import (
+    InputCondition,
+    ModelFacingRequest,
+    ProviderResponse,
+    neutral_graph_evidence,
+)
+from pidfactory.oracle import QUESTION_TEMPLATE_VERSION, make_crossing
 from pidfactory.task_schema import build_task
 
 
@@ -44,6 +52,9 @@ def test_model_request_contract_has_only_permitted_fields() -> None:
         "question",
         "response_schema",
         "generation_settings",
+        "input_condition",
+        "prompt_version",
+        "graph_evidence",
     }
 
 
@@ -64,6 +75,70 @@ def test_local_payload_contains_only_safe_image_question_schema_and_settings() -
     assert "task_id" not in encoded and "graph" not in encoded
 
 
+def test_question_only_payload_has_no_image_and_matched_prompt_does_not_force_abstention() -> None:
+    request = ModelFacingRequest(
+        image_bytes=None,
+        question="How many vessels are drawn?",
+        response_schema={"type": "object", "properties": {"answer": {"type": "integer"}}},
+        generation_settings={"temperature": 0.0, "seed": 42, "max_tokens": 96},
+        input_condition=InputCondition.QUESTION_ONLY,
+        prompt_version=MATCHED_PROMPT_VERSION,
+    )
+    payload = build_chat_payload(request, model="local-vlm")
+    content = payload["messages"][0]["content"]
+    assert [part["type"] for part in content] == ["text"]
+    prompt = content[0]["text"]
+    assert "How many vessels are drawn?" in prompt
+    assert "because no image" not in prompt.casefold()
+    assert "ABSTAIN" in prompt
+
+
+def test_neutral_graph_evidence_excludes_hidden_metadata_and_oracle() -> None:
+    graph = {
+        "id": "private-graph-id",
+        "pattern_id": "secret-pattern",
+        "metadata": {"oracle_answer": "false"},
+        "assumptions": ["secret assumption"],
+        "components": [
+            {
+                "id": "c1",
+                "tag": "P-1",
+                "type": "pump",
+                "ports": [{"id": "p1", "role": "process_out"}],
+            },
+            {
+                "id": "c2",
+                "tag": "V-1",
+                "type": "vessel",
+                "ports": [{"id": "p2", "role": "process_in"}],
+            },
+        ],
+        "junctions": [],
+        "connections": [
+            {
+                "id": "e1",
+                "kind": "process_pipe",
+                "source": {"kind": "port", "id": "p1"},
+                "target": {"kind": "port", "id": "p2"},
+                "design_direction": True,
+            }
+        ],
+    }
+    evidence = neutral_graph_evidence(graph)
+    assert "P-1" in evidence and "process_pipe" in evidence
+    assert "private-graph-id" not in evidence
+    assert "secret-pattern" not in evidence
+    assert "oracle_answer" not in evidence and "secret assumption" not in evidence
+
+
+def test_crossing_question_does_not_reveal_marker_state(make_rendered_case) -> None:
+    graph = make_rendered_case(PatternId.CROSSING, 42, 0).graph
+    spec = make_crossing(graph, random.Random(42))
+    assert spec is not None
+    assert "filled-dot" not in spec.prompt.casefold()
+    assert QUESTION_TEMPLATE_VERSION == "m19_3_neutral_crossing_v2"
+
+
 @pytest.mark.parametrize(
     ("raw", "answer", "status"),
     [
@@ -81,10 +156,19 @@ def test_local_response_parser_is_typed_and_abstains_only_explicitly(
     assert parse_local_response(raw) == (answer, status)
 
 
-def test_local_inference_passes_no_benchmark_task_to_adapter(
+@pytest.mark.parametrize(
+    ("condition", "prompt_version"),
+    [
+        (InputCondition.IMAGE_QUESTION, "m19_local_v1"),
+        (InputCondition.QUESTION_ONLY, MATCHED_PROMPT_VERSION),
+    ],
+)
+def test_local_inference_passes_only_condition_inputs_to_adapter(
     make_rendered_case,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    condition: InputCondition,
+    prompt_version: str,
 ) -> None:
     case = make_rendered_case(PatternId.TRANSFER, 42, 0)
     task = _task(case)
@@ -105,6 +189,8 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
         model_license="test-license",
         weight_quantization="test-q4",
         projector_quantization="test-q8",
+        input_condition=condition,
+        prompt_version=prompt_version,
     )
     observed: list[ModelFacingRequest] = []
 
@@ -130,7 +216,10 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
     )
     assert len(observed) == 1
     request = observed[0]
-    assert request.image_bytes == case.artifacts.png_bytes
+    assert request.image_bytes == (
+        case.artifacts.png_bytes if condition == InputCondition.IMAGE_QUESTION else None
+    )
+    assert request.input_condition == condition
     assert request.question == task.question
     assert not hasattr(request, "answer")
     assert not hasattr(request, "oracle")
@@ -143,7 +232,11 @@ def test_local_inference_passes_no_benchmark_task_to_adapter(
     assert result.metrics["denominators"]["scored"] == 0
     assert result.metrics["accuracy_attempted"] == 0
     frozen = json.loads((tmp_path / "evaluation" / "frozen_inputs.json").read_text())
-    assert frozen["items"][0]["image_sha256"] == task.provenance["png_hash"]
+    assert frozen["items"][0]["source_image_sha256"] == task.provenance["png_hash"]
+    assert frozen["items"][0]["model_image_sha256"] == (
+        task.provenance["png_hash"] if condition == InputCondition.IMAGE_QUESTION else None
+    )
+    assert frozen["input_condition"] == condition.value
 
 
 def test_local_evaluation_persists_and_resumes_without_repeating_completed_requests(

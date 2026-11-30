@@ -46,6 +46,18 @@ def screen_shortcuts(tasks: Sequence[BenchmarkTask]) -> dict[str, Any]:
     for task in tasks:
         grouped[task.question_family].append(task)
         question = task.question
+        if re.search(
+            r"\b(?:filled[ -]dot|explicit[ -]dot)\s+(?:junction|node)\b",
+            question,
+            flags=re.IGNORECASE,
+        ) and re.search(r"\b(?:joined|connected|connect)\b", question, flags=re.IGNORECASE):
+            findings.append(
+                ShortcutFinding(
+                    "question_states_marker_semantics",
+                    task.task_id,
+                    "question names a connected marker style while asking whether connection exists",
+                )
+            )
         for token in _answer_tokens(task.answer):
             if re.search(rf"(?<!\w){re.escape(token)}(?!\w)", question, flags=re.IGNORECASE):
                 findings.append(
