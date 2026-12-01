@@ -55,6 +55,7 @@ class PatternId(StrEnum):
     PARALLEL_EQUIPMENT = "parallel_equipment"
     SERIAL_CHAIN = "serial_chain"
     SHARED_PARALLEL = "shared_parallel"
+    NESTED_NETWORK = "nested_network"
 
 
 class QuestionFamily(StrEnum):

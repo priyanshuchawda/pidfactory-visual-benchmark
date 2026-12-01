@@ -398,24 +398,44 @@ def make_required_avoiding(
             list[tuple[list[str], list[str]]],
         ]
     ] = []
-    for source, target, routes in _route_pairs(graph):
-        for required in graph.components:
-            if required.type in {ComponentType.INLET, ComponentType.OUTLET}:
-                continue
-            for excluded in graph.components:
-                if excluded.id == required.id or excluded.type in {
-                    ComponentType.INLET,
-                    ComponentType.OUTLET,
-                }:
-                    continue
-                if not any(required.id in route[0] for route in routes):
-                    continue
-                result = any(
-                    required.id in route[0] and excluded.id not in route[0] for route in routes
-                )
-                if target_answer is not None and result is not target_answer:
-                    continue
+    composition = graph.metadata.get("composition_contract")
+    role_ids = composition.get("role_ids") if isinstance(composition, dict) else None
+    if isinstance(role_ids, dict):
+        required_id = role_ids.get("required_exchanger")
+        positive_avoid_id = role_ids.get("branch_exclusion")
+        negative_avoid_id = role_ids.get("shared_exclusion")
+        components = graph.component_map()
+        required = components.get(required_id) if isinstance(required_id, str) else None
+        wanted = target_answer if target_answer is not None else rng.choice((True, False))
+        excluded_id = positive_avoid_id if wanted else negative_avoid_id
+        excluded = components.get(excluded_id) if isinstance(excluded_id, str) else None
+        route_pairs = _route_pairs(graph)
+        if required is not None and excluded is not None and route_pairs:
+            source, target, routes = route_pairs[0]
+            result = any(
+                required.id in route[0] and excluded.id not in route[0] for route in routes
+            )
+            if result is wanted:
                 candidates.append((source, target, required, excluded, result, routes))
+    else:
+        for source, target, routes in _route_pairs(graph):
+            for required in graph.components:
+                if required.type in {ComponentType.INLET, ComponentType.OUTLET}:
+                    continue
+                for excluded in graph.components:
+                    if excluded.id == required.id or excluded.type in {
+                        ComponentType.INLET,
+                        ComponentType.OUTLET,
+                    }:
+                        continue
+                    if not any(required.id in route[0] for route in routes):
+                        continue
+                    result = any(
+                        required.id in route[0] and excluded.id not in route[0] for route in routes
+                    )
+                    if target_answer is not None and result is not target_answer:
+                        continue
+                    candidates.append((source, target, required, excluded, result, routes))
     if not candidates:
         return None
     source, target, required, excluded, answer, routes = rng.choice(candidates)
@@ -430,8 +450,8 @@ def make_required_avoiding(
         answer=answer,
         answer_type=AnswerType.BOOLEAN,
         solution=(
-            f"Among the depicted directed routes, one {'does' if answer else 'does not'} "
-            f"include {required.tag} while excluding {excluded.tag}."
+            f"A directed route {'exists' if answer else 'does not exist'} that passes through "
+            f"{required.tag} and avoids {excluded.tag}."
         ),
         program="reachable_requiring_avoiding",
         arguments={

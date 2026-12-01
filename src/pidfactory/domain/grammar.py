@@ -139,6 +139,18 @@ def _randomize_diagnostic_component_tags(
         metadata["layout_hints"] = {
             component_ids.get(key, key): value for key, value in hints.items()
         }
+    composition = metadata.get("composition_contract")
+    if isinstance(composition, dict):
+        role_ids = composition.get("role_ids")
+        if isinstance(role_ids, dict):
+            metadata["composition_contract"] = {
+                **composition,
+                "role_ids": {
+                    role: component_ids.get(component_id, component_id)
+                    for role, component_id in role_ids.items()
+                    if isinstance(role, str) and isinstance(component_id, str)
+                },
+            }
     metadata["tag_assignment_scheme"] = "diagnostic_type_prefix_random_suffix_v1"
     return graph.model_copy(
         update={"components": components, "connections": connections, "metadata": metadata}

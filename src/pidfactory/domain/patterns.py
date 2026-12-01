@@ -803,6 +803,13 @@ def _build_serial_chain_default(base: int, rng: random.Random) -> DiagramGraph:
     return build_serial_chain(base, rng)
 
 
+def _build_nested_network(base: int, rng: random.Random) -> DiagramGraph:
+    """Load the diagnostic composition builder after pattern helpers exist."""
+    from pidfactory.domain.composition import build_nested_diagnostic_network
+
+    return build_nested_diagnostic_network(base, rng)
+
+
 BUILDERS: dict[PatternId, Builder] = {
     PatternId.TRANSFER: build_transfer,
     PatternId.SPLIT_MERGE: build_split_merge,
@@ -814,6 +821,7 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.PARALLEL_EQUIPMENT: build_parallel_equipment,
     PatternId.SERIAL_CHAIN: _build_serial_chain_default,
     PatternId.SHARED_PARALLEL: build_shared_parallel,
+    PatternId.NESTED_NETWORK: _build_nested_network,
 }
 
 LEGACY_PATTERNS: tuple[PatternId, ...] = (
@@ -833,8 +841,16 @@ DIAGNOSTIC_PATTERNS: tuple[PatternId, ...] = (
     *EXPANDED_PATTERNS,
     PatternId.SERIAL_CHAIN,
     PatternId.SHARED_PARALLEL,
+    PatternId.NESTED_NETWORK,
 )
 
 PATTERN_ASSUMPTIONS: dict[PatternId, tuple[str, ...]] = {
-    pattern: builder(101, random.Random(0)).assumptions for pattern, builder in BUILDERS.items()
+    pattern: builder(101, random.Random(0)).assumptions
+    for pattern, builder in BUILDERS.items()
+    if pattern is not PatternId.NESTED_NETWORK
 }
+PATTERN_ASSUMPTIONS[PatternId.NESTED_NETWORK] = (
+    "A deterministic nested serial/parallel composition for visual route reasoning.",
+    "Branches are schematic alternatives; no process-flow balance or equipment state is implied.",
+    "Process-pipe direction is the depicted design direction, not observed physical flow.",
+)

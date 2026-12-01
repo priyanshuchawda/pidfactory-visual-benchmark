@@ -134,6 +134,7 @@ PATTERNS_BY_CAPABILITY: dict[str, tuple[PatternId, ...]] = {
         PatternId.SPLIT_MERGE,
         PatternId.PARALLEL_EQUIPMENT,
         PatternId.SHARED_PARALLEL,
+        PatternId.NESTED_NETWORK,
     ),
     "counterfactual_reasoning": (PatternId.BYPASS, PatternId.EXCHANGER_BYPASS),
     "layout_invariance": tuple(PatternId),
