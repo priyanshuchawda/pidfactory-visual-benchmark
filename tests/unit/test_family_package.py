@@ -1,0 +1,132 @@
+"""Answer-key isolation and frozen input integrity for family packages."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pytest
+from PIL import Image
+
+from pidfactory.errors import ValidationError
+from pidfactory.family_package import (
+    export_intervention_family_packages,
+    verify_intervention_family_package,
+)
+
+
+def _source_tree(root) -> None:
+    for directory in (root / "diagrams", root / "graphs", root / "questions"):
+        directory.mkdir(parents=True)
+    variants = []
+    for index, answer in enumerate((False, True)):
+        stem = f"family-state-{index}"
+        image_path = root / "diagrams" / f"{stem}.png"
+        Image.new("RGB", (8, 8), (index * 255, 0, 0)).save(image_path)
+        (root / "graphs" / f"{stem}.json").write_text("{}\n", encoding="utf-8")
+        (root / "questions" / f"{stem}.json").write_text(
+            json.dumps(
+                {
+                    "prompt": "Is outlet O reachable from inlet I?",
+                    "answer_type": "boolean",
+                    "answer": answer,
+                }
+            ),
+            encoding="utf-8",
+        )
+        variants.append(
+            {
+                "stem": stem,
+                "state": {"A": bool(index)},
+                "answer": answer,
+                "png_sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
+            }
+        )
+    manifest = {
+        "variant_count": 2,
+        "families": [{"family_id": "private-family-name", "variants": variants}],
+    }
+    (root / "family_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_exports_three_conditions_without_answer_or_family_metadata(tmp_path) -> None:
+    source = tmp_path / "source"
+    _source_tree(source)
+    package_root = tmp_path / "model-input"
+    key_path = tmp_path / "private" / "owner-key.json"
+    packages = export_intervention_family_packages(
+        source,
+        package_root,
+        key_path,
+        id_salt=b"test-only-id-salt",
+        shuffle_seed=15,
+    )
+
+    assert {item.package_dir.name for item in packages} == {
+        "image_question",
+        "question_only",
+        "graph_question",
+    }
+    assert all(verify_intervention_family_package(item.package_dir)["ok"] for item in packages)
+    owner_key = json.loads(key_path.read_text(encoding="utf-8"))
+    assert {record["answer"] for record in owner_key["packages"]} == {False, True}
+    for item in packages:
+        manifest_text = (item.package_dir / "package_manifest.json").read_text(encoding="utf-8")
+        request_text = (item.package_dir / "requests.jsonl").read_text(encoding="utf-8")
+        assert "private-family-name" not in manifest_text + request_text
+        assert "family-state-" not in manifest_text + request_text
+        request_rows = [json.loads(line) for line in request_text.splitlines()]
+        assert all(
+            not {"answer", "state", "family_id", "oracle"} & row.keys() for row in request_rows
+        )
+        assert all(row["request_id"].startswith("item-") for row in request_rows)
+        if item.package_dir.name == "question_only":
+            assert all(
+                "image_file" not in row and "graph_evidence" not in row for row in request_rows
+            )
+        elif item.package_dir.name == "graph_question":
+            assert all("image_file" not in row and row["graph_evidence"] for row in request_rows)
+        else:
+            assert all("image_file" in row and "graph_evidence" not in row for row in request_rows)
+
+
+def test_package_verifier_rejects_image_and_request_tampering(tmp_path) -> None:
+    source = tmp_path / "source"
+    _source_tree(source)
+    packages = export_intervention_family_packages(
+        source,
+        tmp_path / "package",
+        tmp_path / "owner-key.json",
+        id_salt=b"test-only-id-salt",
+        shuffle_seed=3,
+    )
+    image_package = next(
+        item.package_dir for item in packages if item.package_dir.name == "image_question"
+    )
+    image = next(image_package.glob("*.png"))
+    image.write_bytes(image.read_bytes() + b"tampered")
+    with pytest.raises(ValidationError, match="image changed"):
+        verify_intervention_family_package(image_package)
+
+    question_package = next(
+        item.package_dir for item in packages if item.package_dir.name == "question_only"
+    )
+    request_file = question_package / "requests.jsonl"
+    request_file.write_bytes(request_file.read_bytes().replace(b"reachable", b"unreachable", 1))
+    with pytest.raises(ValidationError, match="hash differs"):
+        verify_intervention_family_package(question_package)
+
+
+def test_owner_key_must_be_outside_model_package_and_never_overwritten(tmp_path) -> None:
+    source = tmp_path / "source"
+    _source_tree(source)
+    with pytest.raises(ValidationError, match="outside"):
+        export_intervention_family_packages(
+            source,
+            tmp_path / "package",
+            tmp_path / "package" / "owner-key.json",
+        )
+    existing_key = tmp_path / "owner.json"
+    existing_key.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValidationError, match="Refusing to overwrite"):
+        export_intervention_family_packages(source, tmp_path / "package", existing_key)
