@@ -256,3 +256,11 @@
 - **Decision:** Add `count_constrained_process_routes` with exact bounded simple-route counting over required/excluded process components. Independently count with a separate depth-first traversal and reject route sets exceeding the established bound. Add a question constructor and diagnostic_v3 operation routing. Questions specify a required component and zero to two exclusions; achieved candidate/permitted route counts and constraint counts are recorded.
 - **Consequence:** The reviewed nested image supports a same-operation count progression of 2, 1, then 0 as exclusions increase from none to one to two. This controls image and operation while changing logical constraints, but it is one graph family and not an empirically calibrated difficulty scale.
 
+## ADR-033 - Graph-certified directed-reachability intervention family
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** The project needs a first complete intervention family whose expected answers follow from graph semantics, with wording and visual layout held fixed. The earlier composition examples did not provide a complete truth table for interacting topology changes.
+- **Decision:** Add a deterministic three-variable family, `A AND (B OR C)`, by reversing three declared junction-to-junction process edges. All eight states are generated. Components, junctions, labels, undirected topology, placement and question wording are held fixed; the intervention changes only the selected directed edge orientations. Each answer is evaluated against the compiled graph and checked against the declared truth table. Full-resolution PNG/SVG, semantic graphs, owner certificate and answer-free review ZIPs are stored under `docs/evidence/diagnostic_v3_2026-12-01/intervention_fingerprint/`.
+- **Consequence:** The family demonstrates a reproducible graph-certified truth-table workflow and provides a blind-review packet. It is a small synthetic reachability experiment, not independent human review, model evaluation, proof of visual answerability, or a claim about physical process behavior. The review responses and model results remain pending.
+
