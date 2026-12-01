@@ -7,6 +7,7 @@ import json
 
 import pytest
 from PIL import Image
+from scripts.run_qwen3vl_family_eval import normalize_response, verify_package
 
 from pidfactory.errors import ValidationError
 from pidfactory.family_package import (
@@ -172,3 +173,34 @@ def test_serialized_prediction_scoring_uses_owner_key_and_preserves_missing_stat
         score_exported_family_predictions(
             key_path, predictions + predictions[:1], input_condition="question_only"
         )
+
+
+@pytest.mark.parametrize(
+    ("raw", "status", "answer"),
+    [
+        ('{"answer": true, "confidence": 0.8}', "ok", True),
+        ('```json\n{"answer": false}\n```', "ok", False),
+        ('{"answer": "ABSTAIN", "confidence": null}', "abstain", None),
+        ("not json", "invalid_response", None),
+        ('{"answer": 1}', "invalid_response", None),
+    ],
+)
+def test_qwen_cloud_response_normalization_is_strict(raw, status, answer) -> None:
+    actual_status, actual_answer, _ = normalize_response(raw)
+    assert (actual_status, actual_answer) == (status, answer)
+
+
+def test_cloud_runner_verifies_all_frozen_evidence_packages(tmp_path) -> None:
+    source = tmp_path / "source"
+    _source_tree(source)
+    packages = export_intervention_family_packages(
+        source,
+        tmp_path / "package",
+        tmp_path / "owner-key.json",
+        id_salt=b"test-only-id-salt",
+        shuffle_seed=4,
+    )
+    for package in packages:
+        manifest, rows = verify_package(package.package_dir)
+        assert manifest["request_count"] == 2
+        assert len(rows) == 2
