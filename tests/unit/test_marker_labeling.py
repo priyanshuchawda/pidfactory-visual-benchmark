@@ -15,6 +15,7 @@ from pidfactory.layout.routing import build_geometry
 from pidfactory.oracle import make_crossing
 from pidfactory.pipeline import audit_artifact_quality, prepare_graph_geometry, render_graph
 from pidfactory.tasks import _neutralize_diagnostic_marker_tags
+from pidfactory.validate import validate_graph
 
 
 def test_diagnostic_crossing_and_junction_use_visible_neutral_marker_tags() -> None:
@@ -88,6 +89,64 @@ def test_diagnostic_rewrite_junctions_are_neutral_before_hashing() -> None:
     assert (
         semantic_graph_hash(composed.graph) == composed.rewrite_history[-1].destination_graph_hash
     )
+
+
+def test_diagnostic_component_tags_are_independent_of_serial_position() -> None:
+    graph = compose_graph_detailed(
+        PatternId.SERIAL_CHAIN,
+        seed=7301,
+        attempt_index=0,
+        grammar_profile="diagnostic_v3",
+        route_length_edges=8,
+    ).graph
+    replay = compose_graph_detailed(
+        PatternId.SERIAL_CHAIN,
+        seed=7301,
+        attempt_index=0,
+        grammar_profile="diagnostic_v3",
+        route_length_edges=8,
+    ).graph
+    assert graph == replay
+    assert validate_graph(graph).ok
+
+    suffixes = [int(component.tag.rsplit("-", maxsplit=1)[1]) for component in graph.components]
+    assert len(suffixes) == len(set(suffixes))
+    assert suffixes != sorted(suffixes)
+    inlet = next(component for component in graph.components if component.tag.startswith("IN-"))
+    outlet = next(component for component in graph.components if component.tag.startswith("OUT-"))
+    assert int(outlet.tag.split("-")[1]) - int(inlet.tag.split("-")[1]) - 1 != 8
+    assert all(component.id == component.tag.replace("-", "") for component in graph.components)
+
+    component_ids = graph.component_map()
+    port_ids = graph.port_map()
+    for component in graph.components:
+        assert all(port.component_id == component.id for port in component.ports)
+    assert all(
+        endpoint.id in port_ids
+        for connection in graph.connections
+        for endpoint in (connection.source, connection.target)
+        if endpoint.kind == "port"
+    )
+    assert set(graph.metadata["layout_hints"]) == set(component_ids)
+
+
+def test_diagnostic_tag_assignment_does_not_change_legacy_or_expanded_profiles() -> None:
+    legacy = compose_graph_detailed(
+        PatternId.TRANSFER,
+        seed=7301,
+        attempt_index=0,
+        grammar_profile="legacy_v1",
+    ).graph
+    expanded = compose_graph_detailed(
+        PatternId.TRANSFER,
+        seed=7301,
+        attempt_index=0,
+        grammar_profile="expanded_v2",
+    ).graph
+    assert [component.tag for component in expanded.components] == [
+        component.tag for component in legacy.components
+    ]
+    assert "tag_assignment_scheme" not in expanded.metadata
 
 
 def test_dense_instrument_label_fixture_passes_conservative_render_audit() -> None:

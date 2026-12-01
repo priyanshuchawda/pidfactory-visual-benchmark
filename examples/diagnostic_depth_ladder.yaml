@@ -7,6 +7,8 @@ families:
   - path
 target_capabilities:
   - multi_hop_connectivity
+target_programs:
+  - shortest_process_route_length
 target_path_lengths:
   - 2
   - 4

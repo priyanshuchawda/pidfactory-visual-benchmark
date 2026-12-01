@@ -17,7 +17,7 @@ from pidfactory.domain.rewrites import (
     ComposedGraph,
     apply_rewrites,
 )
-from pidfactory.domain.schema import DiagramGraph, PatternId
+from pidfactory.domain.schema import Component, DiagramGraph, PatternId
 from pidfactory.domain.seeding import stage_rng
 
 
@@ -70,6 +70,81 @@ def _neutralize_base_markers(graph: DiagramGraph, seed: int) -> DiagramGraph:
     )
 
 
+def _randomize_diagnostic_component_tags(
+    graph: DiagramGraph, *, seed: int, attempt_index: int
+) -> DiagramGraph:
+    """Assign type-preserving tag numbers independently of graph position.
+
+    Diagnostic tags are visible evidence, so sequential builder suffixes must
+    not encode route order or path length. Component IDs and port references
+    are rebuilt from the randomized tags before rewrite provenance is created.
+    The legacy and expanded profiles retain their historical identifiers.
+    """
+    rng = stage_rng(seed, attempt_index, "diagnostic_tag_assignment")
+    suffixes = iter(rng.sample(range(1000, 10_000), len(graph.components)))
+    component_ids: dict[str, str] = {}
+    port_ids: dict[str, str] = {}
+    component_updates: list[tuple[Component, str, str]] = []
+    for component in graph.components:
+        prefix = component.tag.split("-", maxsplit=1)[0]
+        tag = f"{prefix}-{next(suffixes)}"
+        component_id = tag.replace("-", "")
+        component_ids[component.id] = component_id
+        component_updates.append((component, tag, component_id))
+        for port in component.ports:
+            suffix = port.id.removeprefix(f"{component.id}.")
+            port_ids[port.id] = f"{component_id}.{suffix}"
+
+    components = tuple(
+        component.model_copy(
+            update={
+                "id": component_id,
+                "tag": tag,
+                "ports": tuple(
+                    port.model_copy(
+                        update={"id": port_ids[port.id], "component_id": component_id}
+                    )
+                    for port in component.ports
+                ),
+            }
+        )
+        for component, tag, component_id in component_updates
+    )
+    connections = tuple(
+        connection.model_copy(
+            update={
+                "source": connection.source.model_copy(
+                    update={
+                        "id": port_ids.get(
+                            connection.source.id,
+                            component_ids.get(connection.source.id, connection.source.id),
+                        )
+                    }
+                ),
+                "target": connection.target.model_copy(
+                    update={
+                        "id": port_ids.get(
+                            connection.target.id,
+                            component_ids.get(connection.target.id, connection.target.id),
+                        )
+                    }
+                ),
+            }
+        )
+        for connection in graph.connections
+    )
+    metadata = dict(graph.metadata)
+    hints = metadata.get("layout_hints")
+    if isinstance(hints, dict):
+        metadata["layout_hints"] = {
+            component_ids.get(key, key): value for key, value in hints.items()
+        }
+    metadata["tag_assignment_scheme"] = "diagnostic_type_prefix_random_suffix_v1"
+    return graph.model_copy(
+        update={"components": components, "connections": connections, "metadata": metadata}
+    ).with_computed_occupancy()
+
+
 def compose_graph_detailed(
     pattern: PatternId,
     *,
@@ -114,6 +189,9 @@ def compose_graph_detailed(
         update={"metadata": {**base.metadata, "grammar_profile": grammar_profile}}
     )
     if grammar_profile == "diagnostic_v3":
+        base = _randomize_diagnostic_component_tags(
+            base, seed=seed, attempt_index=attempt_index
+        )
         base = _neutralize_base_markers(base, seed)
     if rewrite_steps <= 0:
         unchanged = base.model_copy(

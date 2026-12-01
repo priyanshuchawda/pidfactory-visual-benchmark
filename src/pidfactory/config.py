@@ -169,10 +169,16 @@ class GeneratorConfig(BaseModel):
             raise ValueError("target_path_lengths requires grammar_profile='diagnostic_v3'")
         elif self.target_programs:
             raise ValueError("target_programs requires grammar_profile='diagnostic_v3'")
-        elif any(pattern not in LEGACY_PATTERNS for pattern in self.patterns):
-            raise ValueError("expanded patterns require grammar_profile='expanded_v2'")
-        elif any(operator not in LEGACY_OPERATORS for operator in self.rewrite_operators):
-            raise ValueError("expanded rewrite operators require grammar_profile='expanded_v2'")
+        elif self.grammar_profile == LEGACY_GRAMMAR_VERSION:
+            if any(pattern not in LEGACY_PATTERNS for pattern in self.patterns):
+                raise ValueError("expanded patterns require grammar_profile='expanded_v2'")
+            if any(operator not in LEGACY_OPERATORS for operator in self.rewrite_operators):
+                raise ValueError("expanded rewrite operators require grammar_profile='expanded_v2'")
+        elif self.grammar_profile == EXPANDED_GRAMMAR_VERSION:
+            if any(pattern not in EXPANDED_PATTERNS for pattern in self.patterns):
+                raise ValueError("diagnostic patterns require grammar_profile='diagnostic_v3'")
+            if any(operator not in EXPANDED_OPERATORS for operator in self.rewrite_operators):
+                raise ValueError("diagnostic rewrite operators require grammar_profile='diagnostic_v3'")
         if (
             self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION
             and self.target_capabilities

@@ -116,16 +116,16 @@ def test_grammar_profiles_keep_legacy_default_and_opt_in_expansion() -> None:
     assert expanded_graph.metadata["grammar_profile"] == "expanded_v2"
 
 
-def test_diagnostic_profile_defaults_to_expanded_patterns_and_priority_capabilities() -> None:
+def test_diagnostic_profile_defaults_to_diagnostic_patterns_and_priority_capabilities() -> None:
     from pidfactory.capabilities import PRIORITY_CAPABILITIES
     from pidfactory.config import GeneratorConfig, load_config
-    from pidfactory.domain.patterns import EXPANDED_PATTERNS
+    from pidfactory.domain.patterns import DIAGNOSTIC_PATTERNS
     from pidfactory.domain.rewrites import EXPANDED_OPERATORS
 
     config = GeneratorConfig(grammar_profile="diagnostic_v3")
     no_targets = GeneratorConfig(grammar_profile="diagnostic_v3", target_capabilities=())
     example = load_config(Path("examples/diagnostic_v3.yaml"))
-    assert config.patterns == EXPANDED_PATTERNS
+    assert config.patterns == DIAGNOSTIC_PATTERNS
     assert config.rewrite_operators == EXPANDED_OPERATORS
     assert config.target_capabilities == PRIORITY_CAPABILITIES
     assert no_targets.target_capabilities == ()
