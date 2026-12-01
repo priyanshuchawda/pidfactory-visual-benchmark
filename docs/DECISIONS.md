@@ -272,3 +272,11 @@
 - **Decision:** Derive context-specific pivotality and minimal changes from all eight graph-evaluated variants. The owner certificate reports contexts where toggling each edge direction changes reachability, minimal interventions from all-false to true, and minimal interventions from all-true to false. Blind ZIP entries now use fixed timestamps and metadata so identical image/question inputs produce byte-identical packages.
 - **Consequence:** For this declared intervention space, enabling sets are `{A,B}` and `{A,C}`; disabling sets are `{A}` and `{B,C}`. These dependencies are bounded to the three modeled edge orientations and do not imply properties over arbitrary graph changes. Dependency tests, deterministic ZIP checks and the fast regression suite pass.
 
+## ADR-035 - Compile bounded monotone dependency formulas into graph families
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** The intervention prototype supported one fixed three-variable graph and formula. Its seed changed tags but not the declared dependency structure, preventing comparisons across distinct logical functions.
+- **Decision:** Add `VariableGate`, `AllOf` and `AnyOf` as a bounded monotone dependency specification and compile them through the existing serial/parallel composition compiler. A variable is represented by a declared reversible junction-to-junction process edge. Families support two through six unique variables, enumerate all `2^n` states, obtain answers from the graph oracle, and reject any state where the compiled graph disagrees with the requested expression. Seeded equipment choices and branch-context equipment vary the typed rendered graph without changing the family truth table. Dependency certificates now use the actual variable names and count.
+- **Consequence:** The generated development gallery contains 24 validated variants across `A AND B`, `A OR B`, `A AND (B OR C)`, and `A OR (B AND C)`. This is still a direction-only, Boolean reachability prototype. It does not establish general intervention support, independent answerability, model findings or novelty.
+

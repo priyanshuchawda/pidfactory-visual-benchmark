@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from pidfactory.domain.interventions import make_reachability_intervention_family
+import pytest
+
+from pidfactory.domain.interventions import (
+    AllOf,
+    AnyOf,
+    VariableGate,
+    make_dependency_intervention_family,
+    make_reachability_intervention_family,
+)
 from pidfactory.oracle_registry import evaluate_oracle
 from pidfactory.validate import validate_graph
 
@@ -57,3 +65,80 @@ def test_reachability_intervention_family_replays_from_seed() -> None:
     ]
     assert first.answer_vector() == replay.answer_vector() == different.answer_vector()
     assert first.variants[0].graph_hash != different.variants[0].graph_hash
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        (AllOf((VariableGate("A"), VariableGate("B"))), (False, False, False, True)),
+        (AnyOf((VariableGate("A"), VariableGate("B"))), (False, True, True, True)),
+        (
+            AllOf((VariableGate("A"), AnyOf((VariableGate("B"), VariableGate("C"))))),
+            (False, False, False, False, False, True, True, True),
+        ),
+        (
+            AnyOf((VariableGate("A"), AllOf((VariableGate("B"), VariableGate("C"))))),
+            (False, False, False, True, True, True, True, True),
+        ),
+        (
+            AllOf(
+                (
+                    AnyOf((VariableGate("A"), VariableGate("B"))),
+                    AnyOf((VariableGate("C"), VariableGate("D"))),
+                )
+            ),
+            (False,) * 5 + (True,) * 3 + (False,) + (True,) * 3 + (False,) + (True,) * 3,
+        ),
+    ],
+)
+def test_compositional_dependency_families_match_graph_oracle(
+    expression: AllOf | AnyOf, expected: tuple[bool, ...]
+) -> None:
+    family = make_dependency_intervention_family(expression, seed=17)
+
+    assert family.answer_vector() == expected
+    assert len(family.variants) == len(expected)
+    assert len(family.variable_edge_ids) in {2, 3, 4}
+    assert family.dependency_certificate()["pivotal_contexts"]
+    for variant in family.variants:
+        assert validate_graph(variant.graph).ok
+        assert evaluate_oracle(
+            variant.graph, variant.question.program, variant.question.arguments
+        ).answer is variant.expected_answer
+
+
+def test_dependency_family_seed_varies_equipment_composition_deterministically() -> None:
+    expression = AllOf((VariableGate("A"), VariableGate("B"), VariableGate("C")))
+    first = make_dependency_intervention_family(expression, seed=11)
+    replay = make_dependency_intervention_family(expression, seed=11)
+    other = make_dependency_intervention_family(expression, seed=12)
+
+    assert [v.graph_hash for v in first.variants] == [v.graph_hash for v in replay.variants]
+    assert first.answer_vector() == replay.answer_vector() == other.answer_vector()
+    assert first.variants[0].graph_hash != other.variants[0].graph_hash
+    assert len(first.variants) == 8
+    assert len(first.variants[0].graph.components) != len(other.variants[0].graph.components)
+
+
+def test_dependency_family_rejects_duplicate_and_oversized_variable_sets() -> None:
+    duplicate = AllOf((VariableGate("A"), VariableGate("A")))
+    with pytest.raises(ValueError, match="exactly once"):
+        make_dependency_intervention_family(duplicate, seed=1)
+
+    six_variables = AllOf(tuple(VariableGate(chr(65 + index)) for index in range(7)))
+    with pytest.raises(ValueError, match="between two and six"):
+        make_dependency_intervention_family(six_variables, seed=1)
+
+
+def test_dependency_family_supports_six_variables_and_preserves_declared_names() -> None:
+    six_gates = AllOf(tuple(VariableGate(chr(65 + index)) for index in range(6)))
+    family = make_dependency_intervention_family(six_gates, seed=101)
+    assert len(family.variants) == 64
+    assert family.variable_names == tuple("ABCDEF")
+    assert family.answer_vector().count(True) == 1
+
+    named = make_dependency_intervention_family(
+        AllOf((VariableGate("B"), VariableGate("D"))), seed=102
+    )
+    assert named.variable_names == ("B", "D")
+    assert set(named.dependency_certificate()["pivotal_contexts"]) == {"B", "D"}

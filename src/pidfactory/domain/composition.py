@@ -52,6 +52,17 @@ class Equipment:
 
 
 @dataclass(frozen=True)
+class InterventionLink:
+    """A junction-to-junction directed connection controlled by an experiment."""
+
+    key: str
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            raise ValueError("intervention link key must not be empty")
+
+
+@dataclass(frozen=True)
 class Serial:
     """Concatenate two or more directed subnetworks in order."""
 
@@ -73,7 +84,7 @@ class Parallel:
             raise ValueError("parallel composition supports two or three branches")
 
 
-type Network = Equipment | Serial | Parallel
+type Network = Equipment | InterventionLink | Serial | Parallel
 
 
 @dataclass(frozen=True)
@@ -124,7 +135,7 @@ class CompositionSpec:
 
 def composition_depth(network: Network) -> int:
     """Return maximum nested parallel depth; serial nodes add no depth."""
-    if isinstance(network, Equipment):
+    if isinstance(network, (Equipment, InterventionLink)):
         return 0
     if isinstance(network, Serial):
         return max(composition_depth(part) for part in network.parts)
@@ -133,7 +144,7 @@ def composition_depth(network: Network) -> int:
 
 def directed_route_count(network: Network) -> int:
     """Return exact route count for a bounded acyclic composition tree."""
-    if isinstance(network, Equipment):
+    if isinstance(network, (Equipment, InterventionLink)):
         return 1
     if isinstance(network, Serial):
         count = 1
@@ -197,6 +208,8 @@ def _build_route_shape(
 def _equipment_leaves(network: Network) -> tuple[Equipment, ...]:
     if isinstance(network, Equipment):
         return (network,)
+    if isinstance(network, InterventionLink):
+        return ()
     children = network.parts if isinstance(network, Serial) else network.branches
     return tuple(leaf for child in children for leaf in _equipment_leaves(child))
 
@@ -204,6 +217,8 @@ def _equipment_leaves(network: Network) -> tuple[Equipment, ...]:
 def _replace_equipment_types(network: Network, rng: random.Random, types: tuple[ComponentType, ...]) -> Network:
     if isinstance(network, Equipment):
         return Equipment(network.key, rng.choice(types), network.role)
+    if isinstance(network, InterventionLink):
+        return network
     if isinstance(network, Serial):
         return Serial(tuple(_replace_equipment_types(part, rng, types) for part in network.parts))
     return Parallel(
@@ -308,6 +323,8 @@ def nested_diagnostic_tree() -> Network:
 def _size(network: Network) -> tuple[float, float]:
     if isinstance(network, Equipment):
         return (190.0, 150.0)
+    if isinstance(network, InterventionLink):
+        return (180.0, 80.0)
     if isinstance(network, Serial):
         dimensions = [_size(part) for part in network.parts]
         return (
@@ -336,6 +353,8 @@ def _validate_composition_bounds(network: Network) -> None:
             equipment_count += 1
             if equipment_count + 2 > 40:
                 raise ValueError("composition exceeds the supported 40-component bound")
+        elif isinstance(node, InterventionLink):
+            continue
         elif isinstance(node, Serial):
             pending.extend((part, parallel_depth) for part in node.parts)
         else:
@@ -354,6 +373,7 @@ class _Compiler:
         self.connections: list[Connection] = []
         self.equipment: dict[str, Component] = {}
         self.parallel_junctions: dict[str, tuple[str, str]] = {}
+        self.intervention_edges: dict[str, str] = {}
         self._edge_index = 0
         self._junction_index = 0
 
@@ -397,6 +417,24 @@ class _Compiler:
     def emit(self, network: Network, path: str = "root") -> tuple[Endpoint, Endpoint]:
         if isinstance(network, Equipment):
             return self._equipment(network)
+        if isinstance(network, InterventionLink):
+            if network.key in self.intervention_edges:
+                raise ValueError(f"duplicate intervention link key: {network.key}")
+            self._junction_index += 1
+            source_id = f"JI{self._junction_index:03d}S"
+            target_id = f"JI{self._junction_index:03d}T"
+            tag_offset = self._junction_index * 2
+            self.junctions.extend(
+                (
+                    Junction(id=source_id, tag=f"M-{self.base + 700 + tag_offset}", kind="tee"),
+                    Junction(id=target_id, tag=f"M-{self.base + 701 + tag_offset}", kind="merge"),
+                )
+            )
+            source = Endpoint(kind="junction", id=source_id)
+            target = Endpoint(kind="junction", id=target_id)
+            self._edge(source, target)
+            self.intervention_edges[network.key] = self.connections[-1].id
+            return source, target
         if isinstance(network, Serial):
             boundaries = [self.emit(part, f"{path}/s{index}") for index, part in enumerate(network.parts)]
             for (_, previous_out), (next_in, _) in pairwise(boundaries):
@@ -430,6 +468,14 @@ class _Compiler:
             component = self.equipment[network.key]
             hints[component.id] = (x + 95.0, center_y)
             return
+        if isinstance(network, InterventionLink):
+            source_id, target_id = (
+                endpoint.id
+                for endpoint in self._intervention_endpoints(network.key)
+            )
+            hints[source_id] = (x + 30.0, center_y)
+            hints[target_id] = (x + 150.0, center_y)
+            return
         if isinstance(network, Serial):
             cursor = x
             for index, part in enumerate(network.parts):
@@ -450,6 +496,11 @@ class _Compiler:
             branch_center = cursor_y + height / 2.0
             self.layout(branch, x + 140.0, branch_center, hints, f"{path}/p{index}")
             cursor_y += height + 130.0
+
+    def _intervention_endpoints(self, key: str) -> tuple[Endpoint, Endpoint]:
+        edge_id = self.intervention_edges[key]
+        edge = next(item for item in self.connections if item.id == edge_id)
+        return edge.source, edge.target
 
 
 def compile_process_network(network: Network, base: int, *, production: str) -> DiagramGraph:
@@ -508,6 +559,7 @@ def compile_process_network(network: Network, base: int, *, production: str) -> 
                     "directed_route_count": directed_route_count(network),
                     "component_count": len(components),
                     "role_ids": component_roles,
+                    "intervention_edge_ids": dict(compiler.intervention_edges),
                 },
             }
         }
