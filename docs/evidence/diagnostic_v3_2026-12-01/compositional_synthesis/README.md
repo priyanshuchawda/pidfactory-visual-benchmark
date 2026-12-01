@@ -27,7 +27,7 @@ Does any directed process-piping route from `IN-1630` to `OUT-7621` pass through
 
 The bounded route certificate records all three directed alternatives. Two contain the required exchanger; one is blocked by the first exclusion and the other by the second. The third route does not contain the required exchanger. Removing either exclusion independently changes the answer to **Yes**. The oracle enumerates routes and cross-checks a separate stateful DFS implementation. See `supplemental_questions.json`.
 
-The base run's original question remains in `tasks.jsonl`; `review/` contains only the image and supplemental question, while the answer-bearing route certificate is stored separately.
+The base pipeline question is preserved in `tasks.jsonl`. `review/` contains only the image and hardest supplemental question, while the answer-bearing route certificate is stored separately. `route_count_ladder.json` adds three exact-count questions to the same image: require E-5192 (2 routes), then also avoid V-3056 (1 route), then additionally avoid XV-8524 (0 routes). The operation, image and response type stay fixed while constraints increase.
 
 ## Validation and limits
 

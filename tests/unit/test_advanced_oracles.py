@@ -34,6 +34,7 @@ from pidfactory.oracle import (
     answer_matches,
     generate_question,
     make_component_on_all_routes,
+    make_constrained_route_count_question,
     make_multi_constraint_route,
     make_multi_constraint_route_question,
     make_required_avoiding,
@@ -225,6 +226,17 @@ def test_route_targeted_synthesizer_constructs_multiple_exact_topologies() -> No
     )
     assert selected is not None and selected.program == "multi_constraint_route_exists"
     assert selected.answer is False
+    selected_count = generate_question(
+        graph,
+        (QuestionFamily.BRANCH,),
+        seed=83,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        allowed_programs=("count_constrained_process_routes",),
+    )
+    assert selected_count is not None
+    assert selected_count.program == "count_constrained_process_routes"
+    assert evaluate_oracle(graph, selected_count.program, selected_count.arguments).answer == selected_count.answer
     assert evaluate_oracle(graph, negative.program, negative.arguments).answer is False
 
 
@@ -288,6 +300,34 @@ def test_multi_constraint_question_requires_combining_independent_exclusions() -
     )
     assert positive.answer is True
     assert evaluate_oracle(graph, positive.program, positive.arguments).answer is True
+
+    route_count_ladder = (
+        make_constrained_route_count_question(
+            graph,
+            source_id=source,
+            target_id=target,
+            required_ids=(roles["required_exchanger"],),
+        ),
+        make_constrained_route_count_question(
+            graph,
+            source_id=source,
+            target_id=target,
+            required_ids=(roles["required_exchanger"],),
+            excluded_ids=(roles["nested_a_vessel"],),
+        ),
+        make_constrained_route_count_question(
+            graph,
+            source_id=source,
+            target_id=target,
+            required_ids=(roles["required_exchanger"],),
+            excluded_ids=(roles["nested_a_vessel"], roles["branch_exclusion"]),
+        ),
+    )
+    assert [item.answer for item in route_count_ladder] == [2, 1, 0]
+    assert all(
+        evaluate_oracle(graph, item.program, item.arguments).answer == item.answer
+        for item in route_count_ladder
+    )
 
     generated = make_multi_constraint_route(
         graph, random.Random(81), target_answer=False

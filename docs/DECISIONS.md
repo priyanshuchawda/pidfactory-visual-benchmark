@@ -248,3 +248,11 @@
 - **Decision:** Add `CompositionSpec` and deterministic sum/product construction for exact route-count trees, with bounded equipment/depth constraints and explicit infeasibility errors. The nested diagnostic production now uses its RNG to vary branch order, optional branch equipment, equipment types and shared equipment while retaining tested role anchors. Add `multi_constraint_route_exists`, which applies a required-component set and excluded-component set to bounded directed process routes and cross-checks route enumeration against a stateful DFS. Its question constructor records achieved route and constraint features; its negative candidate selection prefers two exclusions that are individually necessary.
 - **Consequence:** A saved 13-component nested graph supports three routes and a two-level branch structure. On that same image, the question requiring E-5192 while avoiding V-3056 and XV-8524 is false; removing either exclusion makes it true. This is one family demonstration, not a broad topology benchmark. Generic `CompositionSpec` synthesis is a domain API and is not yet exposed as a CLI generation contract. Independent human answerability review remains pending.
 
+## ADR-032 - Exact constrained route counts as a same-image reasoning ladder
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** A Boolean route-existence question does not expose how the valid route set changes as constraints accumulate. We need different reasoning levels on the same diagram without changing its visual evidence.
+- **Decision:** Add `count_constrained_process_routes` with exact bounded simple-route counting over required/excluded process components. Independently count with a separate depth-first traversal and reject route sets exceeding the established bound. Add a question constructor and diagnostic_v3 operation routing. Questions specify a required component and zero to two exclusions; achieved candidate/permitted route counts and constraint counts are recorded.
+- **Consequence:** The reviewed nested image supports a same-operation count progression of 2, 1, then 0 as exclusions increase from none to one to two. This controls image and operation while changing logical constraints, but it is one graph family and not an empirically calibrated difficulty scale.
+

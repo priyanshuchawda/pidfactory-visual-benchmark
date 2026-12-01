@@ -169,12 +169,14 @@ PROGRAMS_BY_CAPABILITY: dict[str, tuple[str, ...]] = {
         "exists_path_avoiding",
         "reachable_requiring_avoiding",
         "multi_constraint_route_exists",
+        "count_constrained_process_routes",
     ),
     "instrument_control_tracing": ("measurement_target", "control_signal_source"),
     "compositional_logic": (
         "compare_branch_route_lengths",
         "reachable_requiring_avoiding",
         "multi_constraint_route_exists",
+        "count_constrained_process_routes",
         "component_on_every_process_route",
     ),
     "counterfactual_reasoning": ("exists_path_avoiding",),
@@ -224,6 +226,7 @@ def capability_ids_for_task(family: QuestionFamily, program: str) -> tuple[str, 
         in {
             "reachable_requiring_avoiding",
             "multi_constraint_route_exists",
+            "count_constrained_process_routes",
             "component_on_every_process_route",
         }
         and "compositional_logic" not in labels

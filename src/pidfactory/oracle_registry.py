@@ -65,11 +65,13 @@ def _str_arg(arguments: dict[str, Any], name: str) -> str:
     return value
 
 
-def _str_list_arg(arguments: dict[str, Any], name: str) -> tuple[str, ...]:
+def _str_list_arg(
+    arguments: dict[str, Any], name: str, *, allow_empty: bool = False
+) -> tuple[str, ...]:
     value = arguments.get(name)
     if (
         not isinstance(value, list)
-        or not value
+        or (not value and not allow_empty)
         or any(not isinstance(item, str) or not item for item in value)
         or len(value) != len(set(value))
     ):
@@ -313,6 +315,67 @@ def _multi_constraint_route_exists(
     )
 
 
+def _count_constrained_process_routes(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> OracleResult:
+    """Count all bounded simple directed routes satisfying entity constraints."""
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    required = _str_list_arg(arguments, "required_ids", allow_empty=True)
+    excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
+    if source == target or source in required or source in excluded or target in required or target in excluded:
+        raise OracleArgumentError("route endpoints must be distinct from constrained entities")
+    if set(required) & set(excluded):
+        raise OracleArgumentError("an entity cannot be both required and excluded")
+    for node_id in (*required, *excluded):
+        if node_id not in graph.component_map():
+            raise OracleArgumentError(f"route constraint must name a process component: {node_id}")
+
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    required_set = set(required)
+    excluded_set = set(excluded)
+    accepted = [
+        (nodes, edges)
+        for nodes, edges in routes
+        if required_set.issubset(nodes) and not excluded_set.intersection(nodes)
+    ]
+
+    # Independent exhaustive simple-path DFS with the same predicate applied
+    # at the terminal. This deliberately does not reuse the route enumerator.
+    adjacency: dict[str, list[str]] = {}
+    for connection in graph.connections:
+        if connection.kind is EdgeKind.PROCESS_PIPE:
+            adjacency.setdefault(graph.endpoint_owner_id(connection.source), []).append(
+                graph.endpoint_owner_id(connection.target)
+            )
+    stack: list[tuple[str, frozenset[str]]] = [(source, frozenset({source}))]
+    independent_count = 0
+    while stack:
+        current, visited = stack.pop()
+        if current == target:
+            if required_set.issubset(visited) and not excluded_set.intersection(visited):
+                independent_count += 1
+            continue
+        for neighbor in adjacency.get(current, []):
+            if neighbor in excluded_set or neighbor in visited:
+                continue
+            stack.append((neighbor, visited | {neighbor}))
+    if len(accepted) != independent_count:
+        raise OracleArgumentError("route enumeration and independent route count disagree")
+    evidence_nodes = {source, target, *required, *excluded}
+    evidence_edges: set[str] = set()
+    for nodes, edges in routes:
+        evidence_nodes.update(nodes)
+        evidence_edges.update(edges)
+    return OracleResult(
+        len(accepted),
+        AnswerType.INTEGER,
+        tuple(sorted(evidence_nodes)),
+        tuple(sorted(evidence_edges)),
+        f"counted {len(accepted)} of {len(routes)} directed routes after constraints",
+    )
+
+
 def _component_on_every_route(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     source = _resolve_node(graph, _str_arg(arguments, "source_id"))
     target = _resolve_node(graph, _str_arg(arguments, "target_id"))
@@ -520,6 +583,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "multi_constraint_route_exists": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.BOOLEAN, _multi_constraint_route_exists
+    ),
+    "count_constrained_process_routes": OracleImpl(
+        QuestionFamily.BRANCH, AnswerType.INTEGER, _count_constrained_process_routes
     ),
     "component_on_every_process_route": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.BOOLEAN, _component_on_every_route
