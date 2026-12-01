@@ -280,3 +280,11 @@
 - **Decision:** Add `VariableGate`, `AllOf` and `AnyOf` as a bounded monotone dependency specification and compile them through the existing serial/parallel composition compiler. A variable is represented by a declared reversible junction-to-junction process edge. Families support two through six unique variables, enumerate all `2^n` states, obtain answers from the graph oracle, and reject any state where the compiled graph disagrees with the requested expression. Seeded equipment choices and branch-context equipment vary the typed rendered graph without changing the family truth table. Dependency certificates now use the actual variable names and count.
 - **Consequence:** The generated development gallery contains 24 validated variants across `A AND B`, `A OR B`, `A AND (B OR C)`, and `A OR (B AND C)`. This is still a direction-only, Boolean reachability prototype. It does not establish general intervention support, independent answerability, model findings or novelty.
 
+## ADR-036 - Score intervention behavior at the family level
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Individual accuracy obscures whether a model tracks every variable or only a high-yield shortcut. The three-variable prototype allows an `A`-only prediction rule to reach 87.5% item accuracy while ignoring two branches.
+- **Decision:** Add family-level metrics for assigned and answered accuracy, complete-family correctness, exact response-pattern agreement, per-variable pivotal comparisons, answer-preserving correctness and raw consistency. Add explicit majority, constant, single-variable and forward-count heuristic baselines, and rank the closest predefined baseline when every state has a valid prediction. Preserve abstentions, invalid responses, request errors and missing predictions as separate states.
+- **Consequence:** The prototype family reports 62.5% for the majority/always-false baseline and 87.5% for the `A`-only and at-least-two-forward rules. These are exact calculations on synthetic oracle states, not measured model performance. Metrics are descriptive for a family and do not treat its variants as independent samples.
+
