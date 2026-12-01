@@ -24,11 +24,12 @@ MODEL_REVISIONS = {
     "2b": ("Qwen/Qwen3-VL-2B-Instruct", "89644892e4d85e24eaac8bacfd4f463576704203"),
     "4b": ("Qwen/Qwen3-VL-4B-Instruct", "ebb281ec70b05090aa6165b016eac8ec08e71b17"),
 }
-PROMPT_VERSION = "pidfactory_boolean_json_v1"
+PROMPT_VERSION = "pidfactory_boolean_json_v2"
 PROMPT_INSTRUCTION = (
     "Answer the question using only the provided evidence. Return exactly one JSON object with "
-    'keys "answer" and "confidence". The answer must be true, false, or the string "ABSTAIN". '
-    "Use ABSTAIN only if the provided evidence is insufficient. Confidence may be a number or null."
+    'keys "answer" and "confidence". For a yes/no answer, "answer" must be the unquoted JSON '
+    'boolean literal true or false (never the string "true" or "false"). Use the exact string '
+    '"ABSTAIN" only if the provided evidence is insufficient. Confidence may be a number or null.'
 )
 MIN_PIXELS = 224 * 224
 MAX_PIXELS = 1_048_576
