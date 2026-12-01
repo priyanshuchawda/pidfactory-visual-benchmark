@@ -79,16 +79,73 @@ condition for each model before the 144-request run. It saves outputs incrementa
 Google Drive. After downloading the output archive, keep the owner key local and score each
 model/condition JSONL with `scripts/score_family_predictions.py`.
 
-Kaggle cannot be launched from the current environment: Kaggle CLI and package are absent, and no
-Kaggle credential environment variables or local token files are present. If Kaggle is preferred,
-the account owner must authenticate with `kaggle auth login` or visit
-[Kaggle API settings](https://www.kaggle.com/settings/api), generate a token, and configure it as
-a Kaggle Secret or `KAGGLE_API_TOKEN` inside a private notebook/session. Do not paste credentials
-into chat or commit them. The Colab notebook is the ready fallback and does not require a Hugging
-Face token for these public model repositories.
+## Kaggle execution status
+
+Kaggle OAuth was confirmed by an authenticated read-only kernel listing. The answer-free input
+package was uploaded as the private dataset
+[`adityagayal/pidfactory-family-eval-inputs-v1`](https://www.kaggle.com/datasets/adityagayal/pidfactory-family-eval-inputs-v1).
+A private L4 smoke kernel was created at
+[`adityagayal/pidfactory-qwen3vl-family-eval-smoke-v1`](https://www.kaggle.com/code/adityagayal/pidfactory-qwen3vl-family-eval-smoke-v1).
+The first version stopped because Kaggle expanded the uploaded ZIP into dataset files; the
+corrected version reads those extracted files directly. The corrected kernel was accepted by
+Kaggle but remained `QUEUED` at the last status check. No GPU allocation, model load, or model
+response has been observed yet. This is an external worker scheduling/quota state, not a completed
+smoke run. The owner key remains local and is not attached to the dataset or kernel.
+
+The [Colab notebook](../../../../notebooks/pidfactory_qwen3vl_family_eval_colab.ipynb) remains a
+fallback if Kaggle does not allocate a worker. It does not require a Hugging Face token for these
+public model repositories. Never paste credentials into chat or commit them.
 
 The model revisions were checked against the Hugging Face model APIs on 2026-12-01. Model cards
 identify these repositories as public Apache-2.0 models and show their current Transformers usage:
 [2B model card](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct),
 [4B model card](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct), and the
 [Qwen3-VL Transformers documentation](https://huggingface.co/docs/transformers/model_doc/qwen3_vl).
+
+## Separate image-resolution sensitivity pilot
+
+The frozen primary run retains its 1,048,576-pixel ceiling. Do not resume or overwrite primary
+outputs with another image-processing configuration. The separate runner uses the same frozen
+`image_question` package and can compare processor ceilings of 524,288, 1,048,576, 2,097,152,
+and 4,194,304 pixels:
+
+Run the sweep from a CUDA environment containing the current `scripts/` files and the frozen
+package mounted at `<package-root>`:
+
+```bash
+python scripts/run_qwen3vl_resolution_sweep.py \
+  --package-root <package-root> \
+  --out /kaggle/working/qwen3vl_resolution_sensitivity_v1 \
+  --model 2b \
+  --limit 8
+```
+
+This initial low-resource pilot uses the first eight requests in the already shuffled, frozen
+request order. After inspecting memory, latency, and actual processed dimensions, a complete
+same-package sweep can be run to a fresh output directory by omitting `--limit`.
+
+The experiment writes a separate JSONL and metadata record for each ceiling. Each response
+records native PNG dimensions, processor grid dimensions/cells, an estimated visual-token count
+when the processor exposes its merge size, estimated processed dimensions and area ratio, GPU
+peak allocation, and latency. The owner-side analyzer joins the private key with source SVG text
+metrics locally, without writing answer, state, tag, or source-stem values into its report:
+
+```bash
+uv run python scripts/analyze_qwen3vl_resolution_sweep.py \
+  --package-root docs/evidence/diagnostic_v3_2026-12-01/family_inference_inputs_v1 \
+  --output-root runs/qwen3vl_resolution_sensitivity_v1 \
+  --owner-key runs/family_inference_inputs_v1_owner_key.json \
+  --source-diagrams docs/evidence/diagnostic_v3_2026-12-01/generalized_dependency_families_v1/diagrams \
+  --model 2b \
+  --out runs/qwen3vl_resolution_sensitivity_v1/2b_owner_resolution_report.json
+```
+
+The label metric is nominal SVG font em height projected through the observed resize, not an
+ink-mask glyph bounding box. Processor ceilings are not guaranteed output dimensions: use the
+actual grid and size fields when analyzing results. The current PNGs are 1800×1100 (1.98 MP), so
+a 4 MP ceiling cannot add source detail and is included only to confirm native-resolution
+behavior. Manual inspection of the rendered text after preprocessing remains a separate review.
+
+This is a development-only, nonreplicated family pilot. It changes image preprocessing and must
+not be pooled with the frozen primary condition or treated as a clean estimate of diagram
+complexity effects.

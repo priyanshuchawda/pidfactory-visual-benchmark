@@ -304,3 +304,11 @@
 - **Decision:** Compute the masked pixel rectangle from the saved edge route and SVG `viewBox`, apply the same opaque neutral mask to each completion image, and compare every pixel outside the mask exactly. Reject a case if the mask geometry differs or any visible pixels differ. Generate one masked image and one answer-free review ZIP per context; keep answer witnesses in a separate owner report.
 - **Consequence:** Three contexts hiding B were built from the `A AND (B OR C)` family. Each has two graph-valid completions and byte-identical masked PNGs: one underdetermined, one determinate No, and one determinate Yes. These are pixel-equivalence checks for this finite synthetic family, not human answerability review or model results.
 
+## ADR-039 - Separate image-resolution sensitivity from the frozen primary condition
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** The primary cloud runner caps processor input at 1,048,576 pixels. Dense diagram text and markers may become less visible after dynamic resizing, but changing that cap in the primary run would confound comparisons with the frozen input condition.
+- **Decision:** Preserve the primary 1 MP setting and add a distinct paired image-only sweep with 0.5, 1, 2, and 4 MP processor ceilings. Record native and processor-derived dimensions, grid cells, estimated visual tokens where exposed, area ratio, peak allocated GPU memory, and request latency. A separate owner-side analyzer projects SVG label font em sizes through the observed resize without exporting tags or answers. Because current images are 1800×1100, 4 MP is a ceiling beyond native source area, not added detail.
+- **Consequence:** The resolution experiment is reproducible and isolated in its own outputs and metadata. Pixel-grid and nominal em-height measurements do not certify post-resize human readability. The current 24 inputs are variants of a small number of related graphs, not a replicated complexity sample; real model runs and native/processed visual review remain pending.
+

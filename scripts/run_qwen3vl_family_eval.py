@@ -32,6 +32,17 @@ PROMPT_INSTRUCTION = (
 )
 MIN_PIXELS = 224 * 224
 MAX_PIXELS = 1_048_576
+RESOLUTION_SWEEP_PIXELS = (524_288, 1_048_576, 2_097_152, 4_194_304)
+
+
+def validate_pixel_budget(max_pixels: int) -> int:
+    """Accept only the frozen baseline or documented resolution-sweep ceilings."""
+    if max_pixels not in RESOLUTION_SWEEP_PIXELS:
+        choices = ", ".join(str(value) for value in RESOLUTION_SWEEP_PIXELS)
+        raise ValueError(f"max_pixels must be one of: {choices}")
+    if max_pixels < MIN_PIXELS:
+        raise ValueError(f"max_pixels must be at least min_pixels ({MIN_PIXELS})")
+    return max_pixels
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -153,6 +164,7 @@ def run_condition(
     package_dir: Path,
     output_path: Path,
     runtime_metadata: dict[str, Any],
+    max_pixels: int = MAX_PIXELS,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Run independent one-turn requests and append durable normalized response rows."""
@@ -175,7 +187,7 @@ def run_condition(
         "precision": "float16",
         "quantization": None,
         "attention_implementation": "sdpa",
-        "max_pixels": MAX_PIXELS,
+        "max_pixels": max_pixels,
         "min_pixels": MIN_PIXELS,
         "generation": {"do_sample": False, "max_new_tokens": 64},
         "runtime": runtime_metadata,
@@ -215,7 +227,13 @@ def run_condition(
                 "prompt_version": PROMPT_VERSION,
                 "latency_ms": None,
                 "native_image_size": None,
+                "native_image_area_pixels": None,
                 "processor_image_grid_thw": None,
+                "processor_image_grid_cells": None,
+                "processor_visual_tokens_estimate": None,
+                "processor_image_size_pixels": None,
+                "processor_image_area_pixels": None,
+                "processor_image_area_ratio": None,
                 "processor_pixel_values_shape": None,
                 "processor_input_ids_shape": None,
                 "error": None,
@@ -227,6 +245,8 @@ def run_condition(
                     with Image.open(io.BytesIO(image_bytes)) as opened:
                         image = opened.convert("RGB")
                     output["native_image_size"] = [int(image.width), int(image.height)]
+                    native_area = int(image.width * image.height)
+                    output["native_image_area_pixels"] = native_area
                     content.append({"type": "image", "image": image})
                 content.append({"type": "text", "text": _request_text(row)})
                 messages = [{"role": "user", "content": content}]
@@ -241,12 +261,29 @@ def run_condition(
                     image_grid = inputs["image_grid_thw"].detach().cpu().tolist()
                     output["processor_image_grid_thw"] = image_grid
                     patch_size = getattr(processor.image_processor, "patch_size", None)
+                    merge_size = getattr(processor.image_processor, "merge_size", None)
                     output["processor_patch_size"] = patch_size
+                    if len(image_grid) == 1 and len(image_grid[0]) >= 3:
+                        temporal, grid_height, grid_width = (
+                            int(value) for value in image_grid[0][:3]
+                        )
+                        grid_cells = temporal * grid_height * grid_width
+                        output["processor_image_grid_cells"] = grid_cells
+                        if merge_size and grid_cells % (int(merge_size) ** 2) == 0:
+                            output["processor_visual_tokens_estimate"] = grid_cells // (
+                                int(merge_size) ** 2
+                            )
                     if patch_size and len(image_grid) == 1 and len(image_grid[0]) >= 3:
-                        output["processor_image_size_pixels"] = [
+                        processed_size = [
                             int(image_grid[0][2]) * int(patch_size),
                             int(image_grid[0][1]) * int(patch_size),
                         ]
+                        processed_area = processed_size[0] * processed_size[1]
+                        output["processor_image_size_pixels"] = processed_size
+                        output["processor_image_area_pixels"] = processed_area
+                        output["processor_image_area_ratio"] = round(
+                            processed_area / native_area, 6
+                        )
                 if "pixel_values" in inputs:
                     output["processor_pixel_values_shape"] = list(inputs["pixel_values"].shape)
                 output["processor_input_ids_shape"] = list(inputs["input_ids"].shape)
@@ -304,7 +341,15 @@ def main() -> None:
     )
     parser.add_argument("--limit", type=int, help="Run first N shuffled requests per condition")
     parser.add_argument("--label", default="full", help="Output namespace such as smoke or full")
+    parser.add_argument(
+        "--max-pixels",
+        type=int,
+        choices=RESOLUTION_SWEEP_PIXELS,
+        default=MAX_PIXELS,
+        help="Qwen processor pixel ceiling; default 1 MP is the frozen primary condition",
+    )
     args = parser.parse_args()
+    args.max_pixels = validate_pixel_budget(args.max_pixels)
 
     import importlib
 
@@ -339,7 +384,7 @@ def main() -> None:
         model_id,
         revision=revision,
         min_pixels=MIN_PIXELS,
-        max_pixels=MAX_PIXELS,
+        max_pixels=args.max_pixels,
     )
     runtime_metadata = {
         "gpu": gpu.name,
@@ -352,7 +397,7 @@ def main() -> None:
         "quantization": None,
         "attention_implementation": "sdpa",
         "min_pixels": MIN_PIXELS,
-        "max_pixels": MAX_PIXELS,
+        "max_pixels": args.max_pixels,
         "processor_patch_size": getattr(processor.image_processor, "patch_size", None),
         "device_map": "auto",
     }
@@ -382,6 +427,7 @@ def main() -> None:
                 package_dir=package_dir,
                 output_path=args.out / args.model / args.label / f"{condition}.jsonl",
                 runtime_metadata=runtime_metadata,
+                max_pixels=args.max_pixels,
                 limit=args.limit,
             )
         )

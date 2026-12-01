@@ -7,7 +7,13 @@ import json
 
 import pytest
 from PIL import Image
-from scripts.run_qwen3vl_family_eval import normalize_response, verify_package
+from scripts.run_qwen3vl_family_eval import (
+    RESOLUTION_SWEEP_PIXELS,
+    normalize_response,
+    validate_pixel_budget,
+    verify_package,
+)
+from scripts.run_qwen3vl_resolution_sweep import _pixel_label
 
 from pidfactory.errors import ValidationError
 from pidfactory.family_package import (
@@ -188,6 +194,30 @@ def test_serialized_prediction_scoring_uses_owner_key_and_preserves_missing_stat
 def test_qwen_cloud_response_normalization_is_strict(raw, status, answer) -> None:
     actual_status, actual_answer, _ = normalize_response(raw)
     assert (actual_status, actual_answer) == (status, answer)
+
+
+@pytest.mark.parametrize("pixel_budget", RESOLUTION_SWEEP_PIXELS)
+def test_qwen_resolution_pixel_budgets_are_explicit(pixel_budget: int) -> None:
+    assert validate_pixel_budget(pixel_budget) == pixel_budget
+
+
+@pytest.mark.parametrize("pixel_budget", [0, 50_175, 600_000, 8_388_608])
+def test_qwen_resolution_rejects_unregistered_or_too_small_budgets(pixel_budget: int) -> None:
+    with pytest.raises(ValueError, match="max_pixels"):
+        validate_pixel_budget(pixel_budget)
+
+
+@pytest.mark.parametrize(
+    ("pixel_budget", "label"),
+    [
+        (524_288, "resolution_0p5mp"),
+        (1_048_576, "resolution_1mp"),
+        (2_097_152, "resolution_2mp"),
+        (4_194_304, "resolution_4mp"),
+    ],
+)
+def test_resolution_sweep_labels_are_stable(pixel_budget: int, label: str) -> None:
+    assert _pixel_label(pixel_budget) == label
 
 
 def test_cloud_runner_verifies_all_frozen_evidence_packages(tmp_path) -> None:
