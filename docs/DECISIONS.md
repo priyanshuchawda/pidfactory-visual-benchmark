@@ -296,3 +296,11 @@
 - **Decision:** Add finite completion enumeration over a complete intervention family. Given an exact observed/hidden variable partition, the evaluator returns determinate with the shared answer, underdetermined with two opposite-answer witnesses, or rejects malformed/incomplete family spaces. The current report evaluates hiding B under contexts where it is pivotal and where it is irrelevant.
 - **Consequence:** The prototype provides an exhaustive graph-level completion certificate for this bounded family. It does not yet render masks, prove pixel-level equivalence between hidden states, represent arbitrary graph completion constraints, or establish model abstention behavior.
 
+## ADR-038 - Certify hidden-edge image equivalence outside a raster mask
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** A graph-level hidden-state set is insufficient for visual answerability if layout or rendering differences reveal the hidden state. The image itself must present the same visible evidence for each declared completion.
+- **Decision:** Compute the masked pixel rectangle from the saved edge route and SVG `viewBox`, apply the same opaque neutral mask to each completion image, and compare every pixel outside the mask exactly. Reject a case if the mask geometry differs or any visible pixels differ. Generate one masked image and one answer-free review ZIP per context; keep answer witnesses in a separate owner report.
+- **Consequence:** Three contexts hiding B were built from the `A AND (B OR C)` family. Each has two graph-valid completions and byte-identical masked PNGs: one underdetermined, one determinate No, and one determinate Yes. These are pixel-equivalence checks for this finite synthetic family, not human answerability review or model results.
+
