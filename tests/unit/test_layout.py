@@ -74,11 +74,13 @@ def test_composition_canvas_expands_instead_of_clamping_hinted_outlet() -> None:
     hints = graph.metadata["layout_hints"]
     expected_x = hints[outlet.id][0]
     assert geometry.canvas.width > 2500
-    assert 1400 <= geometry.canvas.height < 1500
+    minimum_aspect_height = geometry.canvas.width * 1400 / 2000 * 1.02
+    assert geometry.canvas.height >= minimum_aspect_height
     assert geometry.component_boxes[outlet.id].center.x == expected_x
     y_coordinates = [box.center.y for box in geometry.component_boxes.values()]
     y_coordinates.extend(point.y for point in geometry.junction_points.values())
-    assert abs((min(y_coordinates) + max(y_coordinates)) / 2 - 675) < 100
+    target_center = (geometry.canvas.height - 150) / 2
+    assert abs((min(y_coordinates) + max(y_coordinates)) / 2 - target_center) < 100
 
 
 def test_adaptive_stubs_avoid_short_gaps_and_neighbour_boxes() -> None:

@@ -233,6 +233,7 @@ def validate_artifacts(
             height=png_height,
             geometry=artifacts.geometry,
             view_box=artifacts.view_box,
+            edge_kinds={connection.kind for connection in artifacts.graph.connections},
         ),
         "visual_quality": ValidationReport(layer="visual_quality", checks=visual_checks),
         "raster": _raster_report(

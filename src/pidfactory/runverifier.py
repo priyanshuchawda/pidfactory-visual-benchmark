@@ -528,6 +528,7 @@ def _verify_task_files(
         height=config.image_height,
         geometry=geometry,
         view_box=frame,
+        edge_kinds={connection.kind for connection in graph.connections},
     )
     for code in image_report.failed_codes():
         result.add(code, task_id=task_id, path=relative_paths["png"])

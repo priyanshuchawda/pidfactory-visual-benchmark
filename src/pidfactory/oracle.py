@@ -11,6 +11,7 @@ import random
 from collections.abc import Callable
 from enum import StrEnum
 from functools import partial
+from itertools import combinations
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -463,6 +464,157 @@ def make_required_avoiding(
         component_ids=(*node_ids, required.id, excluded.id),
         edge_ids=edge_ids,
         difficulty=_difficulty(graph, hops=max(len(route[1]) for route in routes)),
+    )
+
+
+def make_multi_constraint_route_question(
+    graph: DiagramGraph,
+    *,
+    source_id: str,
+    target_id: str,
+    required_ids: tuple[str, ...],
+    excluded_ids: tuple[str, ...],
+) -> QuestionSpec:
+    """Build one exact multi-constraint route question from explicit graph entities."""
+    from pidfactory.oracle_registry import evaluate_oracle
+
+    components = graph.component_map()
+    source = components.get(source_id)
+    target = components.get(target_id)
+    if source is None or source.type is not ComponentType.INLET:
+        raise ValueError("source_id must identify a visible inlet component")
+    if target is None or target.type is not ComponentType.OUTLET:
+        raise ValueError("target_id must identify a visible outlet component")
+    if not required_ids or not excluded_ids:
+        raise ValueError("at least one required and one excluded component are required")
+    required = [components.get(node_id) for node_id in required_ids]
+    excluded = [components.get(node_id) for node_id in excluded_ids]
+    if any(item is None for item in (*required, *excluded)):
+        raise ValueError("all route constraints must identify visible process components")
+
+    arguments: dict[str, object] = {
+        "source_id": source_id,
+        "target_id": target_id,
+        "required_ids": list(required_ids),
+        "excluded_ids": list(excluded_ids),
+    }
+    result = evaluate_oracle(graph, "multi_constraint_route_exists", arguments)
+    routes = enumerate_process_paths(graph, source_id, target_id, max_paths=4097)
+    if len(routes) > 4096:
+        raise ValueError("route set exceeds the supported question-construction bound")
+    constrained_tags = [item.tag for item in required if item is not None]
+    excluded_tags = [item.tag for item in excluded if item is not None]
+
+    def phrase(items: list[str]) -> str:
+        if len(items) == 1:
+            return items[0]
+        return f"{', '.join(items[:-1])} and {items[-1]}"
+
+    prompt = (
+        f"Does any directed process-piping route from {source.tag} to {target.tag} pass through "
+        f"{phrase(constrained_tags)} while avoiding {phrase(excluded_tags)}?"
+    )
+    required_set = set(required_ids)
+    excluded_set = set(excluded_ids)
+    permitted_routes = [
+        (nodes, edges)
+        for nodes, edges in routes
+        if required_set.issubset(nodes) and not excluded_set.intersection(nodes)
+    ]
+    answer = bool(permitted_routes)
+    route_depth = max((len(edges) for _, edges in routes), default=0)
+    route_nodes = {node for nodes, _ in routes for node in nodes}
+    relevant_branches = sum(
+        1
+        for junction_id in graph.junction_map()
+        if junction_id in route_nodes and outgoing_process_degree(graph, junction_id) > 1
+    )
+    critical_exclusions = sum(
+        any(
+            required_set.issubset(nodes)
+            and not (excluded_set - {removed_id}).intersection(nodes)
+            for nodes, _ in routes
+        )
+        != answer
+        for removed_id in excluded_ids
+    )
+    solution = (
+        f"A route {'does' if answer else 'does not'} satisfy all required and excluded-component "
+        f"conditions across {len(routes)} depicted directed alternatives."
+    )
+    return _spec(
+        family=QuestionFamily.BRANCH,
+        prompt=prompt,
+        answer=answer,
+        answer_type=AnswerType.BOOLEAN,
+        solution=solution,
+        program="multi_constraint_route_exists",
+        arguments=arguments,
+        component_ids=tuple(result.component_ids),
+        edge_ids=tuple(result.edge_ids),
+        difficulty={
+            **_difficulty(graph, hops=route_depth),
+            "relevant_branches": relevant_branches,
+            "required_entities": len(required_ids),
+            "excluded_entities": len(excluded_ids),
+            "candidate_routes": len(routes),
+            "permitted_routes": len(permitted_routes),
+            "logical_constraints": len(required_ids) + len(excluded_ids),
+            "individually_critical_exclusions": critical_exclusions,
+        },
+    )
+
+
+def make_multi_constraint_route(
+    graph: DiagramGraph,
+    rng: random.Random,
+    *,
+    target_answer: bool | None = None,
+) -> QuestionSpec | None:
+    """Select a two-exclusion question, preferring jointly necessary negatives."""
+    candidates: list[tuple[str, str, str, str, str]] = []
+    components = [
+        item
+        for item in graph.components
+        if item.type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    for source, target, routes in _route_pairs(graph):
+        for required in components:
+            if not any(required.id in nodes for nodes, _ in routes):
+                continue
+            possible_exclusions = [item for item in components if item.id != required.id]
+            for first, second in combinations(possible_exclusions, 2):
+                constraints = {first.id, second.id}
+                matching_routes = [
+                    (nodes, edges)
+                    for nodes, edges in routes
+                    if required.id in nodes and not constraints.intersection(nodes)
+                ]
+                answer = bool(matching_routes)
+                if target_answer is not None and answer is not target_answer:
+                    continue
+                if not answer:
+                    # A hard negative requires both exclusions: restoring either
+                    # one independently admits at least one route.
+                    if all(
+                        any(
+                            required.id in nodes and not (constraints - {removed}).intersection(nodes)
+                            for nodes, _ in routes
+                        )
+                        for removed in (first.id, second.id)
+                    ):
+                        candidates.append((source.id, target.id, required.id, first.id, second.id))
+                else:
+                    candidates.append((source.id, target.id, required.id, first.id, second.id))
+    if not candidates:
+        return None
+    source_id, target_id, required_id, first_id, second_id = rng.choice(candidates)
+    return make_multi_constraint_route_question(
+        graph,
+        source_id=source_id,
+        target_id=target_id,
+        required_ids=(required_id,),
+        excluded_ids=(first_id, second_id),
     )
 
 
@@ -955,6 +1107,10 @@ def generate_question(
             if allowed_programs is None or "reachable_requiring_avoiding" in allowed_programs:
                 branch_candidates.append(
                     partial(make_required_avoiding, target_answer=target_answer)
+                )
+            if allowed_programs is None or "multi_constraint_route_exists" in allowed_programs:
+                branch_candidates.append(
+                    partial(make_multi_constraint_route, target_answer=target_answer)
                 )
             if allowed_programs is None or "component_on_every_process_route" in allowed_programs:
                 branch_candidates.append(

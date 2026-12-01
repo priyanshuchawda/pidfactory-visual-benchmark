@@ -65,6 +65,18 @@ def _str_arg(arguments: dict[str, Any], name: str) -> str:
     return value
 
 
+def _str_list_arg(arguments: dict[str, Any], name: str) -> tuple[str, ...]:
+    value = arguments.get(name)
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(not isinstance(item, str) or not item for item in value)
+        or len(value) != len(set(value))
+    ):
+        raise OracleArgumentError(f"{name} must be a non-empty list of unique strings")
+    return tuple(value)
+
+
 def _resolve_node(graph: DiagramGraph, node_id: str) -> str:
     if node_id not in graph.component_map() and node_id not in graph.junction_map():
         raise OracleArgumentError(f"unknown referenced node: {node_id}")
@@ -229,6 +241,75 @@ def _reachable_requiring_avoiding(graph: DiagramGraph, arguments: dict[str, Any]
         (*component_ids, required, avoid),
         edge_ids,
         "bounded simple-route enumeration and stateful DFS agree",
+    )
+
+
+def _multi_constraint_route_exists(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> OracleResult:
+    """Check whether one directed process route satisfies all route constraints."""
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    required = _str_list_arg(arguments, "required_ids")
+    excluded = _str_list_arg(arguments, "excluded_ids")
+    if (
+        source == target
+        or source in required
+        or source in excluded
+        or target in required
+        or target in excluded
+    ):
+        raise OracleArgumentError("route endpoints must be distinct from constrained entities")
+    if set(required) & set(excluded):
+        raise OracleArgumentError("an entity cannot be both required and excluded")
+    for node_id in (*required, *excluded):
+        if node_id not in graph.component_map():
+            raise OracleArgumentError(f"route constraint must name a process component: {node_id}")
+
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    required_set = set(required)
+    excluded_set = set(excluded)
+    answer = any(
+        required_set.issubset(nodes) and not excluded_set.intersection(nodes)
+        for nodes, _ in routes
+    )
+
+    # Independent finite-state search tracks required entities encountered.
+    # Simple paths suffice for reachability in this directed process graph.
+    required_bit = {node_id: 1 << index for index, node_id in enumerate(required)}
+    adjacency: dict[str, list[str]] = {}
+    for connection in graph.connections:
+        if connection.kind is EdgeKind.PROCESS_PIPE:
+            adjacency.setdefault(graph.endpoint_owner_id(connection.source), []).append(
+                graph.endpoint_owner_id(connection.target)
+            )
+    full_mask = (1 << len(required)) - 1
+    stack = [(source, 0, frozenset({source}))]
+    independent = False
+    while stack:
+        current, mask, visited = stack.pop()
+        if current == target and mask == full_mask:
+            independent = True
+            break
+        for neighbor in adjacency.get(current, []):
+            if neighbor in excluded_set or neighbor in visited:
+                continue
+            stack.append((neighbor, mask | required_bit.get(neighbor, 0), visited | {neighbor}))
+    if answer != independent:
+        raise OracleArgumentError("route enumeration and independent constrained search disagree")
+
+    evidence_nodes = {source, target, *required, *excluded}
+    evidence_edges: set[str] = set()
+    for nodes, edges in routes:
+        evidence_nodes.update(nodes)
+        evidence_edges.update(edges)
+    return OracleResult(
+        answer,
+        AnswerType.BOOLEAN,
+        tuple(sorted(evidence_nodes)),
+        tuple(sorted(evidence_edges)),
+        f"checked {len(routes)} directed routes against {len(required)} required and "
+        f"{len(excluded)} excluded components",
     )
 
 
@@ -436,6 +517,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "reachable_requiring_avoiding": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.BOOLEAN, _reachable_requiring_avoiding
+    ),
+    "multi_constraint_route_exists": OracleImpl(
+        QuestionFamily.BRANCH, AnswerType.BOOLEAN, _multi_constraint_route_exists
     ),
     "component_on_every_process_route": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.BOOLEAN, _component_on_every_route

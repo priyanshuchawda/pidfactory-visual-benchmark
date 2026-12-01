@@ -461,6 +461,7 @@ def validate_image(
     height: int,
     geometry: GeometryIR,
     view_box: ViewBox | None = None,
+    edge_kinds: set[EdgeKind] | None = None,
 ) -> ValidationReport:
     """Layer B (raster): PNG decodes, matches size, and is not blank."""
     checks: list[CheckResult] = []
@@ -547,6 +548,11 @@ def validate_image(
         )
 
         expected_colors = ((17, 24, 39), (21, 128, 61), (37, 99, 235))
+        required_styles = (
+            True if edge_kinds is None else EdgeKind.PROCESS_PIPE in edge_kinds,
+            True if edge_kinds is None else EdgeKind.MEASUREMENT_LINK in edge_kinds,
+            True if edge_kinds is None else EdgeKind.CONTROL_SIGNAL in edge_kinds,
+        )
         color_counts = [0, 0, 0]
         raw_colors = raster.convert("RGB").getcolors(maxcolors=1_000_000)
         colors = raw_colors if raw_colors is not None else []
@@ -564,9 +570,13 @@ def validate_image(
         checks.append(
             _check(
                 "raster_line_styles_distinguishable",
-                all(count >= 5 for count in color_counts),
+                all(
+                    count >= 5
+                    for count, required in zip(color_counts, required_styles, strict=True)
+                    if required
+                ),
                 "raster_line_style_ambiguous",
-                str(color_counts),
+                f"counts={color_counts} required={required_styles}",
             )
         )
     return ValidationReport(layer="image", checks=tuple(checks))

@@ -76,6 +76,52 @@ class Parallel:
 type Network = Equipment | Serial | Parallel
 
 
+@dataclass(frozen=True)
+class CompositionSpec:
+    """Bounded request for a route-count and nesting controlled process tree.
+
+    Equipment counts exclude the inlet and outlet boundary symbols added by
+    the compiler. A requested route count is exact; infeasible constraints
+    raise ``ValueError`` rather than returning a simpler tree.
+    """
+
+    route_count: int
+    min_equipment_count: int
+    max_equipment_count: int
+    min_parallel_depth: int = 1
+    max_parallel_depth: int = 3
+    max_parallel_branches: int = 3
+    equipment_types: tuple[ComponentType, ...] = (
+        ComponentType.PUMP,
+        ComponentType.VESSEL,
+        ComponentType.VALVE,
+        ComponentType.EXCHANGER,
+    )
+    seed: int = 0
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.route_count <= 64:
+            raise ValueError("route_count must be between 1 and 64")
+        if not 1 <= self.min_equipment_count <= self.max_equipment_count <= 38:
+            raise ValueError("equipment bounds must satisfy 1 <= min <= max <= 38")
+        if not 0 <= self.min_parallel_depth <= self.max_parallel_depth <= 8:
+            raise ValueError("parallel-depth bounds must satisfy 0 <= min <= max <= 8")
+        if self.max_parallel_branches not in {2, 3}:
+            raise ValueError("max_parallel_branches must be 2 or 3")
+        supported = {
+            ComponentType.VESSEL,
+            ComponentType.PUMP,
+            ComponentType.VALVE,
+            ComponentType.EXCHANGER,
+        }
+        if not self.equipment_types or len(set(self.equipment_types)) != len(self.equipment_types):
+            raise ValueError("equipment_types must be nonempty and unique")
+        if set(self.equipment_types) - supported:
+            raise ValueError("equipment_types contains unsupported process equipment")
+        if self.seed < 0:
+            raise ValueError("seed must be non-negative")
+
+
 def composition_depth(network: Network) -> int:
     """Return maximum nested parallel depth; serial nodes add no depth."""
     if isinstance(network, Equipment):
@@ -95,6 +141,130 @@ def directed_route_count(network: Network) -> int:
             count *= directed_route_count(part)
         return count
     return sum(directed_route_count(branch) for branch in network.branches)
+
+
+def _integer_partitions(total: int, slots: int, minimum: int = 1) -> tuple[tuple[int, ...], ...]:
+    """Canonical nondecreasing positive partitions used for branch counts."""
+    if slots == 1:
+        return ((total,),) if total >= minimum else ()
+    results: list[tuple[int, ...]] = []
+    maximum = total // slots
+    for value in range(minimum, maximum + 1):
+        for tail in _integer_partitions(total - value, slots - 1, value):
+            results.append((value, *tail))
+    return tuple(results)
+
+
+def _build_route_shape(
+    route_count: int,
+    max_depth: int,
+    max_branches: int,
+    rng: random.Random,
+    next_key: list[int],
+) -> Network:
+    """Construct one exact route-count tree using bounded sum/product splits."""
+    if route_count == 1:
+        next_key[0] += 1
+        return Equipment(f"unit_{next_key[0]:03d}", ComponentType.PUMP)
+
+    options: list[tuple[str, tuple[int, ...]]] = []
+    if max_depth > 0:
+        for branch_count in range(2, max_branches + 1):
+            options.extend(
+                ("parallel", parts)
+                for parts in _integer_partitions(route_count, branch_count)
+            )
+    for factor in range(2, int(route_count**0.5) + 1):
+        if route_count % factor == 0:
+            options.append(("serial", (factor, route_count // factor)))
+    rng.shuffle(options)
+
+    for composition, child_route_counts in options:
+        try:
+            child_depth = max_depth - 1 if composition == "parallel" else max_depth
+            children = tuple(
+                _build_route_shape(count, child_depth, max_branches, rng, next_key)
+                for count in child_route_counts
+            )
+        except ValueError:
+            continue
+        return Parallel(children) if composition == "parallel" else Serial(children)
+    raise ValueError(
+        f"route count {route_count} is infeasible at parallel-depth limit {max_depth}"
+    )
+
+
+def _equipment_leaves(network: Network) -> tuple[Equipment, ...]:
+    if isinstance(network, Equipment):
+        return (network,)
+    children = network.parts if isinstance(network, Serial) else network.branches
+    return tuple(leaf for child in children for leaf in _equipment_leaves(child))
+
+
+def _replace_equipment_types(network: Network, rng: random.Random, types: tuple[ComponentType, ...]) -> Network:
+    if isinstance(network, Equipment):
+        return Equipment(network.key, rng.choice(types), network.role)
+    if isinstance(network, Serial):
+        return Serial(tuple(_replace_equipment_types(part, rng, types) for part in network.parts))
+    return Parallel(
+        tuple(_replace_equipment_types(branch, rng, types) for branch in network.branches)
+    )
+
+
+def synthesize_composition(spec: CompositionSpec) -> Network:
+    """Synthesize a seeded tree satisfying exact route/depth/equipment bounds.
+
+    Route count is built by recursive sums (parallel) and products (serial),
+    never by generating arbitrary trees and searching for a matching answer.
+    A finite 128-construction budget handles depth and leaf-budget constraints.
+    """
+    if spec.route_count == 1 and spec.min_parallel_depth > 0:
+        raise ValueError("a one-route composition cannot contain a parallel branch")
+    structural_rng = random.Random(spec.seed ^ 0x2C9277B5)
+    equipment_rng = random.Random(spec.seed ^ 0x5A17C9E3)
+    for _attempt in range(128):
+        next_key = [0]
+        try:
+            tree = _build_route_shape(
+                spec.route_count,
+                spec.max_parallel_depth,
+                spec.max_parallel_branches,
+                structural_rng,
+                next_key,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"cannot construct route_count={spec.route_count} within requested depth "
+                f"0..{spec.max_parallel_depth}: {exc}"
+            ) from exc
+        depth = composition_depth(tree)
+        leaf_count = len(_equipment_leaves(tree))
+        if not spec.min_parallel_depth <= depth <= spec.max_parallel_depth:
+            continue
+        if leaf_count > spec.max_equipment_count:
+            continue
+        padding_count = max(0, spec.min_equipment_count - leaf_count)
+        if leaf_count + padding_count > spec.max_equipment_count:
+            continue
+        if padding_count:
+            padding = tuple(
+                Equipment(f"unit_{next_key[0] + index + 1:03d}", ComponentType.PUMP)
+                for index in range(padding_count)
+            )
+            tree = Serial((tree, *padding))
+            next_key[0] += padding_count
+        typed = _replace_equipment_types(tree, equipment_rng, spec.equipment_types)
+        if (
+            directed_route_count(typed) == spec.route_count
+            and spec.min_parallel_depth <= composition_depth(typed) <= spec.max_parallel_depth
+            and spec.min_equipment_count <= len(_equipment_leaves(typed)) <= spec.max_equipment_count
+        ):
+            return typed
+    raise ValueError(
+        "composition constraints are infeasible within 128 deterministic constructions: "
+        f"routes={spec.route_count}, equipment={spec.min_equipment_count}.."
+        f"{spec.max_equipment_count}, depth={spec.min_parallel_depth}..{spec.max_parallel_depth}"
+    )
 
 
 def nested_diagnostic_tree() -> Network:
@@ -344,14 +514,93 @@ def compile_process_network(network: Network, base: int, *, production: str) -> 
     ).with_computed_occupancy()
 
 
-def build_nested_diagnostic_network(base: int, _rng: random.Random) -> DiagramGraph:
-    """Build three alternatives with nested branching and shared equipment.
+def synthesize_process_network(base: int, spec: CompositionSpec) -> DiagramGraph:
+    """Synthesize and compile a graph from a measurable composition contract."""
+    tree = synthesize_composition(spec)
+    graph = compile_process_network(tree, base, production="targeted_composition_v1")
+    raw_contract = graph.metadata.get("composition_contract")
+    if not isinstance(raw_contract, dict):
+        raise ValueError("compiled graph is missing its composition contract")
+    contract = {
+        **raw_contract,
+        "requested_route_count": spec.route_count,
+        "achieved_route_count": directed_route_count(tree),
+        "requested_equipment_count": [spec.min_equipment_count, spec.max_equipment_count],
+        "achieved_equipment_count": len(_equipment_leaves(tree)),
+        "requested_parallel_depth": [spec.min_parallel_depth, spec.max_parallel_depth],
+        "achieved_parallel_depth": composition_depth(tree),
+        "seed": spec.seed,
+    }
+    return graph.model_copy(
+        update={"metadata": {**graph.metadata, "composition_contract": contract}}
+    )
 
-    One route bypasses the required exchanger. A second-level branch offers
-    two routes after that exchanger. The tree is deliberately sized and laid
-    out as one coherent network rather than selected from a fixed motif list.
+
+def _append_equipment(network: Network, equipment: Equipment) -> Network:
+    return Serial((*network.parts, equipment)) if isinstance(network, Serial) else Serial((network, equipment))
+
+
+def _random_equipment(rng: random.Random, key: str, role: str) -> Equipment:
+    return Equipment(
+        key,
+        rng.choice(
+            (
+                ComponentType.PUMP,
+                ComponentType.VESSEL,
+                ComponentType.VALVE,
+                ComponentType.EXCHANGER,
+            )
+        ),
+        role,
+    )
+
+
+def _vary_nested_diagnostic_tree(rng: random.Random) -> Network:
+    """Vary branch compositions while preserving role anchors and route count."""
+    root = nested_diagnostic_tree()
+    assert isinstance(root, Serial) and len(root.parts) == 3
+    shared_feed, alternatives, shared_exclusion = root.parts
+    assert isinstance(alternatives, Parallel)
+    outer_bypass, required_branch = alternatives.branches
+    assert isinstance(required_branch, Serial) and len(required_branch.parts) == 2
+    required, nested = required_branch.parts
+    assert isinstance(nested, Parallel)
+
+    if rng.randrange(2):
+        outer_bypass = _append_equipment(
+            outer_bypass,
+            _random_equipment(rng, "outer_bypass_extra", "outer bypass route"),
+        )
+    nested_branches = list(nested.branches)
+    for index, branch in enumerate(nested_branches):
+        if rng.randrange(2):
+            nested_branches[index] = _append_equipment(
+                branch,
+                _random_equipment(rng, f"nested_extra_{index}", f"nested branch {index + 1}"),
+            )
+    rng.shuffle(nested_branches)
+    nested = Parallel(tuple(nested_branches))
+    required_branch = Serial((required, nested))
+    branches = [outer_bypass, required_branch]
+    rng.shuffle(branches)
+    alternatives = Parallel(tuple(branches))
+    shared_parts: list[Network] = [shared_feed]
+    if rng.randrange(2):
+        shared_parts.append(_random_equipment(rng, "shared_extra", "shared process route"))
+    shared_parts.extend((alternatives, shared_exclusion))
+    tree = Serial(tuple(shared_parts))
+    if directed_route_count(tree) != 3 or composition_depth(tree) != 2:
+        raise ValueError("randomized nested production did not preserve its route contract")
+    return tree
+
+
+def build_nested_diagnostic_network(base: int, rng: random.Random) -> DiagramGraph:
+    """Build a seeded variable three-route network with nested branching.
+
+    Role anchors remain stable for executable questions, while branch lengths,
+    equipment types, branch ordering and shared equipment vary with ``rng``.
     """
-    network = nested_diagnostic_tree()
+    network = _vary_nested_diagnostic_tree(rng)
     if composition_depth(network) != 2 or directed_route_count(network) != 3:
         raise ValueError("nested diagnostic composition failed its declared structural contract")
-    return compile_process_network(network, base, production="nested_serial_parallel_v1")
+    return compile_process_network(network, base, production="nested_serial_parallel_v2")

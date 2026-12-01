@@ -6,6 +6,7 @@ from io import BytesIO
 
 from PIL import Image
 
+from pidfactory.domain.schema import EdgeKind
 from pidfactory.layout.geometry import GeometryIR, Rect
 from pidfactory.oracle import AnswerType, QuestionFamily, QuestionSpec
 from pidfactory.validate import validate_image, validate_task
@@ -54,6 +55,24 @@ def test_image_validator_detects_corrupt_wrong_size_and_blank_png() -> None:
 
     blank = validate_image(_png(1600, 1000), width=1600, height=1000, geometry=_geometry())
     assert "png_blank" in blank.failed_codes()
+
+
+def test_raster_line_style_check_only_requires_styles_used_by_graph() -> None:
+    image = Image.new("RGB", (1600, 1000), "white")
+    for x in range(100, 120):
+        image.putpixel((x, 500), (17, 24, 39))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+
+    report = validate_image(
+        buffer.getvalue(),
+        width=1600,
+        height=1000,
+        geometry=_geometry(),
+        edge_kinds={EdgeKind.PROCESS_PIPE},
+    )
+
+    assert "raster_line_style_ambiguous" not in report.failed_codes()
 
 
 def test_task_validator_rejects_answer_in_filename() -> None:

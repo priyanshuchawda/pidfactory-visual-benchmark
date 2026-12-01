@@ -701,7 +701,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         staged_pair_quality: list[VisualQualityReport] = []
         if (
             layout_pair_count < MAX_LAYOUT_PAIRS or requested_capability == "layout_invariance"
-        ) and pattern not in COUNTERFACTUAL_PATTERNS:
+        ) and pending_counterfactual is None:
             candidate_pair_id = f"pair-layout-{layout_pair_count + 1:03d}"
             layout_result: PairResult | None = make_layout_variant(
                 artifacts, spec, config, candidate_pair_id

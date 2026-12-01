@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import pytest
 
 from pidfactory.domain.composition import (
+    CompositionSpec,
     Equipment,
     Parallel,
     Serial,
@@ -14,6 +16,8 @@ from pidfactory.domain.composition import (
     composition_depth,
     directed_route_count,
     nested_diagnostic_tree,
+    synthesize_composition,
+    synthesize_process_network,
 )
 from pidfactory.domain.grammar import compose_graph_detailed
 from pidfactory.domain.graph import enumerate_process_paths
@@ -30,6 +34,8 @@ from pidfactory.oracle import (
     answer_matches,
     generate_question,
     make_component_on_all_routes,
+    make_multi_constraint_route,
+    make_multi_constraint_route_question,
     make_required_avoiding,
     make_unique_route_sequence,
     make_unique_route_type_count,
@@ -96,6 +102,44 @@ def test_recursive_composition_constructs_two_nested_levels_and_three_routes() -
     assert len(graph.junctions) == 4
 
 
+def test_nested_diagnostic_production_varies_with_its_seed() -> None:
+    graphs = [
+        compose_graph_detailed(
+            PatternId.NESTED_NETWORK,
+            seed=seed,
+            attempt_index=0,
+            grammar_profile="diagnostic_v3",
+            rewrite_steps=0,
+        ).graph
+        for seed in range(12)
+    ]
+    signatures = {
+        (
+            len(graph.components),
+            tuple(sorted(component.type.value for component in graph.components)),
+            tuple(
+                sorted(
+                    (
+                        str(connection.source.kind),
+                        str(connection.target.kind),
+                        connection.kind.value,
+                    )
+                    for connection in graph.connections
+                )
+            ),
+        )
+        for graph in graphs
+    }
+    assert len(signatures) >= 4
+    for graph in graphs:
+        contract = graph.metadata["composition_contract"]
+        assert contract["production"] == "nested_serial_parallel_v2"
+        assert contract["directed_route_count"] == 3
+        assert contract["branch_nesting_depth"] == 2
+        roles = contract["role_ids"]
+        assert {"required_exchanger", "branch_exclusion", "shared_exclusion"} <= set(roles)
+
+
 def test_generic_composition_compiler_supports_three_alternatives() -> None:
     tree = Serial(
         (
@@ -122,6 +166,162 @@ def test_generic_composition_compiler_supports_three_alternatives() -> None:
     assert directed_route_count(tree) == 3
     assert len(enumerate_process_paths(graph, source.id, target.id)) == 3
     assert validate_graph(graph).ok
+
+
+def _composition_shape(network):
+    if isinstance(network, Equipment):
+        return "E"
+    if isinstance(network, Serial):
+        return ("S", tuple(_composition_shape(part) for part in network.parts))
+    return (
+        "P",
+        tuple(sorted((_composition_shape(branch) for branch in network.branches), key=repr)),
+    )
+
+
+def test_route_targeted_synthesizer_constructs_multiple_exact_topologies() -> None:
+    spec = CompositionSpec(
+        route_count=6,
+        min_equipment_count=8,
+        max_equipment_count=20,
+        min_parallel_depth=1,
+        max_parallel_depth=3,
+        seed=311,
+    )
+    first = synthesize_composition(spec)
+    replay = synthesize_composition(spec)
+    assert first == replay
+    assert directed_route_count(first) == 6
+    assert 1 <= composition_depth(first) <= 3
+
+    shapes = {
+        _composition_shape(synthesize_composition(replace(spec, seed=seed)))
+        for seed in range(16)
+    }
+    assert len(shapes) >= 2
+
+    graph = synthesize_process_network(2500, spec)
+    assert validate_graph(graph).ok
+    contract = graph.metadata["composition_contract"]
+    assert contract["requested_route_count"] == contract["achieved_route_count"] == 6
+    assert contract["requested_equipment_count"] == [8, 20]
+    assert 8 <= contract["achieved_equipment_count"] <= 20
+    assert contract["requested_parallel_depth"] == [1, 3]
+
+    positive = make_component_on_all_routes(graph, random.Random(8), target_answer=True)
+    negative = make_component_on_all_routes(graph, random.Random(9), target_answer=False)
+    assert positive is not None and positive.answer is True
+    assert negative is not None and negative.answer is False
+    assert evaluate_oracle(graph, positive.program, positive.arguments).answer is True
+
+    selected = generate_question(
+        graph,
+        (QuestionFamily.BRANCH,),
+        seed=82,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        target_boolean_answers={QuestionFamily.BRANCH: False},
+        allowed_programs=("multi_constraint_route_exists",),
+    )
+    assert selected is not None and selected.program == "multi_constraint_route_exists"
+    assert selected.answer is False
+    assert evaluate_oracle(graph, negative.program, negative.arguments).answer is False
+
+
+def test_route_targeted_synthesizer_rejects_infeasible_contracts() -> None:
+    with pytest.raises(ValueError, match="one-route composition cannot contain"):
+        synthesize_composition(
+            CompositionSpec(
+                route_count=1,
+                min_equipment_count=1,
+                max_equipment_count=4,
+                min_parallel_depth=1,
+                max_parallel_depth=2,
+            )
+        )
+
+
+def test_multi_constraint_question_requires_combining_independent_exclusions() -> None:
+    graph = compile_process_network(nested_diagnostic_tree(), 3100, production="test")
+    roles = graph.metadata["composition_contract"]["role_ids"]
+    source = next(item.id for item in graph.components if item.type is ComponentType.INLET)
+    target = next(item.id for item in graph.components if item.type is ComponentType.OUTLET)
+    arguments = {
+        "source_id": source,
+        "target_id": target,
+        "required_ids": [roles["required_exchanger"]],
+        "excluded_ids": [roles["nested_a_vessel"], roles["branch_exclusion"]],
+    }
+    question = make_multi_constraint_route_question(
+        graph,
+        source_id=source,
+        target_id=target,
+        required_ids=(roles["required_exchanger"],),
+        excluded_ids=(roles["nested_a_vessel"], roles["branch_exclusion"]),
+    )
+    assert question.answer is False
+    assert question.difficulty["candidate_routes"] == 3
+    assert question.difficulty["logical_constraints"] == 3
+    assert question.difficulty["relevant_branches"] == 2
+    assert question.difficulty["individually_critical_exclusions"] == 2
+    assert question.difficulty["permitted_routes"] == 0
+    excluded_tags = [graph.component_map()[node_id].tag for node_id in arguments["excluded_ids"]]
+    assert f"while avoiding {excluded_tags[0]} and {excluded_tags[1]}" in question.prompt
+    assert evaluate_oracle(graph, question.program, question.arguments).answer is False
+
+    for omitted in range(2):
+        exclusions = list(arguments["excluded_ids"])
+        del exclusions[omitted]
+        reduced = evaluate_oracle(
+            graph,
+            "multi_constraint_route_exists",
+            {**arguments, "excluded_ids": exclusions},
+        )
+        assert reduced.answer is True
+
+    positive = make_multi_constraint_route_question(
+        graph,
+        source_id=source,
+        target_id=target,
+        required_ids=(roles["required_exchanger"],),
+        excluded_ids=(roles["branch_exclusion"], roles["nested_b_exchanger"]),
+    )
+    assert positive.answer is True
+    assert evaluate_oracle(graph, positive.program, positive.arguments).answer is True
+
+    generated = make_multi_constraint_route(
+        graph, random.Random(81), target_answer=False
+    )
+    assert generated is not None and generated.answer is False
+    generated_args = generated.arguments
+    assert len(generated_args["excluded_ids"]) == 2
+    for omitted in range(2):
+        exclusions = list(generated_args["excluded_ids"])
+        del exclusions[omitted]
+        assert evaluate_oracle(
+            graph,
+            generated.program,
+            {**generated_args, "excluded_ids": exclusions},
+        ).answer is True
+
+    with pytest.raises(ValueError, match="at least one required"):
+        make_multi_constraint_route_question(
+            graph,
+            source_id=source,
+            target_id=target,
+            required_ids=(),
+            excluded_ids=(roles["branch_exclusion"],),
+        )
+    with pytest.raises(ValueError, match="cannot construct route_count=6"):
+        synthesize_composition(
+            CompositionSpec(
+                route_count=6,
+                min_equipment_count=6,
+                max_equipment_count=12,
+                min_parallel_depth=0,
+                max_parallel_depth=0,
+            )
+        )
 
 
 def test_composition_compiler_rejects_oversized_trees_before_rendering() -> None:

@@ -72,9 +72,11 @@ def adaptive_canvas_size(
         return canvas_width, canvas_height
     required_width = max(canvas_width, ceil(max(item[2] for item in extents) + 8))
     required_height = max(canvas_height, ceil(max(item[3] for item in extents) + 8))
-    # Width and height are independent layout constraints. Uniform scaling
-    # wastes vertical space for wide serial/parallel networks and does not
-    # improve their fit because hints are absolute geometry coordinates.
+    # Keep enough logical height for the configured sheet aspect. Otherwise
+    # the content frame cannot include the expanded width at raster aspect and
+    # will crop boundary labels even though the geometry canvas itself fits.
+    aspect_height = ceil(required_width * canvas_height / canvas_width * 1.02)
+    required_height = max(required_height, aspect_height)
     return required_width, required_height
 
 
