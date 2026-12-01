@@ -288,3 +288,11 @@
 - **Decision:** Add family-level metrics for assigned and answered accuracy, complete-family correctness, exact response-pattern agreement, per-variable pivotal comparisons, answer-preserving correctness and raw consistency. Add explicit majority, constant, single-variable and forward-count heuristic baselines, and rank the closest predefined baseline when every state has a valid prediction. Preserve abstentions, invalid responses, request errors and missing predictions as separate states.
 - **Consequence:** The prototype family reports 62.5% for the majority/always-false baseline and 87.5% for the `A`-only and at-least-two-forward rules. These are exact calculations on synthetic oracle states, not measured model performance. Metrics are descriptive for a family and do not treat its variants as independent samples.
 
+## ADR-037 - Exhaustively classify finite graph-level answerability
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Hiding a visual relationship should make a question unanswerable only when feasible completions of that hidden relationship produce different answers. A mask alone does not establish ambiguity.
+- **Decision:** Add finite completion enumeration over a complete intervention family. Given an exact observed/hidden variable partition, the evaluator returns determinate with the shared answer, underdetermined with two opposite-answer witnesses, or rejects malformed/incomplete family spaces. The current report evaluates hiding B under contexts where it is pivotal and where it is irrelevant.
+- **Consequence:** The prototype provides an exhaustive graph-level completion certificate for this bounded family. It does not yet render masks, prove pixel-level equivalence between hidden states, represent arbitrary graph completion constraints, or establish model abstention behavior.
+
