@@ -25,7 +25,12 @@ from pidfactory.layout.geometry import (
     segment_intersection,
     segment_rect_overlap_midpoint,
 )
-from pidfactory.layout.planner import pattern_waypoints, plan_boxes, plan_junctions
+from pidfactory.layout.planner import (
+    adaptive_canvas_size,
+    pattern_waypoints,
+    plan_boxes,
+    plan_junctions,
+)
 
 _PORT_STUB = 26.0
 _MIN_PORT_STUB = 4.0
@@ -662,6 +667,9 @@ def build_geometry(
     layout_key: str = "base",
 ) -> GeometryIR:
     """Build the complete geometry IR for one graph and layout variant."""
+    svg_width, svg_height = adaptive_canvas_size(
+        graph, canvas_width=svg_width, canvas_height=svg_height
+    )
     canvas = Rect(0.0, 0.0, float(svg_width), float(svg_height))
     boxes = plan_boxes(
         graph,

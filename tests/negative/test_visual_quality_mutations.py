@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
@@ -45,7 +46,8 @@ def quality_case() -> QualityCase:
         seed=42,
         attempt_index=6,
         rewrite_steps=3,
-    ).graph
+    )
+    graph = graph.graph
     graph, _ = prepare_graph_geometry(
         graph,
         svg_width=config.svg_width,
@@ -72,7 +74,44 @@ def quality_case() -> QualityCase:
         render_profile=config.image_profile,
     )
     assert report.ok, [violation.to_dict() for violation in report.violations]
-    assert report.declared_crossings >= 1
+    assert graph.junctions
+    return QualityCase(graph=graph, artifacts=artifacts, config=config)
+
+
+@pytest.fixture(scope="module")
+def crossing_case() -> QualityCase:
+    config = GeneratorConfig(seed=42, count=1, output_dir="")
+    graph_path = (
+        Path(__file__).parents[2]
+        / "docs/evidence/diagnostic_v3_2026-12-01/generated_examples/capability_showcase/graphs/crossing-2069.json"
+    )
+    graph = DiagramGraph.model_validate_json(graph_path.read_bytes())
+    graph, _ = prepare_graph_geometry(
+        graph,
+        svg_width=config.svg_width,
+        svg_height=config.svg_height,
+        font_size=config.font_size,
+    )
+    artifacts = render_graph(
+        graph,
+        svg_width=config.svg_width,
+        svg_height=config.svg_height,
+        font_size=config.font_size,
+        png_width=config.image_width,
+        png_height=config.image_height,
+    )
+    report = audit_svg_geometry(
+        artifacts.svg_text,
+        graph,
+        artifacts.geometry,
+        diagram_id=graph.id,
+        svg_ref="diagrams/crossing-case.svg",
+        png_width=config.image_width,
+        png_height=config.image_height,
+        font_size=config.font_size,
+        render_profile=config.image_profile,
+    )
+    assert report.ok and report.declared_crossings >= 1
     return QualityCase(graph=graph, artifacts=artifacts, config=config)
 
 
@@ -222,11 +261,11 @@ def test_changed_saved_edge_style_is_fatal(quality_case: QualityCase) -> None:
     _assert_fatal(quality_case, root, "signal_process_ambiguity")
 
 
-def test_removed_crossing_declaration_is_fatal(quality_case: QualityCase) -> None:
-    graph = quality_case.graph.model_copy(
-        update={"metadata": {**quality_case.graph.metadata, "crossing_ids": []}}
+def test_removed_crossing_declaration_is_fatal(crossing_case: QualityCase) -> None:
+    graph = crossing_case.graph.model_copy(
+        update={"metadata": {**crossing_case.graph.metadata, "crossing_ids": []}}
     )
-    codes = _audit(quality_case, quality_case.artifacts.svg_text, graph=graph)
+    codes = _audit(crossing_case, crossing_case.artifacts.svg_text, graph=graph)
     assert "undeclared_crossing" in codes
 
 

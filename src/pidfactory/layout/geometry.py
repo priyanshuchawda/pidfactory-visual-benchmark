@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import isclose, sqrt
+from typing import Literal
 
 from pidfactory.domain.schema import EdgeKind
 
@@ -64,6 +65,21 @@ class Segment:
     @property
     def is_axis_aligned(self) -> bool:
         return isclose(self.start.x, self.end.x) or isclose(self.start.y, self.end.y)
+
+
+@dataclass(frozen=True)
+class SegmentContact:
+    """Geometric contact between two rendered axis-aligned line segments."""
+
+    kind: Literal[
+        "proper_intersection",
+        "endpoint_touch",
+        "endpoint_to_interior_touch",
+        "collinear_overlap",
+        "near_contact",
+    ]
+    point: Point
+    distance: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -156,6 +172,100 @@ def collinear_overlap(first: Segment, second: Segment) -> bool:
     if isclose(a.y, b.y) and isclose(c.y, d.y) and isclose(a.y, c.y):
         return min(max(a.x, b.x), max(c.x, d.x)) - max(min(a.x, b.x), min(c.x, d.x)) > 1e-6
     return False
+
+
+def classify_segment_contact(
+    first: Segment, second: Segment, *, tolerance: float = 1e-6
+) -> SegmentContact | None:
+    """Classify exact or near contacts between two orthogonal segments.
+
+    ``tolerance`` is a centerline distance in drawing units. Callers should set
+    it from rendered stroke widths plus numeric serialization tolerance.
+    Endpoint status is determined independently for each segment, so vertex to
+    vertex and endpoint to interior contacts are not lost.
+    """
+    if not first.is_axis_aligned or not second.is_axis_aligned:
+        return None
+    if tolerance < 0:
+        raise ValueError("contact tolerance must be non-negative")
+
+    def bounds(segment: Segment) -> tuple[float, float, float, float]:
+        return (
+            min(segment.start.x, segment.end.x),
+            min(segment.start.y, segment.end.y),
+            max(segment.start.x, segment.end.x),
+            max(segment.start.y, segment.end.y),
+        )
+
+    def endpoint(point: Point, segment: Segment) -> bool:
+        return min(point.distance_to(segment.start), point.distance_to(segment.end)) <= tolerance
+
+    ax0, ay0, ax1, ay1 = bounds(first)
+    bx0, by0, bx1, by1 = bounds(second)
+    first_horizontal = abs(ay1 - ay0) <= 1e-9
+    second_horizontal = abs(by1 - by0) <= 1e-9
+
+    if first_horizontal and second_horizontal:
+        line_gap = abs(ay0 - by0)
+        overlap_start = max(ax0, bx0)
+        overlap_end = min(ax1, bx1)
+        interval_gap = max(0.0, overlap_start - overlap_end)
+        distance = (line_gap * line_gap + interval_gap * interval_gap) ** 0.5
+        if distance > tolerance:
+            return None
+        point = Point((overlap_start + overlap_end) / 2, (ay0 + by0) / 2)
+        if line_gap <= 1e-9 and overlap_end - overlap_start > 1e-6:
+            return SegmentContact("collinear_overlap", point)
+        if line_gap <= 1e-9 and abs(overlap_end - overlap_start) <= 1e-6:
+            return SegmentContact("endpoint_touch", point)
+        return SegmentContact("near_contact", point, distance)
+
+    if not first_horizontal and not second_horizontal:
+        line_gap = abs(ax0 - bx0)
+        overlap_start = max(ay0, by0)
+        overlap_end = min(ay1, by1)
+        interval_gap = max(0.0, overlap_start - overlap_end)
+        distance = (line_gap * line_gap + interval_gap * interval_gap) ** 0.5
+        if distance > tolerance:
+            return None
+        point = Point((ax0 + bx0) / 2, (overlap_start + overlap_end) / 2)
+        if line_gap <= 1e-9 and overlap_end - overlap_start > 1e-6:
+            return SegmentContact("collinear_overlap", point)
+        if line_gap <= 1e-9 and abs(overlap_end - overlap_start) <= 1e-6:
+            return SegmentContact("endpoint_touch", point)
+        return SegmentContact("near_contact", point, distance)
+
+    horizontal, vertical = (first, second) if first_horizontal else (second, first)
+    hx0, hy0, hx1, _ = bounds(horizontal)
+    vx0, vy0, _, vy1 = bounds(vertical)
+    x, y = vx0, hy0
+    closest_x = min(max(x, hx0), hx1)
+    closest_y = min(max(y, vy0), vy1)
+    dx, dy = x - closest_x, y - closest_y
+    distance = (dx * dx + dy * dy) ** 0.5
+    if distance > tolerance:
+        return None
+    if distance > 1e-9:
+        return SegmentContact(
+            "near_contact", Point((x + closest_x) / 2, (y + closest_y) / 2), distance
+        )
+
+    point = Point(x, y)
+    first_endpoint = endpoint(point, first)
+    second_endpoint = endpoint(point, second)
+    if first_endpoint and second_endpoint:
+        kind: Literal[
+            "proper_intersection",
+            "endpoint_touch",
+            "endpoint_to_interior_touch",
+            "collinear_overlap",
+            "near_contact",
+        ] = "endpoint_touch"
+    elif first_endpoint or second_endpoint:
+        kind = "endpoint_to_interior_touch"
+    else:
+        kind = "proper_intersection"
+    return SegmentContact(kind, point)
 
 
 def compute_crossings(

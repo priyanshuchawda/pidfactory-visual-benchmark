@@ -27,6 +27,8 @@ from pidfactory.layout.geometry import (
     Point,
     Rect,
     Segment,
+    SegmentContact,
+    classify_segment_contact,
     collinear_overlap,
     compute_crossings,
     estimate_text_width,
@@ -44,6 +46,7 @@ FATAL_VISUAL_CODES: frozenset[str] = frozenset(
         "junction_occluded",
         "crossing_occluded",
         "false_junction",
+        "unrelated_edge_contact",
         "undeclared_crossing",
         "illegal_collinear_overlap",
         "signal_process_ambiguity",
@@ -469,6 +472,78 @@ def endpoint_point(graph: DiagramGraph, geometry: GeometryIR, endpoint: Endpoint
     return geometry.component_boxes[port.component_id].port_point(port.side)
 
 
+def _shared_graph_endpoint_contact(
+    graph: DiagramGraph,
+    geometry: GeometryIR,
+    first_id: str,
+    second_id: str,
+    point: Point,
+    tolerance: float,
+) -> bool:
+    """Allow contact only where both semantic edges share the same endpoint."""
+    connections = graph.connection_map()
+    first, second = connections.get(first_id), connections.get(second_id)
+    if first is None or second is None:
+        return False
+    for first_endpoint in (first.source, first.target):
+        for second_endpoint in (second.source, second.target):
+            if (
+                first_endpoint.kind == second_endpoint.kind
+                and first_endpoint.id == second_endpoint.id
+            ):
+                expected = endpoint_point(graph, geometry, first_endpoint)
+                if expected is not None and point.distance_to(expected) <= tolerance:
+                    return True
+    return False
+
+
+def _declared_crossing_contact(
+    graph: DiagramGraph,
+    geometry: GeometryIR,
+    parsed: _ParsedSvg,
+    first: Segment,
+    second: Segment,
+    contact: SegmentContact,
+    tolerance: float,
+) -> bool:
+    """Allow marked process crossings and visibly distinct typed-line crossings."""
+    if contact.kind != "proper_intersection":
+        return False
+    if first.kind is not second.kind:
+        first_style = EDGE_STYLE[first.kind]
+        second_style = EDGE_STYLE[second.kind]
+        styles_are_distinct = (first_style["stroke"], first_style["dasharray"]) != (
+            second_style["stroke"],
+            second_style["dasharray"],
+        )
+        connections = graph.connection_map()
+        first_connection = connections.get(first.edge_id)
+        second_connection = connections.get(second.edge_id)
+        if first_connection is None or second_connection is None:
+            return False
+        first_endpoints = {(first_connection.source.kind, first_connection.source.id),
+                           (first_connection.target.kind, first_connection.target.id)}
+        second_endpoints = {(second_connection.source.kind, second_connection.source.id),
+                            (second_connection.target.kind, second_connection.target.id)}
+        return styles_are_distinct and not first_endpoints.intersection(second_endpoints)
+    if first.kind is not EdgeKind.PROCESS_PIPE:
+        return False
+    raw = graph.metadata.get("crossing_ids", [])
+    declared = {value for value in raw if isinstance(value, str)} if isinstance(raw, list) else set()
+    pair = frozenset((first.edge_id, second.edge_id))
+    for crossing in geometry.crossings:
+        marker = parsed.crossings.get(crossing.id)
+        if (
+            crossing.id in declared
+            and frozenset(crossing.edge_ids) == pair
+            and crossing.point.distance_to(contact.point) <= tolerance
+            and marker is not None
+            and marker.distance_to(contact.point) <= tolerance
+        ):
+            return True
+    return False
+
+
 def _label_owner_anchors(
     graph: DiagramGraph, geometry: GeometryIR, owner_id: str
 ) -> tuple[Point, ...]:
@@ -634,6 +709,53 @@ def audit_svg_geometry(
                         segments=(_segment_box(segment),),
                         clearance=penetration,
                     )
+
+    # Contacts are classified from the polylines parsed out of the exact SVG
+    # bytes. A point that happens to coincide with some junction elsewhere in
+    # the drawing is not an exemption: both edges must name the same endpoint.
+    edge_contact_keys: set[tuple[str, str, str, int, int]] = set()
+    for index, first in enumerate(segments):
+        first_width = float(str(EDGE_STYLE[first.kind]["width"]))
+        for second in segments[index + 1 :]:
+            if first.edge_id == second.edge_id:
+                continue
+            second_width = float(str(EDGE_STYLE[second.kind]["width"]))
+            tolerance = (first_width + second_width) / 2.0 + _POINT_TOLERANCE
+            contact = classify_segment_contact(first, second, tolerance=tolerance)
+            if contact is None or contact.kind == "collinear_overlap":
+                continue
+            edge_pair = tuple(sorted((first.edge_id, second.edge_id)))
+            contact_key = (
+                edge_pair[0],
+                edge_pair[1],
+                contact.kind,
+                round(contact.point.x * 1000),
+                round(contact.point.y * 1000),
+            )
+            edge_contact_keys.add(contact_key)
+            if contact.kind == "endpoint_touch" and _shared_graph_endpoint_contact(
+                graph,
+                geometry,
+                first.edge_id,
+                second.edge_id,
+                contact.point,
+                tolerance,
+            ):
+                continue
+            if _declared_crossing_contact(
+                graph, geometry, parsed, first, second, contact, tolerance
+            ):
+                continue
+            add(
+                "unrelated_edge_contact",
+                f"{first.edge_id} and {second.edge_id} have an unauthorized "
+                f"{contact.kind.replace('_', ' ')} in saved SVG geometry",
+                edge_id=first.edge_id,
+                other_id=second.edge_id,
+                segments=(_segment_box(first), _segment_box(second)),
+                clearance=contact.distance,
+                point=contact.point,
+            )
 
     raw_box_contacts = sum(
         1
@@ -890,7 +1012,7 @@ def audit_svg_geometry(
 
     # 5. Crossings require both a rendered neutral marker and a graph declaration.
     crossings = compute_crossings(tuple(segments), geometry.junction_points)
-    raw_intersections = len(crossings)
+    raw_intersections = len(edge_contact_keys)
     declared_raw = graph.metadata.get("crossing_ids", [])
     declared_ids = (
         {item for item in declared_raw if isinstance(item, str)}

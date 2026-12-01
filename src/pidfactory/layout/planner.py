@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from math import ceil
 
 from pidfactory.domain.schema import ComponentType, DiagramGraph
 from pidfactory.errors import LayoutError
@@ -30,6 +31,51 @@ def _hints(graph: DiagramGraph) -> dict[str, tuple[float, float]]:
         if isinstance(key, str) and isinstance(value, (list, tuple)) and len(value) == 2:
             result[key] = (float(value[0]), float(value[1]))
     return result
+
+
+def adaptive_canvas_size(
+    graph: DiagramGraph, *, canvas_width: int, canvas_height: int
+) -> tuple[int, int]:
+    """Expand the logical canvas for compositional hints instead of clamping them.
+
+    This applies only to graphs with a composition contract. Their hints are
+    absolute coordinates emitted by the tree compiler, so silently clamping a
+    component center to a fixed canvas can reorder shared modules and force
+    backward routes through unrelated branches.
+    """
+    if not isinstance(graph.metadata.get("composition_contract"), dict):
+        return canvas_width, canvas_height
+    hints = _hints(graph)
+    if not hints:
+        return canvas_width, canvas_height
+    extents: list[tuple[float, float, float, float]] = []
+    for component in graph.components:
+        point = hints.get(component.id)
+        if point is None:
+            continue
+        width, height = COMPONENT_SIZE[component.type]
+        # Reserve component glyph half-extents plus routing and label channels.
+        label_half_width = max(50.0, len(component.tag) * 7.5)
+        extents.append(
+            (
+                point[0] - max(width / 2, label_half_width) - 48,
+                point[1] - height / 2 - 156,
+                point[0] + max(width / 2, label_half_width) + 48,
+                point[1] + height / 2 + 156,
+            )
+        )
+    for junction in graph.junctions:
+        point = hints.get(junction.id)
+        if point is not None:
+            extents.append((point[0] - 72, point[1] - 48, point[0] + 72, point[1] + 48))
+    if not extents:
+        return canvas_width, canvas_height
+    required_width = max(canvas_width, ceil(max(item[2] for item in extents) + 8))
+    required_height = max(canvas_height, ceil(max(item[3] for item in extents) + 8))
+    # Width and height are independent layout constraints. Uniform scaling
+    # wastes vertical space for wide serial/parallel networks and does not
+    # improve their fit because hints are absolute geometry coordinates.
+    return required_width, required_height
 
 
 def _waypoints(graph: DiagramGraph) -> dict[str, tuple[tuple[float, float], ...]]:
@@ -64,6 +110,26 @@ def _layout_shift(layout_key: str) -> tuple[float, float]:
         return (0.0, 0.0)
     digest = sha256(layout_key.encode("utf-8")).digest()
     return (float((digest[0] % 5) - 2) * 28.0, float((digest[1] % 5) - 2) * 22.0)
+
+
+def _composition_y_shift(
+    graph: DiagramGraph, *, canvas_height: float, layout_key: str
+) -> float:
+    """Center composition hints in the usable canvas instead of pinning y=1000."""
+    if not isinstance(graph.metadata.get("composition_contract"), dict):
+        return 0.0
+    values = [
+        transform_y(point[1], canvas_height, layout_key)
+        for point in _hints(graph).values()
+    ]
+    if not values:
+        return 0.0
+    _, layout_shift_y = _layout_shift(layout_key)
+    center = (min(values) + max(values)) / 2.0 + layout_shift_y
+    # Keep a reserved footer for the project legend while centering the
+    # network in the remaining sheet area.
+    target_center = (canvas_height - 150.0) / 2.0
+    return target_center - center
 
 
 def _process_degree(graph: DiagramGraph) -> dict[str, int]:
@@ -120,14 +186,24 @@ def plan_boxes(
     """
     hints = _hints(graph)
     shift_x, shift_y = _layout_shift(layout_key)
+    shift_y += _composition_y_shift(
+        graph, canvas_height=canvas_height, layout_key=layout_key
+    )
     junction_obstacles = [
-        (
-            hints[item.id][0] + shift_x,
-            transform_y(hints[item.id][1], canvas_height, layout_key) + shift_y,
-        )
+        (item.id, hints[item.id][0] + shift_x,
+         transform_y(hints[item.id][1], canvas_height, layout_key) + shift_y)
         for item in sorted(graph.junctions, key=lambda value: value.id)
         if item.id in hints
     ]
+    attached_junctions: dict[str, set[str]] = {}
+    for connection in graph.connections:
+        endpoints = (connection.source, connection.target)
+        junction_ids = [item.id for item in endpoints if item.kind == "junction"]
+        component_ids = [
+            graph.port_map()[item.id].component_id for item in endpoints if item.kind == "port"
+        ]
+        for component_id in component_ids:
+            attached_junctions.setdefault(component_id, set()).update(junction_ids)
     degree = _process_degree(graph)
     ordered = sorted(
         graph.components,
@@ -162,8 +238,11 @@ def plan_boxes(
             if any(candidate.overlaps(other, padding=10.0) for other in boxes.values()):
                 continue
             if any(
-                candidate.overlaps(Rect(jx - 1.0, jy - 1.0, 2.0, 2.0), padding=48.0)
-                for jx, jy in junction_obstacles
+                candidate.overlaps(
+                    Rect(jx - 1.0, jy - 1.0, 2.0, 2.0),
+                    padding=4.0 if junction_id in attached_junctions.get(component.id, set()) else 48.0,
+                )
+                for junction_id, jx, jy in junction_obstacles
             ):
                 continue
             best = candidate
@@ -187,6 +266,9 @@ def plan_junctions(
     """Return junction points using the same layout transform as components."""
     hints = _hints(graph)
     shift_x, shift_y = _layout_shift(layout_key)
+    shift_y += _composition_y_shift(
+        graph, canvas_height=canvas_height, layout_key=layout_key
+    )
     result: dict[str, Point] = {}
     for junction in sorted(graph.junctions, key=lambda item: item.id):
         center_x, center_y = hints.get(junction.id, (400.0, 330.0))
@@ -206,6 +288,9 @@ def pattern_waypoints(
     """Return route waypoints with the layout transform applied."""
     result: dict[str, tuple[tuple[float, float], ...]] = {}
     shift_x, shift_y = _layout_shift(layout_key)
+    shift_y += _composition_y_shift(
+        graph, canvas_height=canvas_height, layout_key=layout_key
+    )
     for edge_id, points in _waypoints(graph).items():
         result[edge_id] = tuple(
             (x + shift_x, transform_y(y, canvas_height, layout_key) + shift_y) for x, y in points

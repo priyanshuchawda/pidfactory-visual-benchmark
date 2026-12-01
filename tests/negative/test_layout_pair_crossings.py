@@ -24,7 +24,8 @@ def test_mirror_with_different_crossings_is_skipped() -> None:
         svg_height=config.svg_height,
         font_size=config.font_size,
     )
-    assert status == "unchanged"
+    assert status == "crossings_added"
+    assert graph.metadata["crossing_ids"]
     base = render_graph(
         graph,
         svg_width=config.svg_width,

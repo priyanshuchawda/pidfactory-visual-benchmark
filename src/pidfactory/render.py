@@ -42,6 +42,7 @@ SAFETY_NOTICE = "SYNTHETIC — NOT FOR ENGINEERING USE"
 COMPACT_LEGEND: tuple[str, ...] = (
     "Solid: process pipe   Dotted: measurement   Dashed: control signal",
     "Filled dot: junction   Open marker: crossing (not connected)",
+    "Different line styles remain separate at intersections",
     "Double bar: off-page process boundary (pipe ends at outer bar)",
 )
 

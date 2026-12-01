@@ -5,7 +5,13 @@ from __future__ import annotations
 from pidfactory.domain.grammar import choose_rewrite_steps, compose_graph_detailed
 from pidfactory.domain.patterns import LEGACY_PATTERNS
 from pidfactory.domain.schema import EdgeKind, PatternId
-from pidfactory.layout.geometry import Point, Rect, collinear_overlap
+from pidfactory.layout.geometry import (
+    Point,
+    Rect,
+    Segment,
+    classify_segment_contact,
+    collinear_overlap,
+)
 from pidfactory.layout.routing import (
     _route_candidates,
     _route_score,
@@ -15,6 +21,31 @@ from pidfactory.layout.routing import (
     reconcile_crossing_declarations,
 )
 from pidfactory.pipeline import prepare_graph_geometry
+
+
+def test_segment_contact_classifier_preserves_endpoint_and_overlap_classes() -> None:
+    def horizontal(x0: float, x1: float, y: float) -> Segment:
+        return Segment("a", EdgeKind.PROCESS_PIPE, Point(x0, y), Point(x1, y))
+
+    def vertical(x: float, y0: float, y1: float) -> Segment:
+        return Segment("b", EdgeKind.PROCESS_PIPE, Point(x, y0), Point(x, y1))
+    proper = classify_segment_contact(horizontal(0, 10, 5), vertical(5, 0, 10))
+    assert proper is not None and proper.kind == "proper_intersection"
+    assert (
+        classify_segment_contact(horizontal(0, 5, 5), vertical(5, 5, 10)).kind
+        == "endpoint_touch"
+    )
+    assert (
+        classify_segment_contact(horizontal(0, 10, 5), vertical(5, 5, 10)).kind
+        == "endpoint_to_interior_touch"
+    )
+    assert (
+        classify_segment_contact(horizontal(0, 10, 5), horizontal(5, 15, 5)).kind
+        == "collinear_overlap"
+    )
+    near = classify_segment_contact(horizontal(0, 10, 0), horizontal(0, 10, 2), tolerance=3.0)
+    assert near is not None and near.kind == "near_contact" and near.distance == 2.0
+    assert classify_segment_contact(horizontal(0, 10, 0), vertical(15, 0, 10), tolerance=3.0) is None
 
 
 def test_rewritten_layouts_have_no_component_overlaps() -> None:
@@ -28,6 +59,26 @@ def test_rewritten_layouts_have_no_component_overlaps() -> None:
             for index, first in enumerate(boxes):
                 for second in boxes[index + 1 :]:
                     assert not first.overlaps(second, padding=1.0), (pattern, attempt)
+
+
+def test_composition_canvas_expands_instead_of_clamping_hinted_outlet() -> None:
+    graph = compose_graph_detailed(
+        PatternId.NESTED_NETWORK,
+        seed=31012,
+        attempt_index=0,
+        rewrite_steps=0,
+        grammar_profile="diagnostic_v3",
+    ).graph
+    geometry = build_geometry(graph, svg_width=2000, svg_height=1400, font_size=16)
+    outlet = next(component for component in graph.components if component.type.value == "outlet")
+    hints = graph.metadata["layout_hints"]
+    expected_x = hints[outlet.id][0]
+    assert geometry.canvas.width > 2500
+    assert 1400 <= geometry.canvas.height < 1500
+    assert geometry.component_boxes[outlet.id].center.x == expected_x
+    y_coordinates = [box.center.y for box in geometry.component_boxes.values()]
+    y_coordinates.extend(point.y for point in geometry.junction_points.values())
+    assert abs((min(y_coordinates) + max(y_coordinates)) / 2 - 675) < 100
 
 
 def test_adaptive_stubs_avoid_short_gaps_and_neighbour_boxes() -> None:
