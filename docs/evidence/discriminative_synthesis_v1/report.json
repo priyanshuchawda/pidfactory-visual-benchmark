@@ -1,0 +1,2452 @@
+{
+  "candidate_count": 576,
+  "covered_hypothesis_pairs": [
+    [
+      "constant_false_v1",
+      "constant_true_v1"
+    ],
+    [
+      "constant_false_v1",
+      "correct_semantic_solver_v1"
+    ],
+    [
+      "constant_false_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "constant_false_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "constant_true_v1",
+      "correct_semantic_solver_v1"
+    ],
+    [
+      "constant_true_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "constant_true_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "constant_true_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_required_entities_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "ignore_required_entities_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_route_constraints_v1",
+      "reverse_direction_v1"
+    ]
+  ],
+  "distinguishable_hypothesis_pairs": [
+    [
+      "constant_false_v1",
+      "constant_true_v1"
+    ],
+    [
+      "constant_false_v1",
+      "correct_semantic_solver_v1"
+    ],
+    [
+      "constant_false_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "constant_false_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "constant_false_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "constant_true_v1",
+      "correct_semantic_solver_v1"
+    ],
+    [
+      "constant_true_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "constant_true_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "constant_true_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "constant_true_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "direction_blind_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "correct_semantic_solver_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "first_enumerated_route_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "direction_blind_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_excluded_entities_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "first_enumerated_route_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "ignore_required_entities_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "ignore_excluded_entities_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_required_entities_v1",
+      "ignore_route_constraints_v1"
+    ],
+    [
+      "ignore_required_entities_v1",
+      "reverse_direction_v1"
+    ],
+    [
+      "ignore_route_constraints_v1",
+      "reverse_direction_v1"
+    ]
+  ],
+  "experiment": "PIDFactory discriminative candidate selection v1",
+  "generated_intervention_families": 28,
+  "hypotheses": [
+    "correct_semantic_solver_v1",
+    "direction_blind_v1",
+    "reverse_direction_v1",
+    "ignore_required_entities_v1",
+    "ignore_excluded_entities_v1",
+    "ignore_route_constraints_v1",
+    "first_enumerated_route_v1",
+    "constant_true_v1",
+    "constant_false_v1"
+  ],
+  "hypothesis_pairs_distinguishable_in_pool": 35,
+  "random_1000_draw_ge_targeted": 8,
+  "random_1000_draw_max": 1.0,
+  "random_1000_draw_mean": 0.8677428571428571,
+  "random_1000_draw_min": 0.42857142857142855,
+  "random_1000_draw_stdev": 0.08964947158294932,
+  "random_sampling_graph_family_cap": 1,
+  "requested_max_budget": 12,
+  "selected_task_count": 6,
+  "selected_tasks": [
+    {
+      "component_count": 8,
+      "connection_count": 18,
+      "graph": "task-01.graph.json",
+      "graph_hash": "4370c777bd0bbb90e150139554272943a8af4ac80c4504b9dbf2225e8f9c1069",
+      "image": "task-01.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "multi_constraint_route_exists",
+      "question": "Is there a directed process-piping route from IN2503 to OUT3403 that passes through E-2608 and avoids XV-2607?",
+      "reference_answer": false,
+      "svg": "task-01.svg",
+      "task_id": "candidate-0512",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=10 junctions=10",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1249",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[8538, 2, 0] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=False stored=False",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=multi_constraint_route_exists family=branch",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=14",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    },
+    {
+      "component_count": 9,
+      "connection_count": 19,
+      "graph": "task-02.graph.json",
+      "graph_hash": "b08cfce73e0ee7ca1b62a3f066b0a0029009d20db52a1411da64a1519507916c",
+      "image": "task-02.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "multi_constraint_route_exists",
+      "question": "Is there a directed process-piping route from IN2505 to OUT3405 that passes through E-2608 and avoids XV-2610?",
+      "reference_answer": false,
+      "svg": "task-02.svg",
+      "task_id": "candidate-0568",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=10 junctions=10",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1263",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[8848, 2, 0] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=False stored=False",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=multi_constraint_route_exists family=branch",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=16",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    },
+    {
+      "component_count": 8,
+      "connection_count": 18,
+      "graph": "task-03.graph.json",
+      "graph_hash": "026b29fb52024bc9fb8c98639c5e66ea6cd962169e6c038ca8e691b7b53d9c9d",
+      "image": "task-03.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "reachable_process",
+      "question": "Is there a directed process-piping route from IN-2504 to OUT-3404?",
+      "reference_answer": true,
+      "svg": "task-03.svg",
+      "task_id": "candidate-0543",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=10 junctions=10",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1205",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[11343, 5, 17] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=True stored=True",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=reachable_process family=path",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "bounded_paths=2",
+              "name": "path_question_unambiguous",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=14",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    },
+    {
+      "component_count": 7,
+      "connection_count": 17,
+      "graph": "task-04.graph.json",
+      "graph_hash": "d09f1f56e1addbc71dac8d760320116bb36c17d9b9ec4038d913d10c703c58bf",
+      "image": "task-04.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "multi_constraint_route_exists",
+      "question": "Is there a directed process-piping route from IN2502 to OUT3402 that passes through E-2603 and avoids V-2606?",
+      "reference_answer": false,
+      "svg": "task-04.svg",
+      "task_id": "candidate-0470",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=10 junctions=10",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1264",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[13327, 5, 19] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=False stored=False",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=multi_constraint_route_exists family=branch",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=12",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    },
+    {
+      "component_count": 8,
+      "connection_count": 18,
+      "graph": "task-05.graph.json",
+      "graph_hash": "f4927727705ef6e174097a6969cb8708e6577c6e10c06c25f574518333695993",
+      "image": "task-05.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "multi_constraint_route_exists",
+      "question": "Is there a directed process-piping route from IN2487 to OUT3387 that passes through E-2592 and avoids XV-2589?",
+      "reference_answer": true,
+      "svg": "task-05.svg",
+      "task_id": "candidate-0416",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=10 junctions=10",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1301",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[20480, 7, 22] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=True stored=True",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=multi_constraint_route_exists family=branch",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=14",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    },
+    {
+      "component_count": 8,
+      "connection_count": 21,
+      "graph": "task-06.graph.json",
+      "graph_hash": "7df2e5ebf48dc742919cf595d96376f9e27c3a5c812f8550a980f28262e312f1",
+      "image": "task-06.png",
+      "predictions": {
+        "constant_false_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "constant NO for Boolean operations"
+        },
+        "constant_true_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "constant YES for Boolean operations"
+        },
+        "correct_semantic_solver_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "typed executable reference oracle"
+        },
+        "direction_blind_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "treat process edges as undirected"
+        },
+        "first_enumerated_route_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "evaluate only the first ID-ordered route"
+        },
+        "ignore_excluded_entities_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop excluded-entity predicates"
+        },
+        "ignore_required_entities_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "drop required-entity predicates"
+        },
+        "ignore_route_constraints_v1": {
+          "answer": true,
+          "applicable": true,
+          "rationale": "drop all route entity constraints"
+        },
+        "reverse_direction_v1": {
+          "answer": false,
+          "applicable": true,
+          "rationale": "reverse every process edge"
+        }
+      },
+      "program": "multi_constraint_route_exists",
+      "question": "Is there a directed process-piping route from IN2471 to OUT3371 that passes through E-2571 and avoids XV-2576?",
+      "reference_answer": false,
+      "svg": "task-06.svg",
+      "task_id": "candidate-0316",
+      "validation": {
+        "geometry": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "labels_within_canvas",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "rendered=0 declared=0",
+              "name": "crossings_match_declaration",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_labeled",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "svg_contains_all_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "line_styles_distinguishable",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "markers=12 junctions=12",
+              "name": "junctions_have_markers",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "pattern declares no crossing markers",
+              "name": "crossing_markers_rendered",
+              "status": "skipped"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "svg_has_viewbox",
+              "status": "passed"
+            }
+          ],
+          "layer": "geometry",
+          "ok": true
+        },
+        "graph": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_tags",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "unique_port_ids",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "no_dangling_endpoints",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "compatible_port_media",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "connection_port_roles_match_direction",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "measurement_link_is_vessel_to_pressure_transmitter",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "port_occupancy_matches_connections",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "junctions_are_referenced",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "components_on_process_network",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "process_components_connected",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "legend_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "question_scope_supported",
+              "status": "passed"
+            }
+          ],
+          "layer": "graph",
+          "ok": true
+        },
+        "image": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "png_decodes",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "expected=(2400, 1600) actual=(2400, 1600)",
+              "name": "png_expected_size",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "distinct=1335",
+              "name": "png_not_blank",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_in_frame",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "raster_labels_have_contrast",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "counts=[16221, 5, 21] required=(True, False, False)",
+              "name": "raster_line_styles_distinguishable",
+              "status": "passed"
+            }
+          ],
+          "layer": "image",
+          "ok": true
+        },
+        "oracle": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_program_known",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "oracle_arguments_valid",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=False stored=False",
+              "name": "oracle_answer_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "recomputed=boolean stored=boolean",
+              "name": "oracle_answer_type_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "program=multi_constraint_route_exists family=branch",
+              "name": "oracle_family_matches",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "accepted_answers_consistent",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_component_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_edge_references_exist",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "[]",
+              "name": "oracle_evidence_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "answer_type_declared",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "solution_grounded",
+              "status": "passed"
+            }
+          ],
+          "layer": "oracle",
+          "ok": true
+        },
+        "raster": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "overlap_pixels=0;labels=",
+              "name": "raster_text_route_clear",
+              "status": "passed"
+            }
+          ],
+          "layer": "raster",
+          "ok": true
+        },
+        "visual_quality": {
+          "checks": [
+            {
+              "code": "",
+              "detail": "fatal=0 raw_box_contacts=0 authorized=14",
+              "name": "visual_quality_fatal_free",
+              "status": "passed"
+            },
+            {
+              "code": "",
+              "detail": "",
+              "name": "visual_quality_report_complete",
+              "status": "passed"
+            }
+          ],
+          "layer": "visual_quality",
+          "ok": true
+        }
+      }
+    }
+  ],
+  "selection_graph_family_cap": 1,
+  "status": "synthetic solver-method validation; no model predictions",
+  "targeted_pair_coverage": 1.0,
+  "targeted_pairs_covered": 35,
+  "unique_selected_graph_families": 6
+}
