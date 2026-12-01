@@ -22,6 +22,7 @@ from pidfactory.discriminative import (
 from pidfactory.domain.interventions import (
     AllOf,
     AnyOf,
+    DependencyExpression,
     VariableGate,
     make_dependency_intervention_family,
 )
@@ -29,6 +30,7 @@ from pidfactory.domain.schema import ComponentType
 from pidfactory.oracle import QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle, oracle_family
 from pidfactory.pipeline import render_graph, validate_artifacts
+from pidfactory.visual_reconstruction import verify_svg_process_graph
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/evidence/discriminative_synthesis_v1"
@@ -45,7 +47,7 @@ HYPOTHESES = (
 )
 
 
-def _expressions():
+def _expressions() -> tuple[DependencyExpression, ...]:
     a, b, c, d = (VariableGate(name) for name in "ABCD")
     return (
         AllOf((a, b)),
@@ -93,6 +95,12 @@ def _task_candidates() -> tuple[list[DiagnosticTask], dict[str, QuestionSpec]]:
                     key=lambda component: component.id,
                 )
                 if len(internals) >= 2:
+                    source_tag = variant.graph.component_map()[
+                        str(question.arguments["source_id"])
+                    ].tag
+                    target_tag = variant.graph.component_map()[
+                        str(question.arguments["target_id"])
+                    ].tag
                     constrained_args: dict[str, Any] = {
                         "source_id": question.arguments["source_id"],
                         "target_id": question.arguments["target_id"],
@@ -106,8 +114,7 @@ def _task_candidates() -> tuple[list[DiagnosticTask], dict[str, QuestionSpec]]:
                         update={
                             "prompt": (
                                 f"Is there a directed process-piping route from "
-                                f"{question.arguments['source_id']} to "
-                                f"{question.arguments['target_id']} that passes through "
+                                f"{source_tag} to {target_tag} that passes through "
                                 f"{internals[0].tag} and avoids {internals[-1].tag}?"
                             ),
                             "answer": result.answer,
@@ -188,6 +195,16 @@ def main() -> None:
         failed = {name: report.failed_codes() for name, report in reports.items() if not report.ok}
         if failed:
             raise RuntimeError(f"selected candidate {task_id} failed artifact validation: {failed}")
+        visual_audit = verify_svg_process_graph(task.graph, artifacts.svg_text, question)
+        if (
+            not visual_audit.reconstruction.complete
+            or not visual_audit.graph_relationships_match
+            or visual_audit.answer_matches is not True
+        ):
+            raise RuntimeError(
+                f"selected candidate {task_id} failed independent SVG reconstruction: "
+                f"{visual_audit.issues}"
+            )
         stem = f"task-{number:02d}"
         (OUTPUT / f"{stem}.png").write_bytes(artifacts.png_bytes)
         (OUTPUT / f"{stem}.svg").write_text(artifacts.svg_text, encoding="utf-8")
@@ -215,6 +232,16 @@ def main() -> None:
                 for hypothesis, prediction in predictions.items()
             },
             "validation": {name: report.to_dict() for name, report in reports.items()},
+            "independent_svg_reconstruction": {
+                "complete": visual_audit.reconstruction.complete,
+                "graph_relationships_match": visual_audit.graph_relationships_match,
+                "recomputed_answer": visual_audit.recomputed_answer,
+                "answer_matches": visual_audit.answer_matches,
+                "reconstructed_node_count": len(visual_audit.reconstruction.nodes),
+                "reconstructed_process_edge_count": len(visual_audit.reconstruction.process_edges),
+                "issues": list(visual_audit.issues),
+                "evidence": list(visual_audit.reconstruction.evidence),
+            },
             "image": f"{stem}.png",
             "svg": f"{stem}.svg",
             "graph": f"{stem}.graph.json",

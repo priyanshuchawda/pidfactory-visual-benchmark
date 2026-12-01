@@ -1,0 +1,167 @@
+"""Parse-back tests over actual rendered P&ID geometry and deliberate mutations."""
+
+from __future__ import annotations
+
+import random
+from xml.etree import ElementTree as ET
+
+from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
+from pidfactory.domain.patterns import build_crossing
+from pidfactory.pipeline import render_graph
+from pidfactory.visual_reconstruction import (
+    verify_svg_process_graph,
+)
+
+
+def _rendered_case():
+    family = make_dependency_intervention_family(
+        AllOf((VariableGate("A"), VariableGate("B"))), seed=219
+    )
+    variant = next(item for item in family.variants if all(item.state))
+    rendered = render_graph(
+        variant.graph,
+        svg_width=1200,
+        svg_height=800,
+        font_size=16,
+        png_width=1400,
+        png_height=920,
+    )
+    return variant.graph, variant.question, rendered.svg_text
+
+
+def _drop_data_attributes(svg: str) -> str:
+    root = ET.fromstring(svg)
+    for element in root.iter():
+        for name in tuple(element.attrib):
+            if name.startswith("data-") or name == "id":
+                del element.attrib[name]
+    return ET.tostring(root, encoding="unicode")
+
+
+def _reverse_first_arrow(svg: str) -> str:
+    root = ET.fromstring(svg)
+    for element in root:
+        if element.tag.rsplit("}", 1)[-1] != "polygon":
+            continue
+        raw = element.attrib.get("points", "")
+        fields = [tuple(map(float, pair.split(","))) for pair in raw.split()]
+        if (
+            len(fields) != 3
+            or max(
+                max(x for x, _ in fields) - min(x for x, _ in fields),
+                max(y for _, y in fields) - min(y for _, y in fields),
+            )
+            > 16
+        ):
+            continue
+        center = (sum(x for x, _ in fields) / 3, sum(y for _, y in fields) / 3)
+        tip = max(
+            fields, key=lambda point: (point[0] - center[0]) ** 2 + (point[1] - center[1]) ** 2
+        )
+        base = [point for point in fields if point != tip]
+        midpoint = ((base[0][0] + base[1][0]) / 2, (base[0][1] + base[1][1]) / 2)
+        reversed_tip = (2 * midpoint[0] - tip[0], 2 * midpoint[1] - tip[1])
+        changed = [reversed_tip, *base]
+        element.attrib["points"] = " ".join(f"{x},{y}" for x, y in changed)
+        return ET.tostring(root, encoding="unicode")
+    raise AssertionError("fixture SVG contains no visible direction arrow")
+
+
+def test_svg_reconstruction_recovers_graph_without_ids_or_metadata() -> None:
+    graph, question, svg = _rendered_case()
+    plain_svg = _drop_data_attributes(svg)
+
+    audit = verify_svg_process_graph(graph, plain_svg, question)
+
+    assert audit.reconstruction.complete, audit.issues
+    assert audit.graph_relationships_match, audit.issues
+    assert audit.recomputed_answer is question.answer is True
+    assert audit.answer_matches is True
+    assert len(audit.reconstruction.process_edges) == sum(
+        edge.kind.value == "process_pipe" for edge in graph.connections
+    )
+
+
+def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:
+    graph = build_crossing(812, random.Random(0))
+    rendered = render_graph(
+        graph,
+        svg_width=1200,
+        svg_height=750,
+        font_size=18,
+        png_width=1400,
+        png_height=875,
+    )
+
+    audit = verify_svg_process_graph(graph, _drop_data_attributes(rendered.svg_text))
+
+    assert audit.reconstruction.complete, audit.issues
+    assert audit.graph_relationships_match, audit.issues
+    assert len(audit.reconstruction.nodes) == 6
+    assert len(audit.reconstruction.process_edges) == 4
+    recovered = {
+        (edge.source_label, edge.target_label)
+        for edge in audit.reconstruction.process_edges
+    }
+    assert recovered == {
+        ("IN-812", "V-813"),
+        ("V-813", "OUT-814"),
+        ("IN-822", "P-823"),
+        ("P-823", "OUT-824"),
+    }
+
+
+def test_reversed_visible_arrow_is_rejected_by_relationship_and_answer_check() -> None:
+    graph, question, svg = _rendered_case()
+
+    audit = verify_svg_process_graph(graph, _reverse_first_arrow(svg), question)
+
+    assert audit.reconstruction.complete
+    assert not audit.graph_relationships_match
+    assert audit.answer_matches is None
+    assert any("directed process edges differ" in issue for issue in audit.issues)
+
+
+def test_missing_arrowhead_causes_validation_abstention() -> None:
+    graph, question, svg = _rendered_case()
+    root = ET.fromstring(svg)
+    removed = False
+    for element in list(root):
+        if element.tag.rsplit("}", 1)[-1] == "polygon":
+            raw = element.attrib.get("points", "")
+            points = [tuple(map(float, pair.split(","))) for pair in raw.split()]
+            if (
+                len(points) == 3
+                and max(
+                    max(x for x, _ in points) - min(x for x, _ in points),
+                    max(y for _, y in points) - min(y for _, y in points),
+                )
+                <= 16
+            ):
+                root.remove(element)
+                removed = True
+                break
+    assert removed
+
+    audit = verify_svg_process_graph(graph, ET.tostring(root, encoding="unicode"), question)
+
+    assert not audit.reconstruction.complete
+    assert audit.answer_matches is None
+    assert any("arrowhead" in issue for issue in audit.issues)
+
+
+def test_tag_removal_is_reported_as_incomplete_visual_evidence() -> None:
+    graph, question, svg = _rendered_case()
+    root = ET.fromstring(svg)
+    for element in root:
+        if element.tag.rsplit("}", 1)[-1] == "text" and element.text == "IN-1219":
+            root.remove(element)
+            break
+    else:
+        raise AssertionError("expected inlet label was not rendered")
+
+    audit = verify_svg_process_graph(graph, ET.tostring(root, encoding="unicode"), question)
+
+    assert not audit.reconstruction.complete
+    assert audit.answer_matches is None
+    assert any("unlabeled" in issue or "labels" in issue for issue in audit.issues)

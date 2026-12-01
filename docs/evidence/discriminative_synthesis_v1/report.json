@@ -313,6 +313,22 @@
       "graph": "task-01.graph.json",
       "graph_hash": "4370c777bd0bbb90e150139554272943a8af4ac80c4504b9dbf2225e8f9c1069",
       "image": "task-01.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": false,
+        "reconstructed_node_count": 18,
+        "reconstructed_process_edge_count": 18
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -361,7 +377,7 @@
         }
       },
       "program": "multi_constraint_route_exists",
-      "question": "Is there a directed process-piping route from IN2503 to OUT3403 that passes through E-2608 and avoids XV-2607?",
+      "question": "Is there a directed process-piping route from IN-2503 to OUT-3403 that passes through E-2608 and avoids XV-2607?",
       "reference_answer": false,
       "svg": "task-01.svg",
       "task_id": "candidate-0512",
@@ -668,6 +684,22 @@
       "graph": "task-02.graph.json",
       "graph_hash": "b08cfce73e0ee7ca1b62a3f066b0a0029009d20db52a1411da64a1519507916c",
       "image": "task-02.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": false,
+        "reconstructed_node_count": 19,
+        "reconstructed_process_edge_count": 19
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -716,7 +748,7 @@
         }
       },
       "program": "multi_constraint_route_exists",
-      "question": "Is there a directed process-piping route from IN2505 to OUT3405 that passes through E-2608 and avoids XV-2610?",
+      "question": "Is there a directed process-piping route from IN-2505 to OUT-3405 that passes through E-2608 and avoids XV-2610?",
       "reference_answer": false,
       "svg": "task-02.svg",
       "task_id": "candidate-0568",
@@ -1023,6 +1055,22 @@
       "graph": "task-03.graph.json",
       "graph_hash": "026b29fb52024bc9fb8c98639c5e66ea6cd962169e6c038ca8e691b7b53d9c9d",
       "image": "task-03.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": true,
+        "reconstructed_node_count": 18,
+        "reconstructed_process_edge_count": 18
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -1384,6 +1432,22 @@
       "graph": "task-04.graph.json",
       "graph_hash": "d09f1f56e1addbc71dac8d760320116bb36c17d9b9ec4038d913d10c703c58bf",
       "image": "task-04.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": false,
+        "reconstructed_node_count": 17,
+        "reconstructed_process_edge_count": 17
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -1432,7 +1496,7 @@
         }
       },
       "program": "multi_constraint_route_exists",
-      "question": "Is there a directed process-piping route from IN2502 to OUT3402 that passes through E-2603 and avoids V-2606?",
+      "question": "Is there a directed process-piping route from IN-2502 to OUT-3402 that passes through E-2603 and avoids V-2606?",
       "reference_answer": false,
       "svg": "task-04.svg",
       "task_id": "candidate-0470",
@@ -1739,6 +1803,22 @@
       "graph": "task-05.graph.json",
       "graph_hash": "f4927727705ef6e174097a6969cb8708e6577c6e10c06c25f574518333695993",
       "image": "task-05.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": true,
+        "reconstructed_node_count": 18,
+        "reconstructed_process_edge_count": 18
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -1787,7 +1867,7 @@
         }
       },
       "program": "multi_constraint_route_exists",
-      "question": "Is there a directed process-piping route from IN2487 to OUT3387 that passes through E-2592 and avoids XV-2589?",
+      "question": "Is there a directed process-piping route from IN-2487 to OUT-3387 that passes through E-2592 and avoids XV-2589?",
       "reference_answer": true,
       "svg": "task-05.svg",
       "task_id": "candidate-0416",
@@ -2094,6 +2174,22 @@
       "graph": "task-06.graph.json",
       "graph_hash": "7df2e5ebf48dc742919cf595d96376f9e27c3a5c812f8550a980f28262e312f1",
       "image": "task-06.png",
+      "independent_svg_reconstruction": {
+        "answer_matches": true,
+        "complete": true,
+        "evidence": [
+          "visible SVG shape geometry",
+          "visible tag text and geometric label association",
+          "solid polyline endpoint contacts",
+          "triangular arrowhead orientation",
+          "filled junction-marker geometry"
+        ],
+        "graph_relationships_match": true,
+        "issues": [],
+        "recomputed_answer": false,
+        "reconstructed_node_count": 20,
+        "reconstructed_process_edge_count": 21
+      },
       "predictions": {
         "constant_false_v1": {
           "answer": false,
@@ -2142,7 +2238,7 @@
         }
       },
       "program": "multi_constraint_route_exists",
-      "question": "Is there a directed process-piping route from IN2471 to OUT3371 that passes through E-2571 and avoids XV-2576?",
+      "question": "Is there a directed process-piping route from IN-2471 to OUT-3371 that passes through E-2571 and avoids XV-2576?",
       "reference_answer": false,
       "svg": "task-06.svg",
       "task_id": "candidate-0316",

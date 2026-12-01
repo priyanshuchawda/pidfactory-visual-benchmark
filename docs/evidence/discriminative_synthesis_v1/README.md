@@ -12,7 +12,7 @@ uv run python scripts/build_discriminative_demo.py
 
 The script composes seven monotone series/parallel dependency expressions at four seeds each, evaluates direction-intervention states with PIDFactory's question oracle, and adds constrained-route questions on the same graphs. It forms 576 task candidates. Each candidate is scored against the typed reference oracle and the registered behavior strategies. Selection is a deterministic greedy set-cover heuristic with at most one task per intervention graph ID and a requested maximum budget of 12.
 
-Every selected graph is rendered to PNG and SVG, then checked by the existing graph, oracle, geometry, image, raster, and visual-quality validators. A selected item that fails one of those gates aborts the build. See `report.json` and `index.html`; the JSON stores the oracle and strategy predictions for internal inspection.
+Every selected graph is rendered to PNG and SVG, then checked by the existing graph, oracle, geometry, image, raster, and visual-quality validators. A separate visible-geometry parser also reconstructs labels, supported equipment glyphs, filled junctions, solid pipe endpoints, and arrow direction from the serialized SVG while ignoring all IDs and `data-*` metadata. It recomputes the supported route question from that recovered graph and requires agreement before accepting the item. A selected item that fails any gate aborts the build. See `report.json` and `index.html`; the JSON stores the oracle and strategy predictions for internal inspection.
 
 ## Pilot result
 
@@ -24,4 +24,6 @@ This is a finite algorithm check on the generated candidate pool, not an inferen
 
 The initial executable registry includes the reference oracle, direction blindness, reversed direction, ignored required entities, ignored excluded entities, ignored route constraints, first enumerated route, always-true and always-false strategies. `first_enumerated_route` is a deterministic graph-order baseline; it does not claim to model visual upper/lower branch selection.
 
-This slice does not yet implement visual-proximity, crossing-confusion, signal-as-process, hidden-evidence, or geometry-based strategy solvers. Those strategies return not-applicable until a corresponding independent visual representation exists. SVG/PNG visual reconstruction, complete answerability proofs for these tasks, and real-model evaluation remain separate work.
+This slice does not yet implement visual-proximity, crossing-confusion, signal-as-process, hidden-evidence, or geometry-based strategy solvers. Those strategies return not-applicable until a corresponding independent visual representation exists. PNG-to-graph reconstruction, complete answerability proofs for these tasks, and real-model evaluation remain separate work.
+
+The current visual reconstruction is an SVG parse-back for the controlled symbol grammar, not general P&ID OCR and not PNG-to-graph recovery. The graph is used only to map opaque question argument IDs to visible tags and to compare the recovered relationships; node positions, labels, connectivity, and direction come from SVG shape geometry and text. The parser rejects unsupported or incomplete symbols instead of silently treating them as verified.
