@@ -14,7 +14,12 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from io import BytesIO
+from itertools import pairwise
+from typing import cast
 from xml.etree import ElementTree as ET
+
+from PIL import Image
 
 from pidfactory.domain.schema import DiagramGraph, EdgeKind
 from pidfactory.oracle import QuestionSpec
@@ -65,6 +70,22 @@ class VisualGraphAudit:
     recomputed_answer: bool | int | None
     answer_matches: bool | None
     issues: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PngRasterAudit:
+    """Raster corroboration for pipe and arrow evidence located in SVG."""
+
+    image_size: tuple[int, int]
+    pipe_sample_count: int
+    pipe_sample_support: float
+    pipe_line_support: tuple[float, ...]
+    arrow_ink_counts: tuple[int, ...]
+    issues: tuple[str, ...]
+
+    @property
+    def supported(self) -> bool:
+        return not self.issues
 
 
 @dataclass(frozen=True)
@@ -350,6 +371,8 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         for center in junction_centers
     )
 
+
+
     # Greedy minimum-distance label association is deterministic. If symbols
     # compete for labels at effectively equal distances, fail closed below.
     all_pairs = sorted(
@@ -469,6 +492,131 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         ),
     )
 
+
+def verify_png_raster_support(svg_text: str, png_bytes: bytes) -> PngRasterAudit:
+    """Check that SVG-located process strokes/arrows survive in the PNG.
+
+    This samples actual raster pixels at locations derived from serialized SVG
+    geometry. It corroborates rasterization of the independently recovered SVG
+    facts; it does not OCR labels or reconstruct a graph from PNG pixels alone.
+    """
+    try:
+        root = ET.fromstring(svg_text)
+        image = Image.open(BytesIO(png_bytes)).convert("RGB")
+    except (ET.ParseError, OSError) as error:
+        raise VisualReconstructionError(f"cannot audit SVG/PNG pair: {error}") from error
+    width, height = image.size
+    view_box = root.attrib.get("viewBox", "").replace(",", " ").split()
+    if len(view_box) != 4:
+        raise VisualReconstructionError("SVG requires a four-value viewBox for PNG audit")
+    try:
+        view_x, view_y, view_width, view_height = map(float, view_box)
+    except ValueError as error:
+        raise VisualReconstructionError("SVG viewBox contains invalid numbers") from error
+    if view_width <= 0 or view_height <= 0 or width <= 0 or height <= 0:
+        raise VisualReconstructionError("SVG and PNG dimensions must be positive")
+
+    def pixel_point(point: tuple[float, float]) -> tuple[float, float]:
+        return (
+            (point[0] - view_x) * width / view_width,
+            (point[1] - view_y) * height / view_height,
+        )
+
+    pixels = image.load()
+    if pixels is None:
+        raise VisualReconstructionError("Pillow could not load PNG pixel data")
+
+    def dark_near(x: float, y: float, radius: int = 2) -> bool:
+        center_x, center_y = round(x), round(y)
+        for px in range(max(0, center_x - radius), min(width, center_x + radius + 1)):
+            for py in range(max(0, center_y - radius), min(height, center_y + radius + 1)):
+                red, green, blue = cast(tuple[int, int, int], pixels[px, py])
+                if max(red, green, blue) < 110:
+                    return True
+        return False
+
+    issues: list[str] = []
+    supported_samples = 0
+    total_samples = 0
+    line_support: list[float] = []
+    for element in root:
+        if _tag(element) != "polyline" or element.attrib.get("stroke-dasharray"):
+            continue
+        points = _points(element.attrib.get("points"))
+        if len(points) < 2:
+            continue
+        mapped = tuple(pixel_point(point) for point in points)
+        segments = tuple(pairwise(mapped))
+        segment_lengths = [math.dist(start, end) for start, end in segments]
+        path_length = sum(segment_lengths)
+        if path_length <= 24:
+            issues.append("solid process line is too short for reliable raster sampling")
+            continue
+        traversed = 0.0
+        line_supported = 0
+        line_samples = 0
+        for (start, end), length in zip(segments, segment_lengths, strict=True):
+            steps = max(1, math.ceil(length / 2.5))
+            for index in range(steps + 1):
+                distance = traversed + length * index / steps
+                if distance < 12 or path_length - distance < 12:
+                    continue
+                ratio = index / steps
+                x = start[0] + (end[0] - start[0]) * ratio
+                y = start[1] + (end[1] - start[1]) * ratio
+                present = int(dark_near(x, y))
+                total_samples += 1
+                supported_samples += present
+                line_samples += 1
+                line_supported += present
+            traversed += length
+        edge_support = line_supported / line_samples if line_samples else 0.0
+        line_support.append(edge_support)
+        if edge_support < 0.85:
+            issues.append(
+                f"PNG supports only {edge_support:.3f} of process-line {len(line_support) - 1}"
+            )
+    support = supported_samples / total_samples if total_samples else 0.0
+    if not total_samples:
+        issues.append("no raster-sampleable solid process line was found")
+    elif support < 0.85:
+        issues.append(f"PNG supports only {support:.3f} of sampled process-line locations")
+
+    arrow_counts: list[int] = []
+    for element in root:
+        if _tag(element) != "polygon":
+            continue
+        points = _points(element.attrib.get("points"))
+        if len(points) != 3:
+            continue
+        xs, ys = [point[0] for point in points], [point[1] for point in points]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) > 16:
+            continue
+        mapped_arrow = [pixel_point(point) for point in points]
+        min_x = max(0, math.floor(min(point[0] for point in mapped_arrow) - 2))
+        max_x = min(width, math.ceil(max(point[0] for point in mapped_arrow) + 3))
+        min_y = max(0, math.floor(min(point[1] for point in mapped_arrow) - 2))
+        max_y = min(height, math.ceil(max(point[1] for point in mapped_arrow) + 3))
+        count = sum(
+            1
+            for px in range(min_x, max_x)
+            for py in range(min_y, max_y)
+            if max(cast(tuple[int, int, int], pixels[px, py])) < 110
+        )
+        arrow_counts.append(count)
+        if count < 3:
+            issues.append("a visible SVG arrowhead has insufficient corresponding PNG ink")
+    if not arrow_counts:
+        issues.append("no supported process arrowheads were found for raster audit")
+
+    return PngRasterAudit(
+        (width, height),
+        total_samples,
+        support,
+        tuple(line_support),
+        tuple(arrow_counts),
+        tuple(sorted(issues)),
+    )
 
 _VISIBLE_ROUTE_PROGRAMS = frozenset(
     {

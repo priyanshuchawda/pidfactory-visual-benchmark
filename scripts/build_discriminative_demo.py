@@ -30,7 +30,10 @@ from pidfactory.domain.schema import ComponentType
 from pidfactory.oracle import QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle, oracle_family
 from pidfactory.pipeline import render_graph, validate_artifacts
-from pidfactory.visual_reconstruction import verify_svg_process_graph
+from pidfactory.visual_reconstruction import (
+    verify_png_raster_support,
+    verify_svg_process_graph,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/evidence/discriminative_synthesis_v1"
@@ -205,6 +208,12 @@ def main() -> None:
                 f"selected candidate {task_id} failed independent SVG reconstruction: "
                 f"{visual_audit.issues}"
             )
+        raster_audit = verify_png_raster_support(artifacts.svg_text, artifacts.png_bytes)
+        if not raster_audit.supported:
+            raise RuntimeError(
+                f"selected candidate {task_id} failed PNG raster corroboration: "
+                f"{raster_audit.issues}"
+            )
         stem = f"task-{number:02d}"
         (OUTPUT / f"{stem}.png").write_bytes(artifacts.png_bytes)
         (OUTPUT / f"{stem}.svg").write_text(artifacts.svg_text, encoding="utf-8")
@@ -241,6 +250,14 @@ def main() -> None:
                 "reconstructed_process_edge_count": len(visual_audit.reconstruction.process_edges),
                 "issues": list(visual_audit.issues),
                 "evidence": list(visual_audit.reconstruction.evidence),
+                "png_raster": {
+                    "image_size": list(raster_audit.image_size),
+                    "pipe_sample_count": raster_audit.pipe_sample_count,
+                    "pipe_sample_support": raster_audit.pipe_sample_support,
+                    "pipe_line_support": list(raster_audit.pipe_line_support),
+                    "arrow_ink_counts": list(raster_audit.arrow_ink_counts),
+                    "issues": list(raster_audit.issues),
+                },
             },
             "image": f"{stem}.png",
             "svg": f"{stem}.svg",

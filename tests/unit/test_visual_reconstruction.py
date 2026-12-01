@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import random
+from io import BytesIO
+from itertools import pairwise
 from xml.etree import ElementTree as ET
+
+from PIL import Image, ImageDraw
 
 from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
 from pidfactory.domain.patterns import build_crossing
 from pidfactory.pipeline import render_graph
 from pidfactory.visual_reconstruction import (
+    verify_png_raster_support,
     verify_svg_process_graph,
 )
 
@@ -111,6 +116,69 @@ def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:
     }
 
 
+def test_png_raster_pixels_support_reconstructed_pipes_and_arrows() -> None:
+    graph, _, _ = _rendered_case()
+    rendered = render_graph(
+        graph,
+        svg_width=1200,
+        svg_height=800,
+        font_size=16,
+        png_width=1400,
+        png_height=920,
+    )
+
+    audit = verify_png_raster_support(rendered.svg_text, rendered.png_bytes)
+
+    assert audit.supported, audit.issues
+    assert audit.pipe_sample_count > 100
+    assert audit.pipe_sample_support > 0.98
+    assert len(audit.pipe_line_support) == sum(
+        element.tag.rsplit("}", 1)[-1] == "polyline"
+        and not element.attrib.get("stroke-dasharray")
+        for element in ET.fromstring(rendered.svg_text)
+    )
+    assert all(count >= 3 for count in audit.arrow_ink_counts)
+
+
+def test_erased_png_process_line_fails_raster_corroboration() -> None:
+    graph, _, _ = _rendered_case()
+    rendered = render_graph(
+        graph,
+        svg_width=1200,
+        svg_height=800,
+        font_size=16,
+        png_width=1400,
+        png_height=920,
+    )
+    root = ET.fromstring(rendered.svg_text)
+    line = next(
+        element
+        for element in root
+        if element.tag.rsplit("}", 1)[-1] == "polyline"
+        and not element.attrib.get("stroke-dasharray")
+    )
+    points = [tuple(map(float, pair.split(","))) for pair in line.attrib["points"].split()]
+    view_x, view_y, view_width, view_height = map(
+        float, root.attrib["viewBox"].replace(",", " ").split()
+    )
+    image = Image.open(BytesIO(rendered.png_bytes)).convert("RGB")
+    raster_points = [
+        (
+            round((x - view_x) * image.width / view_width),
+            round((y - view_y) * image.height / view_height),
+        )
+        for x, y in points
+    ]
+    draw = ImageDraw.Draw(image)
+    for start, end in pairwise(raster_points):
+        draw.line((start, end), fill="white", width=12)
+    mutated = BytesIO()
+    image.save(mutated, format="PNG")
+
+    audit = verify_png_raster_support(rendered.svg_text, mutated.getvalue())
+
+    assert not audit.supported
+    assert any("process-line" in issue for issue in audit.issues)
 def test_reversed_visible_arrow_is_rejected_by_relationship_and_answer_check() -> None:
     graph, question, svg = _rendered_case()
 
