@@ -13,6 +13,7 @@ from pidfactory.family_package import (
     export_intervention_family_packages,
     verify_intervention_family_package,
 )
+from pidfactory.fingerprint_eval import score_exported_family_predictions
 
 
 def _source_tree(root) -> None:
@@ -130,3 +131,44 @@ def test_owner_key_must_be_outside_model_package_and_never_overwritten(tmp_path)
     existing_key.write_text("{}", encoding="utf-8")
     with pytest.raises(ValidationError, match="Refusing to overwrite"):
         export_intervention_family_packages(source, tmp_path / "package", existing_key)
+
+
+def test_serialized_prediction_scoring_uses_owner_key_and_preserves_missing_states(
+    tmp_path,
+) -> None:
+    source = tmp_path / "source"
+    _source_tree(source)
+    key_path = tmp_path / "owner-key.json"
+    export_intervention_family_packages(
+        source,
+        tmp_path / "package",
+        key_path,
+        id_salt=b"test-only-id-salt",
+        shuffle_seed=4,
+    )
+    owner_key = json.loads(key_path.read_text(encoding="utf-8"))
+    keyed_rows = [
+        item for item in owner_key["packages"] if item["input_condition"] == "question_only"
+    ]
+    predictions = [
+        {"request_id": item["request_id"], "status": "ok", "answer": item["answer"]}
+        for item in keyed_rows
+    ]
+    exact = score_exported_family_predictions(
+        key_path, predictions, input_condition="question_only"
+    )
+    assert exact["assigned_item_accuracy"] == 1.0
+    assert exact["family_reports"]["private-family-name"]["complete_family_correct"] is True
+
+    incomplete = score_exported_family_predictions(
+        key_path, predictions[:1], input_condition="question_only"
+    )
+    family = incomplete["family_reports"]["private-family-name"]
+    assert family["status_counts"]["not_run"] == 1
+    assert family["complete_family_correct"] is False
+    assert incomplete["assigned_item_accuracy"] == 0.5
+
+    with pytest.raises(ValueError, match="duplicate prediction"):
+        score_exported_family_predictions(
+            key_path, predictions + predictions[:1], input_condition="question_only"
+        )

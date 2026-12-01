@@ -2,14 +2,46 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
-from typing import Literal
-
-from pidfactory.domain.interventions import ReachabilityInterventionFamily
+from pathlib import Path
+from typing import Literal, Protocol, cast
 
 PredictionStatus = Literal["ok", "abstain", "invalid_response", "request_error", "not_run"]
+
+
+class _ScorableVariant(Protocol):
+    @property
+    def state(self) -> tuple[bool, ...]: ...
+
+    @property
+    def expected_answer(self) -> bool: ...
+
+
+class _ScorableFamily(Protocol):
+    @property
+    def variable_edge_ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def variable_names(self) -> tuple[str, ...]: ...
+
+    @property
+    def variants(self) -> Sequence[_ScorableVariant]: ...
+
+
+@dataclass(frozen=True)
+class _ExpectedVariant:
+    state: tuple[bool, ...]
+    expected_answer: bool
+
+
+@dataclass(frozen=True)
+class _ExpectedFamily:
+    variable_edge_ids: tuple[str, ...]
+    variable_names: tuple[str, ...]
+    variants: tuple[_ExpectedVariant, ...]
 
 
 @dataclass(frozen=True)
@@ -26,16 +58,18 @@ class FamilyPrediction:
             raise ValueError("non-ok predictions must not contain a normalized answer")
 
 
-def _expected_by_state(family: ReachabilityInterventionFamily) -> dict[tuple[bool, ...], bool]:
+def _expected_by_state(family: _ScorableFamily) -> dict[tuple[bool, ...], bool]:
     expected = {variant.state: variant.expected_answer for variant in family.variants}
     variable_count = len(family.variable_edge_ids)
     complete_states = set(product((False, True), repeat=variable_count))
     if len(expected) != len(family.variants) or set(expected) != complete_states:
-        raise ValueError("behavioral scoring requires one oracle answer for every feasible binary state")
+        raise ValueError(
+            "behavioral scoring requires one oracle answer for every feasible binary state"
+        )
     return expected
 
 
-def heuristic_baselines(family: ReachabilityInterventionFamily) -> dict[str, dict[str, object]]:
+def heuristic_baselines(family: _ScorableFamily) -> dict[str, dict[str, object]]:
     """Score simple state-only strategies against the family oracle mapping."""
     expected = _expected_by_state(family)
     states = tuple(expected)
@@ -48,10 +82,12 @@ def heuristic_baselines(family: ReachabilityInterventionFamily) -> dict[str, dic
         "majority_answer": {state: majority_answer for state in states},
     }
     for variable_index in range(variable_count):
-        name = family.variable_names[variable_index] if family.variable_names else chr(65 + variable_index)
-        strategies[f"inspect_{name}_only"] = {
-            state: state[variable_index] for state in states
-        }
+        name = (
+            family.variable_names[variable_index]
+            if family.variable_names
+            else chr(65 + variable_index)
+        )
+        strategies[f"inspect_{name}_only"] = {state: state[variable_index] for state in states}
     for threshold in range(1, variable_count + 1):
         strategies[f"forward_count_at_least_{threshold}"] = {
             state: sum(state) >= threshold for state in states
@@ -68,7 +104,7 @@ def heuristic_baselines(family: ReachabilityInterventionFamily) -> dict[str, dic
 
 
 def score_intervention_family(
-    family: ReachabilityInterventionFamily,
+    family: _ScorableFamily,
     predictions: Mapping[tuple[bool, ...], FamilyPrediction],
 ) -> dict[str, object]:
     """Score item results and matched intervention behavior for one family.
@@ -85,11 +121,12 @@ def score_intervention_family(
         normalized[state] = predictions.get(state, FamilyPrediction(None, "not_run"))
     extra_states = set(predictions) - set(expected)
     if extra_states:
-        raise ValueError(f"predictions include undeclared intervention states: {sorted(extra_states)}")
+        raise ValueError(
+            f"predictions include undeclared intervention states: {sorted(extra_states)}"
+        )
 
     is_correct = {
-        state: normalized[state].status == "ok"
-        and normalized[state].answer is expected[state]
+        state: normalized[state].status == "ok" and normalized[state].answer is expected[state]
         for state in states
     }
     answered = [item for item in normalized.values() if item.status == "ok"]
@@ -211,9 +248,7 @@ def score_intervention_family(
     }
 
 
-def _baseline_vector(
-    name: str, family: ReachabilityInterventionFamily
-) -> tuple[bool, ...]:
+def _baseline_vector(name: str, family: _ScorableFamily) -> tuple[bool, ...]:
     """Return a baseline's predictions in the family's declared state order."""
     variable_count = len(family.variable_edge_ids)
     expected = _expected_by_state(family)
@@ -228,7 +263,11 @@ def _baseline_vector(
         return tuple(True for _ in states)
     if name.startswith("inspect_") and name.endswith("_only"):
         variable_name = name.removeprefix("inspect_").removesuffix("_only")
-        index = family.variable_names.index(variable_name) if family.variable_names else ord(variable_name) - 65
+        index = (
+            family.variable_names.index(variable_name)
+            if family.variable_names
+            else ord(variable_name) - 65
+        )
         return tuple(state[index] for state in states)
     if name.startswith("forward_count_at_least_"):
         threshold = int(name.rsplit("_", maxsplit=1)[1])
@@ -236,3 +275,94 @@ def _baseline_vector(
             raise ValueError(f"invalid direction-count heuristic {name}")
         return tuple(sum(state) >= threshold for state in states)
     raise ValueError(f"unknown heuristic baseline {name}")
+
+
+def score_exported_family_predictions(
+    owner_key_path: Path,
+    prediction_records: Iterable[Mapping[str, object]],
+    *,
+    input_condition: str,
+) -> dict[str, object]:
+    """Score normalized responses from a frozen package using its separate owner key.
+
+    Prediction records have ``request_id``, ``status`` and, only for status ``ok``,
+    ``answer``. Missing IDs remain ``not_run``. The owner key must never be exported to a
+    model-facing runtime.
+    """
+    owner_key = json.loads(owner_key_path.read_text(encoding="utf-8"))
+    keyed = [
+        record for record in owner_key["packages"] if record["input_condition"] == input_condition
+    ]
+    if not keyed:
+        raise ValueError(f"owner key has no records for condition {input_condition!r}")
+    id_to_key = {str(record["request_id"]): record for record in keyed}
+    if len(id_to_key) != len(keyed):
+        raise ValueError("owner key contains duplicate request IDs for the selected condition")
+
+    parsed: dict[str, FamilyPrediction] = {}
+    valid_statuses = {"ok", "abstain", "invalid_response", "request_error"}
+    for record in prediction_records:
+        request_id = record.get("request_id")
+        if not isinstance(request_id, str) or request_id not in id_to_key:
+            raise ValueError(f"prediction has unknown request ID: {request_id!r}")
+        if request_id in parsed:
+            raise ValueError(f"duplicate prediction for request ID {request_id!r}")
+        status = record.get("status")
+        if not isinstance(status, str) or status not in valid_statuses:
+            raise ValueError(f"unsupported prediction status for {request_id}: {status!r}")
+        answer = record.get("answer") if status == "ok" else None
+        if status == "ok" and not isinstance(answer, bool):
+            raise ValueError(f"ok prediction for {request_id} must contain a Boolean answer")
+        parsed[request_id] = FamilyPrediction(answer, status)  # type: ignore[arg-type]
+
+    grouped: dict[str, list[Mapping[str, object]]] = {}
+    for key_record in keyed:
+        grouped.setdefault(str(key_record["family_id"]), []).append(key_record)
+    family_reports: dict[str, dict[str, object]] = {}
+    total_items = total_correct = 0
+    for family_id, family_rows in sorted(grouped.items()):
+        first_state = family_rows[0]["state"]
+        if not isinstance(first_state, Mapping):
+            raise ValueError(f"missing state mapping in family {family_id}")
+        variable_names = tuple(str(name) for name in first_state)
+        states: dict[tuple[bool, ...], bool] = {}
+        family_predictions: dict[tuple[bool, ...], FamilyPrediction] = {}
+        for key_record in family_rows:
+            raw_state = key_record["state"]
+            if not isinstance(raw_state, dict) or tuple(raw_state) != variable_names:
+                raise ValueError(f"inconsistent state schema in family {family_id}")
+            state = tuple(raw_state[name] for name in variable_names)
+            if any(not isinstance(value, bool) for value in state):
+                raise ValueError(f"non-Boolean intervention state in family {family_id}")
+            state = tuple(bool(value) for value in state)
+            if state in states:
+                raise ValueError(f"duplicate state {state} in family {family_id}")
+            answer = key_record["answer"]
+            if not isinstance(answer, bool):
+                raise ValueError(f"non-Boolean reference answer in family {family_id}")
+            states[state] = answer
+            family_predictions[state] = parsed.get(
+                str(key_record["request_id"]), FamilyPrediction(None, "not_run")
+            )
+        expected_family = _ExpectedFamily(
+            variable_edge_ids=tuple(f"variable_{name}" for name in variable_names),
+            variable_names=variable_names,
+            variants=tuple(
+                _ExpectedVariant(state=state, expected_answer=answer)
+                for state, answer in states.items()
+            ),
+        )
+        family_report = score_intervention_family(expected_family, family_predictions)
+        family_reports[family_id] = family_report
+        total_items += cast(int, family_report["assigned_items"])
+        total_correct += cast(int, family_report["correct_items"])
+    return {
+        "input_condition": input_condition,
+        "family_count": len(family_reports),
+        "assigned_items": total_items,
+        "correct_items": total_correct,
+        "assigned_item_accuracy": total_correct / total_items if total_items else None,
+        "family_reports": family_reports,
+        "prediction_record_count": len(parsed),
+        "unanswered_records": total_items - len(parsed),
+    }

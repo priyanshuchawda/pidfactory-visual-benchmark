@@ -38,6 +38,24 @@ Transformers are unavailable. This establishes that inference could not be run l
 does not establish whether an external Kaggle or Colab account has an available accelerator.
 No model weights were downloaded and no paid service was started.
 
+Normalized provider outputs can be scored locally after export. Each JSONL row must contain the
+opaque `request_id`, a `status` (`ok`, `abstain`, `invalid_response`, or `request_error`), and a
+Boolean `answer` only when status is `ok`. Missing request IDs are retained as `not_run`.
+The scorer joins these records to the private owner key and reports item accuracy, exact
+dependency-pattern agreement, full-family success, variable-specific pivotal/invariant behavior,
+and closest simple heuristics. It rejects duplicate or unknown IDs. Never send the owner key to a
+model or cloud inference runtime.
+
+Example local scoring command after exporting normalized predictions:
+
+```bash
+uv run python scripts/score_family_predictions.py \
+  --owner-key runs/family_inference_inputs_v1_owner_key.json \
+  --predictions runs/model_predictions/image_question.jsonl \
+  --condition image_question \
+  --out runs/scored/image_question.json
+```
+
 This dataset is developmental and has not received independent answerability review.
 
 Package manifest hashes:
