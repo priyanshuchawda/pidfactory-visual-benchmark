@@ -111,3 +111,37 @@ def test_label_moved_onto_unrelated_process_route_is_detected(
     assert "label_pipe_occlusion" in {
         item.code for item in quality.violations if item.severity.value == "fatal"
     }
+
+
+def test_label_moved_onto_direction_arrow_is_detected(rendered_case: RenderedCase) -> None:
+    root = ET.fromstring(rendered_case.artifacts.svg_text)
+    labels = [item for item in root.iter() if item.get("data-role") == "label"]
+    arrows = [item for item in root.iter() if item.get("data-role") == "arrow"]
+    assert labels and arrows
+    arrow_points = [
+        [
+            tuple(float(value) for value in pair.split(","))
+            for pair in arrow.get("points", "").split()
+        ]
+        for arrow in arrows
+    ]
+    horizontal = next(
+        points
+        for points in arrow_points
+        if len(points) == 3
+        and abs((points[1][0] + points[2][0]) / 2 - points[0][0])
+        > abs((points[1][1] + points[2][1]) / 2 - points[0][1])
+    )
+    tip = horizontal[0]
+    base_x = (horizontal[1][0] + horizontal[2][0]) / 2
+    base_y = (horizontal[1][1] + horizontal[2][1]) / 2
+    center_x = (tip[0] + base_x) / 2
+    center_y = (tip[1] + base_y) / 2
+    lateral_y = 1 if horizontal[1][1] >= horizontal[2][1] else -1
+    unrelated_label = labels[-1]
+    unrelated_label.set("x", f"{center_x:g}")
+    unrelated_label.set("y", f"{center_y + lateral_y * 13:g}")
+    mutated = ET.tostring(root, encoding="unicode")
+    report = _raster_report(rendered_case, mutated)
+    assert not report.ok
+    assert report.overlap_pixels > 0

@@ -213,8 +213,9 @@ def _record(
     rewrite_index: int,
     parameters: dict[str, object],
     preconditions: Sequence[str],
-    assumptions: Sequence[str],
+    assumptions: Sequence[str] | str,
 ) -> RewriteRecord:
+    normalized_assumptions = (assumptions,) if isinstance(assumptions, str) else tuple(assumptions)
     return RewriteRecord(
         operator=operator,
         seed=seed,
@@ -224,7 +225,7 @@ def _record(
         source_graph_hash=semantic_graph_hash(graph),
         destination_graph_hash=semantic_graph_hash(graph),
         precondition_checks=tuple(preconditions),
-        engineering_assumptions=tuple(assumptions),
+        engineering_assumptions=normalized_assumptions,
     )
 
 
@@ -322,7 +323,7 @@ def _base_record(
     rewrite_index: int,
     parameters: dict[str, object],
     preconditions: Sequence[str],
-    assumptions: Sequence[str],
+    assumptions: Sequence[str] | str,
 ) -> RewriteRecord:
     return _record(
         graph=graph,
@@ -903,8 +904,31 @@ def insert_valve_bypass(
     merge_id = _new_id(used, "JWRWM")
     main_valve_id = _new_id(used, "XVRWM")
     bypass_valve_id = _new_id(used, "XVRWB")
-    tee_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}a"
-    merge_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}b"
+    if graph.metadata.get("marker_label_scheme") == "diagnostic_neutral_v1":
+        used_tags = {junction.tag for junction in graph.junctions}
+
+        def marker_tag(role: str) -> str:
+            suffix = (
+                1000
+                + int(
+                    canonical_hash([seed, attempt_index, rewrite_index, role, "junction-label"])[
+                        :12
+                    ],
+                    16,
+                )
+                % 9000
+            )
+            while f"M-{suffix}" in used_tags:
+                suffix = 1000 + (suffix - 999) % 9000
+            value = f"M-{suffix}"
+            used_tags.add(value)
+            return value
+
+        tee_tag = marker_tag("tee")
+        merge_tag = marker_tag("merge")
+    else:
+        tee_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}a"
+        merge_tag = f"JW-RW{_tag_suffix(seed, attempt_index, rewrite_index)}b"
     main_tag = f"XV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}m"
     bypass_tag = f"XV-RW{_tag_suffix(seed, attempt_index, rewrite_index)}p"
     junctions = (

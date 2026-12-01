@@ -8,7 +8,9 @@ used as an answer source.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from enum import StrEnum
+from functools import partial
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -38,6 +40,7 @@ class AnswerType(StrEnum):
     BOOLEAN = "boolean"
     INTEGER = "integer"
     TAG = "tag"
+    TAG_SEQUENCE = "tag_sequence"
 
 
 ScalarAnswer = bool | int | str
@@ -216,12 +219,14 @@ def make_tag(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     )
 
 
-def make_direct(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+def make_direct(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
     """Generate a directly-connected question (positive or negative)."""
     components = sorted(graph.components, key=lambda item: item.id)
     if len(components) < 2:
         return None
-    want_positive = rng.random() < 0.5
+    want_positive = target_answer if target_answer is not None else rng.random() < 0.5
     pipes = [
         connection for connection in graph.connections if connection.kind is EdgeKind.PROCESS_PIPE
     ]
@@ -235,7 +240,9 @@ def make_direct(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
         if graph.endpoint_owner_id(connection.source) in graph.component_map()
         and graph.endpoint_owner_id(connection.target) in graph.component_map()
     ]
-    if want_positive and positive_pairs:
+    if want_positive and not positive_pairs:
+        return None
+    if want_positive:
         source_id, target_id, edge_id = rng.choice(positive_pairs)
         answer = True
         solution = (
@@ -279,13 +286,15 @@ def make_direct(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     )
 
 
-def make_path(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+def make_path(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
     """Generate a directed process-reachability question."""
     inlets = _components_of(graph, ComponentType.INLET)
     outlets = _components_of(graph, ComponentType.OUTLET)
     if not inlets or not outlets:
         return None
-    want_positive = rng.random() < 0.5
+    want_positive = target_answer if target_answer is not None else rng.random() < 0.5
     if want_positive:
         source = rng.choice(inlets)
         targets = [outlet for outlet in outlets if reachable(graph, source.id, outlet.id)]
@@ -362,7 +371,215 @@ def make_shortest_route_length(graph: DiagramGraph, rng: random.Random) -> Quest
     )
 
 
-def make_bypass(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+def _route_pairs(
+    graph: DiagramGraph,
+) -> list[tuple[Component, Component, list[tuple[list[str], list[str]]]]]:
+    """Return small bounded inlet/outlet route sets for question construction."""
+    routes: list[tuple[Component, Component, list[tuple[list[str], list[str]]]]] = []
+    for source in _components_of(graph, ComponentType.INLET):
+        for target in _components_of(graph, ComponentType.OUTLET):
+            candidates = enumerate_process_paths(graph, source.id, target.id, max_paths=65)
+            if candidates and len(candidates) < 65:
+                routes.append((source, target, candidates))
+    return routes
+
+
+def make_required_avoiding(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
+    """Ask for a directed process route that requires one item and avoids another."""
+    candidates: list[
+        tuple[
+            Component,
+            Component,
+            Component,
+            Component,
+            bool,
+            list[tuple[list[str], list[str]]],
+        ]
+    ] = []
+    for source, target, routes in _route_pairs(graph):
+        for required in graph.components:
+            if required.type in {ComponentType.INLET, ComponentType.OUTLET}:
+                continue
+            for excluded in graph.components:
+                if excluded.id == required.id or excluded.type in {
+                    ComponentType.INLET,
+                    ComponentType.OUTLET,
+                }:
+                    continue
+                if not any(required.id in route[0] for route in routes):
+                    continue
+                result = any(
+                    required.id in route[0] and excluded.id not in route[0] for route in routes
+                )
+                if target_answer is not None and result is not target_answer:
+                    continue
+                candidates.append((source, target, required, excluded, result, routes))
+    if not candidates:
+        return None
+    source, target, required, excluded, answer, routes = rng.choice(candidates)
+    node_ids = tuple(sorted({node for route in routes for node in route[0]}))
+    edge_ids = tuple(sorted({edge for route in routes for edge in route[1]}))
+    return _spec(
+        family=QuestionFamily.BRANCH,
+        prompt=(
+            f"Is there a directed process-piping route from {source.tag} to {target.tag} "
+            f"that passes through {required.tag} and avoids {excluded.tag}?"
+        ),
+        answer=answer,
+        answer_type=AnswerType.BOOLEAN,
+        solution=(
+            f"Among the depicted directed routes, one {'does' if answer else 'does not'} "
+            f"include {required.tag} while excluding {excluded.tag}."
+        ),
+        program="reachable_requiring_avoiding",
+        arguments={
+            "source_id": source.id,
+            "target_id": target.id,
+            "required_id": required.id,
+            "avoid_id": excluded.id,
+        },
+        component_ids=(*node_ids, required.id, excluded.id),
+        edge_ids=edge_ids,
+        difficulty=_difficulty(graph, hops=max(len(route[1]) for route in routes)),
+    )
+
+
+def make_component_on_all_routes(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
+    """Ask whether a specified component occurs on every depicted route."""
+    candidates: list[
+        tuple[Component, Component, Component, bool, list[tuple[list[str], list[str]]]]
+    ]
+    candidates = []
+    for source, target, routes in _route_pairs(graph):
+        for component in graph.components:
+            if component.type in {ComponentType.INLET, ComponentType.OUTLET}:
+                continue
+            if not any(component.id in route[0] for route in routes):
+                continue
+            answer = all(component.id in route[0] for route in routes)
+            if target_answer is None or answer is target_answer:
+                candidates.append((source, target, component, answer, routes))
+    if not candidates:
+        return None
+    source, target, component, answer, routes = rng.choice(candidates)
+    return _spec(
+        family=QuestionFamily.BRANCH,
+        prompt=(
+            f"Does every directed process-piping route from {source.tag} to {target.tag} "
+            f"pass through {component.tag}?"
+        ),
+        answer=answer,
+        answer_type=AnswerType.BOOLEAN,
+        solution=(
+            f"{component.tag} {'appears on every' if answer else 'is absent from at least one'} "
+            f"of the {len(routes)} depicted directed routes."
+        ),
+        program="component_on_every_process_route",
+        arguments={"source_id": source.id, "target_id": target.id, "component_id": component.id},
+        component_ids=tuple(sorted({node for route in routes for node in route[0]})),
+        edge_ids=tuple(sorted({edge for route in routes for edge in route[1]})),
+        difficulty=_difficulty(graph, hops=max(len(route[1]) for route in routes)),
+    )
+
+
+def make_unique_route_type_count(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+    """Count a component type on a unique directed inlet-to-outlet route."""
+    candidates = [
+        (source, target, routes[0])
+        for source, target, routes in _route_pairs(graph)
+        if len(routes) == 1
+    ]
+    if not candidates:
+        return None
+    source, target, route = rng.choice(candidates)
+    component_types = [
+        ComponentType.PUMP,
+        ComponentType.VALVE,
+        ComponentType.VESSEL,
+        ComponentType.EXCHANGER,
+        ComponentType.CONTROL_VALVE,
+    ]
+    available = [
+        component_type
+        for component_type in component_types
+        if any(
+            node in graph.component_map() and graph.component_map()[node].type is component_type
+            for node in route[0]
+        )
+    ]
+    if not available:
+        return None
+    component_type = rng.choice(available)
+    count = sum(
+        1
+        for node in route[0]
+        if node in graph.component_map() and graph.component_map()[node].type is component_type
+    )
+    label = component_type.value.replace("_", " ")
+    return _spec(
+        family=QuestionFamily.PATH,
+        prompt=(
+            f"On the unique directed process-piping route from {source.tag} to {target.tag}, "
+            f"how many {label} components are encountered? Give an integer."
+        ),
+        answer=count,
+        answer_type=AnswerType.INTEGER,
+        solution=f"The unique route contains {count} {label} component(s).",
+        program="count_type_on_unique_process_route",
+        arguments={
+            "source_id": source.id,
+            "target_id": target.id,
+            "component_type": component_type.value,
+        },
+        component_ids=tuple(route[0]),
+        edge_ids=tuple(route[1]),
+        difficulty=_difficulty(graph, hops=len(route[1])),
+    )
+
+
+def make_unique_route_sequence(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+    """Return the ordered equipment tags on a unique directed process route."""
+    candidates = [
+        (source, target, routes[0])
+        for source, target, routes in _route_pairs(graph)
+        if len(routes) == 1
+    ]
+    if not candidates:
+        return None
+    source, target, route = rng.choice(candidates)
+    tags = [
+        graph.component_map()[node].tag
+        for node in route[0]
+        if node in graph.component_map()
+        and graph.component_map()[node].type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    if not tags:
+        return None
+    sequence = " > ".join(tags)
+    return _spec(
+        family=QuestionFamily.PATH,
+        prompt=(
+            f"List the equipment tags in order along the unique directed process-piping route "
+            f"from {source.tag} to {target.tag}. Separate tags with ' > '."
+        ),
+        answer=sequence,
+        answer_type=AnswerType.TAG_SEQUENCE,
+        solution=f"Reading the unique route in arrow direction gives {sequence}.",
+        program="ordered_equipment_on_unique_process_route",
+        arguments={"source_id": source.id, "target_id": target.id},
+        component_ids=tuple(route[0]),
+        edge_ids=tuple(route[1]),
+        difficulty=_difficulty(graph, hops=len(route[1])),
+    )
+
+
+def make_bypass(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
     """Generate a route-avoidance question for split/bypass patterns."""
     junctions = sorted(graph.junctions, key=lambda item: item.id)
     inlets = _components_of(graph, ComponentType.INLET)
@@ -389,10 +606,15 @@ def make_bypass(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
         return None
     true_cases = [item for item in avoid_candidates if item[2]]
     false_cases = [item for item in avoid_candidates if not item[2]]
-    want_positive = rng.random() < 0.5
-    pool = true_cases if want_positive and true_cases else false_cases
-    if not pool:
-        pool = true_cases or false_cases
+    want_positive = target_answer if target_answer is not None else rng.random() < 0.5
+    if target_answer is not None:
+        pool = true_cases if target_answer else false_cases
+        if not pool:
+            return None
+    else:
+        pool = true_cases if want_positive and true_cases else false_cases
+        if not pool:
+            pool = true_cases or false_cases
     avoid_id, avoid_tag, can_avoid = rng.choice(pool)
     if reachable(graph, source.id, target.id, avoid={avoid_id}) != reachable_by_enumeration(
         graph, source.id, target.id, avoid={avoid_id}
@@ -443,7 +665,9 @@ def make_branch(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     )
 
 
-def make_branch_route_comparison(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+def make_branch_route_comparison(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
     """Compare segment counts for two unique routes between a split and merge."""
     split_merge_pairs = [
         (split, merge)
@@ -463,7 +687,18 @@ def make_branch_route_comparison(graph: DiagramGraph, rng: random.Random) -> Que
         second_only = branch_components[1] - branch_components[0]
         if not first_only or not second_only or len(routes[0][1]) == len(routes[1][1]):
             continue
-        route_a_index = rng.choice((0, 1))
+        valid_a_indices = [
+            index
+            for index in (0, 1)
+            if (len(routes[index][1]) > len(routes[1 - index][1])) == target_answer
+        ]
+        route_a_index = (
+            rng.choice(valid_a_indices)
+            if target_answer is not None and valid_a_indices
+            else rng.choice((0, 1))
+        )
+        if target_answer is not None and not valid_a_indices:
+            continue
         route_b_index = 1 - route_a_index
         ids_a = sorted(branch_components[route_a_index] - branch_components[route_b_index])
         ids_b = sorted(branch_components[route_b_index] - branch_components[route_a_index])
@@ -581,7 +816,9 @@ def make_control(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None
     )
 
 
-def make_crossing(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
+def make_crossing(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
     """Generate a connected-vs-crossing question using an explicit marker."""
     raw_crossings = graph.metadata.get("crossing_ids", [])
     crossing_ids = (
@@ -589,7 +826,7 @@ def make_crossing(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | Non
         if isinstance(raw_crossings, list)
         else []
     )
-    if crossing_ids:
+    if crossing_ids and target_answer is not True:
         marker = rng.choice(crossing_ids)
         answer = False
         solution = (
@@ -604,13 +841,14 @@ def make_crossing(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | Non
             solution=solution,
             program="marker_has_junction",
             arguments={"marker_id": marker},
+            component_ids=(marker,),
             difficulty=_difficulty(graph, crossings=1),
         )
-    if graph.junctions:
+    if graph.junctions and target_answer is not False:
         junction = rng.choice(sorted(graph.junctions, key=lambda item: item.id))
         return _spec(
             family=QuestionFamily.CROSSING,
-            prompt=f"Do the process lines connect at marker {junction.tag}?",
+            prompt=f"Are the two process lines connected at marker {junction.tag}?",
             answer=True,
             answer_type=AnswerType.BOOLEAN,
             solution=f"{junction.tag} is an explicit filled-dot process junction.",
@@ -643,6 +881,8 @@ def generate_question(
     sample_index: int,
     preferred_family: QuestionFamily | None = None,
     grammar_profile: str = "legacy_v1",
+    target_boolean_answers: dict[QuestionFamily, bool] | None = None,
+    allowed_programs: tuple[str, ...] | None = None,
 ) -> QuestionSpec | None:
     """Select an applicable family, trying *preferred_family* first when given.
 
@@ -659,24 +899,65 @@ def generate_question(
         generator = GENERATORS.get(family)
         if generator is None:
             continue
-        if grammar_profile == "expanded_v2" and family is QuestionFamily.PATH:
-            candidates = [make_shortest_route_length, make_path]
-            rng.shuffle(candidates)
-            for candidate in candidates:
+        if grammar_profile in {"expanded_v2", "diagnostic_v3"} and family is QuestionFamily.PATH:
+            target_answer = (target_boolean_answers or {}).get(family)
+            path_candidates: list[Callable[[DiagramGraph, random.Random], QuestionSpec | None]] = []
+            if allowed_programs is None or "shortest_process_route_length" in allowed_programs:
+                path_candidates.append(make_shortest_route_length)
+            if allowed_programs is None or "reachable_process" in allowed_programs:
+                path_candidates.append(partial(make_path, target_answer=target_answer))
+            if allowed_programs is None or "count_type_on_unique_process_route" in allowed_programs:
+                path_candidates.append(make_unique_route_type_count)
+            if (
+                allowed_programs is None
+                or "ordered_equipment_on_unique_process_route" in allowed_programs
+            ):
+                path_candidates.append(make_unique_route_sequence)
+            rng.shuffle(path_candidates)
+            for candidate in path_candidates:
                 spec = candidate(graph, rng)
-                if spec is not None:
+                if spec is not None and (
+                    allowed_programs is None or spec.program in allowed_programs
+                ):
                     return spec
             continue
-        if grammar_profile == "expanded_v2" and family is QuestionFamily.BRANCH:
-            candidates = [make_branch_route_comparison, make_branch]
-            rng.shuffle(candidates)
-            for candidate in candidates:
+        if grammar_profile in {"expanded_v2", "diagnostic_v3"} and family is QuestionFamily.BRANCH:
+            target_answer = (target_boolean_answers or {}).get(family)
+            branch_candidates: list[
+                Callable[[DiagramGraph, random.Random], QuestionSpec | None]
+            ] = []
+            if allowed_programs is None or "compare_branch_route_lengths" in allowed_programs:
+                branch_candidates.append(
+                    partial(make_branch_route_comparison, target_answer=target_answer)
+                )
+            if allowed_programs is None or "outgoing_process_degree" in allowed_programs:
+                branch_candidates.append(make_branch)
+            if allowed_programs is None or "reachable_requiring_avoiding" in allowed_programs:
+                branch_candidates.append(
+                    partial(make_required_avoiding, target_answer=target_answer)
+                )
+            if allowed_programs is None or "component_on_every_process_route" in allowed_programs:
+                branch_candidates.append(
+                    partial(make_component_on_all_routes, target_answer=target_answer)
+                )
+            rng.shuffle(branch_candidates)
+            for candidate in branch_candidates:
                 spec = candidate(graph, rng)
-                if spec is not None:
+                if spec is not None and (
+                    allowed_programs is None or spec.program in allowed_programs
+                ):
                     return spec
             continue
-        spec = generator(graph, rng)
-        if spec is not None:
+        target_answer = (target_boolean_answers or {}).get(family)
+        if target_answer is not None and family is QuestionFamily.DIRECT:
+            spec = make_direct(graph, rng, target_answer=target_answer)
+        elif target_answer is not None and family is QuestionFamily.BYPASS:
+            spec = make_bypass(graph, rng, target_answer=target_answer)
+        elif target_answer is not None and family is QuestionFamily.CROSSING:
+            spec = make_crossing(graph, rng, target_answer=target_answer)
+        else:
+            spec = generator(graph, rng)
+        if spec is not None and (allowed_programs is None or spec.program in allowed_programs):
             return spec
     return None
 
@@ -703,6 +984,15 @@ def normalize_answer(value: object, answer_type: AnswerType) -> ScalarAnswer | N
                 return int(value.strip())
             except ValueError:
                 return None
+        return None
+    if answer_type is AnswerType.TAG_SEQUENCE:
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return " > ".join(" ".join(item.strip().upper().split()) for item in value)
+        if isinstance(value, str):
+            tags = [item.strip() for item in value.split(">")]
+            if not tags or any(not item for item in tags):
+                return None
+            return " > ".join(" ".join(item.upper().replace("_", "-").split()) for item in tags)
         return None
     if isinstance(value, str):
         return " ".join(value.strip().upper().replace("_", "-").split())

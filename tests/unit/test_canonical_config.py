@@ -51,6 +51,14 @@ def test_load_config_rejects_unknown_keys_and_bad_attempt_budget(tmp_path: Path)
         GeneratorConfig(seed=1, count=5, max_attempts=4)
 
 
+def test_diagnostic_config_rejects_capability_without_an_oracle_operation() -> None:
+    with pytest.raises(ValueError, match="no executable question operation"):
+        GeneratorConfig(
+            grammar_profile="diagnostic_v3",
+            target_capabilities=("distractor_resistance",),
+        )
+
+
 def test_load_config_rejects_unsafe_yaml_tag(tmp_path: Path) -> None:
     path = tmp_path / "unsafe.yaml"
     path.write_text('seed: !!python/object/apply:os.system ["echo unsafe"]\n', encoding="utf-8")

@@ -10,13 +10,19 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from pidfactory.domain.patterns import EXPANDED_PATTERNS, LEGACY_PATTERNS
+from pidfactory.capabilities import (
+    CAPABILITY_BY_ID,
+    PRIORITY_CAPABILITIES,
+    PROGRAMS_BY_CAPABILITY,
+)
+from pidfactory.domain.patterns import DIAGNOSTIC_PATTERNS, EXPANDED_PATTERNS, LEGACY_PATTERNS
 from pidfactory.domain.rewrites import EXPANDED_OPERATORS, LEGACY_OPERATORS, OPERATORS
 from pidfactory.domain.schema import PatternId, QuestionFamily
 
 GENERATOR_VERSION = "0.1.0"
 LEGACY_GRAMMAR_VERSION = "legacy_v1"
 EXPANDED_GRAMMAR_VERSION = "expanded_v2"
+DIAGNOSTIC_GRAMMAR_VERSION = "diagnostic_v3"
 
 
 class GeneratorConfig(BaseModel):
@@ -28,7 +34,7 @@ class GeneratorConfig(BaseModel):
     seed: int = Field(default=42, ge=0)
     count: int = Field(default=10, ge=1, le=1000)
     max_attempts: int = Field(default=200, ge=1, le=10_000)
-    grammar_profile: Literal["legacy_v1", "expanded_v2"] = "legacy_v1"
+    grammar_profile: Literal["legacy_v1", "expanded_v2", "diagnostic_v3"] = "legacy_v1"
     patterns: tuple[PatternId, ...] = LEGACY_PATTERNS
     families: tuple[QuestionFamily, ...] = tuple(QuestionFamily)
     image_width: int = Field(default=1600, ge=800, le=4096)
@@ -45,6 +51,9 @@ class GeneratorConfig(BaseModel):
     patterns_explicit: bool = Field(default=False, exclude=True, repr=False)
     operators_explicit: bool = Field(default=False, exclude=True, repr=False)
     balance_families: bool = False
+    target_capabilities: tuple[str, ...] = ()
+    target_programs: tuple[str, ...] = ()
+    target_path_lengths: tuple[int, ...] = ()
     output_dir: str = ""
 
     @field_validator("rewrite_operators")
@@ -66,23 +75,112 @@ class GeneratorConfig(BaseModel):
             raise ValueError("must not contain duplicates")
         return value
 
+    @field_validator("target_capabilities")
+    @classmethod
+    def _known_capabilities(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("target_capabilities must not contain duplicates")
+        unknown = sorted(set(value) - set(CAPABILITY_BY_ID))
+        if unknown:
+            raise ValueError(f"unknown target capabilities: {unknown}")
+        return value
+
+    @field_validator("target_programs")
+    @classmethod
+    def _known_target_programs(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("target_programs must not contain duplicates")
+        known = {program for programs in PROGRAMS_BY_CAPABILITY.values() for program in programs}
+        unknown = sorted(set(value) - known)
+        if unknown:
+            raise ValueError(f"unknown target_programs: {unknown}")
+        return value
+
+    @field_validator("target_path_lengths")
+    @classmethod
+    def _supported_route_depths(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("target_path_lengths must not contain duplicates")
+        unsupported = sorted(set(value) - {2, 4, 6, 8})
+        if unsupported:
+            raise ValueError(f"target_path_lengths supports only 2, 4, 6, and 8: {unsupported}")
+        return value
+
     @model_validator(mode="after")
     def _profile_defaults_and_scope(self) -> GeneratorConfig:
         # Expand only fields the caller left at the legacy defaults. Explicit
         # pattern/operator lists remain authoritative for reproducible studies.
-        if self.grammar_profile == EXPANDED_GRAMMAR_VERSION:
+        if self.grammar_profile in {EXPANDED_GRAMMAR_VERSION, DIAGNOSTIC_GRAMMAR_VERSION}:
             if self.patterns == LEGACY_PATTERNS and not (
                 self.patterns_explicit or "patterns" in self.model_fields_set
             ):
-                object.__setattr__(self, "patterns", EXPANDED_PATTERNS)
+                object.__setattr__(
+                    self,
+                    "patterns",
+                    DIAGNOSTIC_PATTERNS
+                    if self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION
+                    else EXPANDED_PATTERNS,
+                )
             if self.rewrite_operators == LEGACY_OPERATORS and not (
                 self.operators_explicit or "rewrite_operators" in self.model_fields_set
             ):
                 object.__setattr__(self, "rewrite_operators", EXPANDED_OPERATORS)
+            if (
+                self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION
+                and "target_capabilities" not in self.model_fields_set
+            ):
+                object.__setattr__(self, "target_capabilities", PRIORITY_CAPABILITIES)
+        if self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION:
+            if self.target_programs and not self.target_capabilities:
+                raise ValueError("target_programs requires target_capabilities")
+            if self.target_programs and len(self.target_capabilities) != 1:
+                raise ValueError("target_programs requires exactly one target_capability")
+            supported_programs = {
+                program
+                for capability in self.target_capabilities
+                for program in PROGRAMS_BY_CAPABILITY[capability]
+            }
+            unsupported_programs = sorted(set(self.target_programs) - supported_programs)
+            if unsupported_programs:
+                raise ValueError(
+                    "target_programs must be supported by a requested capability: "
+                    f"{unsupported_programs}"
+                )
+            unsupported = sorted(
+                capability
+                for capability in self.target_capabilities
+                if not PROGRAMS_BY_CAPABILITY[capability] and capability != "layout_invariance"
+            )
+            if unsupported:
+                raise ValueError(
+                    "diagnostic target capabilities have no executable question operation: "
+                    f"{unsupported}"
+                )
+            if (
+                self.target_path_lengths
+                and "multi_hop_connectivity" not in self.target_capabilities
+            ):
+                raise ValueError(
+                    "target_path_lengths requires multi_hop_connectivity in target_capabilities"
+                )
+            if self.target_path_lengths and PatternId.SERIAL_CHAIN not in self.patterns:
+                raise ValueError("target_path_lengths requires the serial_chain pattern")
+        elif self.target_path_lengths:
+            raise ValueError("target_path_lengths requires grammar_profile='diagnostic_v3'")
+        elif self.target_programs:
+            raise ValueError("target_programs requires grammar_profile='diagnostic_v3'")
         elif any(pattern not in LEGACY_PATTERNS for pattern in self.patterns):
             raise ValueError("expanded patterns require grammar_profile='expanded_v2'")
         elif any(operator not in LEGACY_OPERATORS for operator in self.rewrite_operators):
             raise ValueError("expanded rewrite operators require grammar_profile='expanded_v2'")
+        if (
+            self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION
+            and self.target_capabilities
+            and self.balance_families
+        ):
+            raise ValueError(
+                "diagnostic target_capabilities and balance_families are separate sampling controls; disable balance_families"
+            )
         return self
 
     @model_validator(mode="after")

@@ -87,6 +87,17 @@ def test_generate_validate_inspect_evaluate_report_pipeline(tmp_path: Path) -> N
     assert "No real multimodal models were evaluated" in html
 
 
+def test_generate_config_values_are_not_overridden_by_cli_defaults(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text("seed: 7\ncount: 2\nmax_attempts: 20\n", encoding="utf-8")
+    run_dir = tmp_path / "configured-run"
+    result = runner.invoke(app, ["generate", "--config", str(config), "--out", str(run_dir)])
+    assert result.exit_code == 0, result.stdout
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["config"]["seed"] == 7
+    assert manifest["counts"]["accepted"] == 2
+
+
 def test_demo_is_offline_and_complete(tmp_path: Path) -> None:
     run_dir = tmp_path / "demo"
     result = runner.invoke(

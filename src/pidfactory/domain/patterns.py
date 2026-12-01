@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
+from itertools import pairwise
 from typing import Literal
 
 from pidfactory.domain.schema import (
@@ -520,7 +521,10 @@ def build_crossing(base: int, _rng: random.Random) -> DiagramGraph:
             "A small X marks a non-connected visual crossing.",
             "No process relationship exists between route A and route B.",
         ),
-        waypoints={connections[3].id: ((600, 500), (600, 150), (960, 150), (960, 500))},
+        # Route B crosses route A at x=600, then returns to the outlet on a
+        # vertical lane outside the terminal glyph. The prior x=960 lane ran
+        # through the outlet symbol and was discarded by the router.
+        waypoints={connections[3].id: ((600, 500), (600, 150), (850, 150), (850, 500))},
         crossing_ids=(crossing_id,),
     )
 
@@ -535,6 +539,7 @@ def build_multi_stage(base: int, _rng: random.Random) -> DiagramGraph:
         f"E-{base + 4}",
         f"OUT-{base + 5}",
     )
+
     inlet, first_vessel, pump, second_vessel, exchanger, outlet = tags
     components = (
         _terminal(inlet, outlet=False),
@@ -570,6 +575,85 @@ def build_multi_stage(base: int, _rng: random.Random) -> DiagramGraph:
             "The exchanger is the single simplified circuit defined by educational_synthetic_v1.",
             "No operating state, duty, sizing, or actual flow is implied.",
         ),
+    )
+
+
+def build_serial_chain(
+    base: int,
+    rng: random.Random,
+    *,
+    route_length_edges: int | None = None,
+) -> DiagramGraph:
+    """Construct a directed serial process chain at a requested edge depth.
+
+    Edge depth counts depicted process-pipe connections from inlet to outlet.
+    With no target, choose one of the supported ladder depths deterministically
+    from the supplied RNG.
+    """
+    supported_depths = (2, 4, 6, 8)
+    depth = route_length_edges if route_length_edges is not None else rng.choice(supported_depths)
+    if depth not in supported_depths:
+        raise ValueError(f"route_length_edges must be one of {supported_depths}; got {depth}")
+
+    inlet_tag = f"IN-{base}"
+    outlet_tag = f"OUT-{base + depth + 1}"
+    chain: list[Component] = [_terminal(inlet_tag, outlet=False)]
+    equipment_builders = (_vessel, _pump, _valve, _exchanger)
+    equipment_prefixes = ("V", "P", "XV", "E")
+    offset = rng.randrange(len(equipment_builders))
+    for index in range(depth - 1):
+        builder_index = (offset + index) % len(equipment_builders)
+        tag = f"{equipment_prefixes[builder_index]}-{base + index + 1}"
+        equipment = equipment_builders[builder_index](tag)
+        chain.append(equipment)
+    chain.append(_terminal(outlet_tag, outlet=True))
+
+    def input_port(component: Component) -> str:
+        if component.type is ComponentType.INLET:
+            return "out"
+        if component.type is ComponentType.PUMP:
+            return "suction"
+        return "in"
+
+    def output_port(component: Component) -> str:
+        if component.type is ComponentType.OUTLET:
+            return "in"
+        if component.type is ComponentType.PUMP:
+            return "discharge"
+        return "out"
+
+    connections = tuple(
+        _pipe(
+            index,
+            _port_endpoint(_id(first.tag), output_port(first)),
+            _port_endpoint(_id(second.tag), input_port(second)),
+        )
+        for index, (first, second) in enumerate(pairwise(chain), 1)
+    )
+    spacing = 1000.0 / max(1, len(chain) - 1)
+    hints = {
+        _id(component.tag): (80.0 + index * spacing, 350.0) for index, component in enumerate(chain)
+    }
+    graph = _finish(
+        pattern=PatternId.SERIAL_CHAIN,
+        base=base,
+        components=tuple(chain),
+        junctions=(),
+        connections=connections,
+        hints=hints,
+        assumptions=(
+            "Constructed serial topology for controlled route-depth reasoning.",
+            "The diagram describes connectivity only; no operating state or process behavior is implied.",
+        ),
+    )
+    return graph.model_copy(
+        update={
+            "metadata": {
+                **graph.metadata,
+                "requested_route_length_edges": depth,
+                "composition": "serial_equipment_chain_v1",
+            }
+        }
     )
 
 
@@ -649,6 +733,76 @@ def build_parallel_equipment(base: int, _rng: random.Random) -> DiagramGraph:
     )
 
 
+def build_shared_parallel(base: int, _rng: random.Random) -> DiagramGraph:
+    """Place a shared vessel before two directed alternative equipment routes."""
+    inlet, vessel, split, valve, pump, merge, outlet = (
+        f"IN-{base}",
+        f"V-{base + 1}",
+        f"J-{base + 2}",
+        f"XV-{base + 3}",
+        f"P-{base + 4}",
+        f"J-{base + 5}",
+        f"OUT-{base + 6}",
+    )
+    components = (
+        _terminal(inlet, outlet=False),
+        _vessel(vessel, measurement=False),
+        _valve(valve),
+        _pump(pump),
+        _terminal(outlet, outlet=True),
+    )
+    junctions = (
+        Junction(id=_id(split), tag=split, kind="tee"),
+        Junction(id=_id(merge), tag=merge, kind="merge"),
+    )
+    connections = (
+        _pipe(1, _port_endpoint(_id(inlet), "out"), _port_endpoint(_id(vessel), "in")),
+        _pipe(2, _port_endpoint(_id(vessel), "out"), _junction_endpoint(_id(split))),
+        _pipe(3, _junction_endpoint(_id(split)), _port_endpoint(_id(valve), "in"), "upper branch"),
+        _pipe(4, _port_endpoint(_id(valve), "out"), _junction_endpoint(_id(merge)), "upper branch"),
+        _pipe(
+            5, _junction_endpoint(_id(split)), _port_endpoint(_id(pump), "suction"), "lower branch"
+        ),
+        _pipe(
+            6,
+            _port_endpoint(_id(pump), "discharge"),
+            _junction_endpoint(_id(merge)),
+            "lower branch",
+        ),
+        _pipe(7, _junction_endpoint(_id(merge)), _port_endpoint(_id(outlet), "in")),
+    )
+    return _finish(
+        pattern=PatternId.SHARED_PARALLEL,
+        base=base,
+        components=components,
+        junctions=junctions,
+        connections=connections,
+        hints={
+            _id(inlet): (80, 350),
+            _id(vessel): (280, 350),
+            _id(split): (460, 350),
+            _id(valve): (650, 230),
+            _id(pump): (650, 470),
+            _id(merge): (850, 350),
+            _id(outlet): (1050, 350),
+        },
+        assumptions=(
+            "The vessel is on the shared depicted route before a two-branch split.",
+            "The branches are schematic alternatives; no process-flow balance or equipment state is implied.",
+        ),
+        waypoints={
+            connections[2].id: ((460, 230), (605, 230)),
+            connections[3].id: ((695, 230), (850, 230), (850, 350)),
+            connections[4].id: ((460, 470), (605, 470)),
+            connections[5].id: ((695, 470), (850, 470), (850, 350)),
+        },
+    )
+
+
+def _build_serial_chain_default(base: int, rng: random.Random) -> DiagramGraph:
+    return build_serial_chain(base, rng)
+
+
 BUILDERS: dict[PatternId, Builder] = {
     PatternId.TRANSFER: build_transfer,
     PatternId.SPLIT_MERGE: build_split_merge,
@@ -658,6 +812,8 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.CROSSING: build_crossing,
     PatternId.MULTI_STAGE: build_multi_stage,
     PatternId.PARALLEL_EQUIPMENT: build_parallel_equipment,
+    PatternId.SERIAL_CHAIN: _build_serial_chain_default,
+    PatternId.SHARED_PARALLEL: build_shared_parallel,
 }
 
 LEGACY_PATTERNS: tuple[PatternId, ...] = (
@@ -672,6 +828,11 @@ EXPANDED_PATTERNS: tuple[PatternId, ...] = (
     *LEGACY_PATTERNS,
     PatternId.MULTI_STAGE,
     PatternId.PARALLEL_EQUIPMENT,
+)
+DIAGNOSTIC_PATTERNS: tuple[PatternId, ...] = (
+    *EXPANDED_PATTERNS,
+    PatternId.SERIAL_CHAIN,
+    PatternId.SHARED_PARALLEL,
 )
 
 PATTERN_ASSUMPTIONS: dict[PatternId, tuple[str, ...]] = {

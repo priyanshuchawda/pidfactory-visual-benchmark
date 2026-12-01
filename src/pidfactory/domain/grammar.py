@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from pidfactory.domain.patterns import BUILDERS, EXPANDED_PATTERNS, LEGACY_PATTERNS
+from pidfactory.canonical import canonical_hash
+from pidfactory.domain.patterns import (
+    BUILDERS,
+    DIAGNOSTIC_PATTERNS,
+    EXPANDED_PATTERNS,
+    LEGACY_PATTERNS,
+    build_serial_chain,
+)
 from pidfactory.domain.rewrites import (
     EXPANDED_OPERATORS,
     LEGACY_OPERATORS,
@@ -29,6 +36,40 @@ def choose_rewrite_steps(seed: int, attempt_index: int, minimum: int, maximum: i
     return stage_rng(seed, attempt_index, "rewrite_steps").randint(minimum, maximum)
 
 
+def _neutralize_base_markers(graph: DiagramGraph, seed: int) -> DiagramGraph:
+    """Use answer-neutral marker labels before rewrite hashes are recorded."""
+    marker_ids = [junction.id for junction in graph.junctions]
+    crossings = graph.metadata.get("crossing_ids", [])
+    if isinstance(crossings, list):
+        marker_ids.extend(value for value in crossings if isinstance(value, str))
+    assigned: dict[str, str] = {}
+    used: set[int] = set()
+    for marker_id in sorted(
+        marker_ids,
+        key=lambda value: canonical_hash([seed, graph.id, value, "marker-order"]),
+    ):
+        digest = canonical_hash([seed, graph.id, marker_id, "neutral-marker"])
+        suffix = 1000 + int(digest[:12], 16) % 9000
+        while suffix in used:
+            suffix = 1000 + ((suffix - 999) % 9000)
+        used.add(suffix)
+        assigned[marker_id] = f"M-{suffix}"
+    metadata = {**graph.metadata, "marker_label_scheme": "diagnostic_neutral_v1"}
+    if isinstance(crossings, list):
+        metadata["crossing_ids"] = [
+            assigned.get(value, value) if isinstance(value, str) else value for value in crossings
+        ]
+    return graph.model_copy(
+        update={
+            "junctions": tuple(
+                junction.model_copy(update={"tag": assigned[junction.id]})
+                for junction in graph.junctions
+            ),
+            "metadata": metadata,
+        }
+    )
+
+
 def compose_graph_detailed(
     pattern: PatternId,
     *,
@@ -38,23 +79,42 @@ def compose_graph_detailed(
     max_components: int = 16,
     operators: tuple[str, ...] = LEGACY_OPERATORS,
     grammar_profile: str = "legacy_v1",
+    route_length_edges: int | None = None,
 ) -> ComposedGraph:
     """Build one semantic graph with its complete rewrite history."""
-    allowed_patterns = LEGACY_PATTERNS if grammar_profile == "legacy_v1" else EXPANDED_PATTERNS
+    allowed_patterns = (
+        LEGACY_PATTERNS
+        if grammar_profile == "legacy_v1"
+        else DIAGNOSTIC_PATTERNS
+        if grammar_profile == "diagnostic_v3"
+        else EXPANDED_PATTERNS
+    )
     allowed_operators = LEGACY_OPERATORS if grammar_profile == "legacy_v1" else EXPANDED_OPERATORS
-    if grammar_profile not in {"legacy_v1", "expanded_v2"}:
+    if grammar_profile not in {"legacy_v1", "expanded_v2", "diagnostic_v3"}:
         raise ValueError(f"unknown grammar profile: {grammar_profile}")
     if pattern not in allowed_patterns:
-        raise ValueError(f"pattern {pattern.value} requires grammar_profile='expanded_v2'")
+        raise ValueError(
+            f"pattern {pattern.value} requires grammar_profile='expanded_v2' or 'diagnostic_v3'"
+        )
     if any(operator not in allowed_operators for operator in operators):
-        raise ValueError(f"rewrite operator requires grammar_profile='expanded_v2': {operators}")
+        raise ValueError(f"rewrite operator requires an expanded grammar profile: {operators}")
     rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
     # Nonsequential base numbers avoid a text-only shortcut from regular
     # tag-number arithmetic across images while keeping replay deterministic.
-    base = BUILDERS[pattern](101 + rng.randrange(0, 9000), rng).with_computed_occupancy()
+    base_number = 101 + rng.randrange(0, 9000)
+    if pattern is PatternId.SERIAL_CHAIN:
+        base = build_serial_chain(
+            base_number, rng, route_length_edges=route_length_edges
+        ).with_computed_occupancy()
+    else:
+        if route_length_edges is not None:
+            raise ValueError("route_length_edges is supported only by the serial_chain pattern")
+        base = BUILDERS[pattern](base_number, rng).with_computed_occupancy()
     base = base.model_copy(
         update={"metadata": {**base.metadata, "grammar_profile": grammar_profile}}
     )
+    if grammar_profile == "diagnostic_v3":
+        base = _neutralize_base_markers(base, seed)
     if rewrite_steps <= 0:
         unchanged = base.model_copy(
             update={

@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from pidfactory.canonical import canonical_hash
+from pidfactory.capabilities import capability_ids_for_task
 from pidfactory.config import GENERATOR_VERSION
 from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.schema import DiagramGraph
@@ -30,6 +31,9 @@ class BenchmarkTask(BaseModel):
     accepted_answers: list[bool | int | str]
     solution: str
     question_family: str
+    capability_ids: list[str] = Field(default_factory=list)
+    primary_capability_id: str | None = None
+    secondary_capability_ids: list[str] = Field(default_factory=list)
     difficulty: dict[str, int] = Field(default_factory=dict)
     oracle: dict[str, Any] = Field(default_factory=dict)
     visual_evidence: dict[str, Any] = Field(default_factory=dict)
@@ -144,6 +148,7 @@ def build_task(
     rewrite_history: list[dict[str, object]] | None = None,
     complexity: dict[str, object] | None = None,
     view_box: ViewBox | None = None,
+    requested_capability: str | None = None,
 ) -> BenchmarkTask:
     """Build a canonical task record from validated artifacts."""
     base_key = f"{graph.id}|{spec.family.value}|{spec.program}|{spec.prompt}|{spec.answer}"
@@ -155,6 +160,16 @@ def build_task(
     frame = view_box or compute_content_view_box(
         geometry, png_width=png_width, png_height=png_height
     )
+    capability_ids = list(capability_ids_for_task(spec.family, spec.program))
+    if requested_capability is not None:
+        capability_ids = [
+            requested_capability,
+            *[value for value in capability_ids if value != requested_capability],
+        ]
+    if pair_type == "layout_invariant" and "layout_invariance" not in capability_ids:
+        capability_ids.append("layout_invariance")
+    if pair_type == "topology_counterfactual" and "counterfactual_reasoning" not in capability_ids:
+        capability_ids.append("counterfactual_reasoning")
     return BenchmarkTask(
         task_id=task_id,
         diagram_id=diagram_id,
@@ -165,6 +180,9 @@ def build_task(
         accepted_answers=list(spec.accepted_answers),
         solution=spec.solution,
         question_family=spec.family.value,
+        capability_ids=capability_ids,
+        primary_capability_id=capability_ids[0] if capability_ids else None,
+        secondary_capability_ids=capability_ids[1:],
         difficulty=dict(spec.difficulty),
         oracle=spec.grounding_dict(),
         visual_evidence={
@@ -194,6 +212,16 @@ def build_task(
             "rule_profile": graph.metadata.get("rule_profile", ""),
             "rewrite_history": rewrite_history or [],
             "complexity": complexity or {},
+            **(
+                {"generation_contract": graph.metadata["generation_contract"]}
+                if isinstance(graph.metadata.get("generation_contract"), dict)
+                else {}
+            ),
+            **(
+                {"requested_capability": requested_capability}
+                if requested_capability is not None
+                else {}
+            ),
         },
         pair_id=pair_id,
         pair_type=pair_type,

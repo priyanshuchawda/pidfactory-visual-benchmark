@@ -297,7 +297,13 @@ def validate_graph(
     )
 
     if spec is not None:
-        known_ids = set(all_ids)
+        declared_crossings = graph.metadata.get("crossing_ids", [])
+        known_crossing_ids = (
+            {item for item in declared_crossings if isinstance(item, str)}
+            if isinstance(declared_crossings, list)
+            else set()
+        )
+        known_ids = set(all_ids) | known_crossing_ids
         referenced = set(spec.component_ids)
         unknown = sorted(referenced - known_ids)
         checks.append(
@@ -631,7 +637,13 @@ def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport
         )
     )
 
-    known_ids = set(graph.component_map()) | set(graph.junction_map())
+    declared_crossings = graph.metadata.get("crossing_ids", [])
+    known_crossing_ids = (
+        {item for item in declared_crossings if isinstance(item, str)}
+        if isinstance(declared_crossings, list)
+        else set()
+    )
+    known_ids = set(graph.component_map()) | set(graph.junction_map()) | known_crossing_ids
     unknown_ids = sorted(set(spec.component_ids) - known_ids)
     checks.append(
         _check(
@@ -681,7 +693,7 @@ def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport
     checks.append(
         _check(
             "answer_type_declared",
-            spec.answer_type.value in {"boolean", "integer", "tag"}
+            spec.answer_type.value in {"boolean", "integer", "tag", "tag_sequence"}
             and len(spec.accepted_answers) >= 1,
             "oracle_mismatch",
         )

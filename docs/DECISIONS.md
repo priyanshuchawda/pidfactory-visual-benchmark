@@ -224,3 +224,11 @@
 - **Decision:** Keep the original six motifs and five operators in `legacy_v1`. Require explicit `expanded_v2` to select the two compositional motifs, equipment-stage rewrite and new path/branch question templates. Persist the profile in run configuration and graph metadata; retain explicit custom lists.
 - **Consequence:** Existing default configurations preserve their motif/operator lists. The expanded profile is a separate benchmark condition and its measured topology overlap must be reported.
 
+## ADR-029 - Enforce capability labels at oracle-operation level
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** Pattern and question-family routing can still select an operation that does not measure the requested capability. In particular, a generic reachability Boolean is not evidence of controlled multi-hop reasoning, and branch degree is not compositional comparison.
+- **Decision:** For `diagnostic_v3`, pass capability-specific oracle-program allowlists into question generation and validate the selected operation before accepting a task. Add `multi_hop_connectivity` only to shortest-route-length tasks; add `compositional_logic` only to branch-route comparison. Keep counterfactual and layout labels dependent on their actual pair relation. Leave distractor resistance unsupported until a controlled distractor generator exists.
+- **Consequence:** Existing motif-first candidate generation remains, but capability/program mismatches are rejected and counted. This is an incremental contract, not constructive capability-first synthesis. See `docs/evidence/diagnostic_v3_2026-12-01/CAPABILITY_COVERAGE.md` and `P0_FOLLOWUP_AUDIT.md`.
+

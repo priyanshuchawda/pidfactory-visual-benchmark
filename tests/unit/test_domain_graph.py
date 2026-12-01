@@ -5,6 +5,8 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
+import pytest
+
 from pidfactory.domain.grammar import compose_graph
 from pidfactory.domain.graph import (
     count_components,
@@ -112,6 +114,34 @@ def test_grammar_profiles_keep_legacy_default_and_opt_in_expansion() -> None:
         grammar_profile="expanded_v2",
     )
     assert expanded_graph.metadata["grammar_profile"] == "expanded_v2"
+
+
+def test_diagnostic_profile_defaults_to_expanded_patterns_and_priority_capabilities() -> None:
+    from pidfactory.capabilities import PRIORITY_CAPABILITIES
+    from pidfactory.config import GeneratorConfig, load_config
+    from pidfactory.domain.patterns import EXPANDED_PATTERNS
+    from pidfactory.domain.rewrites import EXPANDED_OPERATORS
+
+    config = GeneratorConfig(grammar_profile="diagnostic_v3")
+    no_targets = GeneratorConfig(grammar_profile="diagnostic_v3", target_capabilities=())
+    example = load_config(Path("examples/diagnostic_v3.yaml"))
+    assert config.patterns == EXPANDED_PATTERNS
+    assert config.rewrite_operators == EXPANDED_OPERATORS
+    assert config.target_capabilities == PRIORITY_CAPABILITIES
+    assert no_targets.target_capabilities == ()
+    assert example.grammar_profile == "diagnostic_v3"
+    assert example.balance_families is False
+
+
+def test_diagnostic_capability_and_family_quotas_are_not_silently_combined() -> None:
+    from pidfactory.config import GeneratorConfig
+
+    with pytest.raises(ValueError, match="separate sampling controls"):
+        GeneratorConfig(
+            grammar_profile="diagnostic_v3",
+            target_capabilities=("multi_hop_connectivity",),
+            balance_families=True,
+        )
 
 
 def test_bfs_and_path_enumeration_agree_for_all_component_pairs() -> None:

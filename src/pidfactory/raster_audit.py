@@ -16,6 +16,7 @@ from __future__ import annotations
 from html import escape
 from io import BytesIO
 from math import ceil
+from xml.etree import ElementTree
 
 import cairosvg
 from PIL import Image
@@ -140,13 +141,37 @@ def audit_raster_text_routes(
             f'<polyline points="{polyline}" fill="none" stroke="black" '
             f'stroke-width="{float(str(style["width"])):g}"{dash_attr}/>'
         )
+    root = ElementTree.fromstring(svg_text)
+    arrow_shapes: list[str] = []
+    for element in root.iter():
+        if element.get("data-role") != "arrow" or element.tag.rsplit("}", 1)[-1] != "polygon":
+            continue
+        raw_points = element.get("points", "").split()
+        arrow_points: list[tuple[float, float]] = []
+        for pair in raw_points:
+            coordinates = pair.split(",", maxsplit=1)
+            if len(coordinates) != 2:
+                continue
+            try:
+                arrow_points.append((float(coordinates[0]), float(coordinates[1])))
+            except ValueError:
+                continue
+        if len(arrow_points) < 3:
+            continue
+        point_text = " ".join(f"{x:g},{y:g}" for x, y in arrow_points)
+        arrow_shapes.append(f'<polygon points="{point_text}" fill="black"/>')
     route_mask = _rasterize(
         _mask_svg(frame, tuple(route_shapes)),
         png_width,
         png_height,
     )
     route_pixels_bytes = _ink_pixels(route_mask)
-    route_pixels = sum(route_pixels_bytes)
+    arrow_mask = _rasterize(_mask_svg(frame, tuple(arrow_shapes)), png_width, png_height)
+    arrow_pixels_bytes = _ink_pixels(arrow_mask)
+    route_pixels = sum(
+        1 if route_pixels_bytes[index] or arrow_pixels_bytes[index] else 0
+        for index in range(len(route_pixels_bytes))
+    )
 
     scale_x = png_width / frame.width
     scale_y = png_height / frame.height
@@ -180,6 +205,11 @@ def audit_raster_text_routes(
             width=png_width,
             height=png_height,
         )
+        # The owner-zone exemption applies to an authorized pipe attachment,
+        # never to a directional arrow glyph drawn over that pipe.
+        for index, arrow_ink in enumerate(arrow_pixels_bytes):
+            if arrow_ink:
+                local_route[index] = 1
         left = max(0, int((rect.x - frame.x) * scale_x))
         right = min(png_width, int((rect.x + rect.width - frame.x) * scale_x) + 1)
         top = max(0, int((rect.y - 4 - frame.y) * scale_y))

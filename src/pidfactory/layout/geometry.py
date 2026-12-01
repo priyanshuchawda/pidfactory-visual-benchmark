@@ -327,8 +327,13 @@ def distance_point_to_segment(point: Point, segment: Segment) -> float:
 
 
 def estimate_text_width(text: str, font_size: int) -> float:
-    """Deterministic label width using the renderer's embedded font metrics."""
+    """Conservative label width for CairoSVG's rendered DejaVu bold glyphs.
+
+    The font advances are nominal metrics; raster inspection found that they
+    under-covered some bold uppercase tag combinations at the PNG scale. The
+    20% safety margin is applied consistently to placement and validation.
+    """
     advance = sum(
         _DEJAVU_BOLD_ADVANCES[ord(char) - 32] if 32 <= ord(char) <= 126 else 0.85 for char in text
     )
-    return advance * font_size + 8.0
+    return advance * font_size * 1.2 + 8.0

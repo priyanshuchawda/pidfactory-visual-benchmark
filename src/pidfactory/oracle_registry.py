@@ -166,6 +166,164 @@ def _exists_path_avoiding(graph: DiagramGraph, arguments: dict[str, Any]) -> Ora
     return _reachability(graph, arguments, avoid=True)
 
 
+def _bounded_inlet_outlet_routes(
+    graph: DiagramGraph, source: str, target: str, *, limit: int = 4096
+) -> list[tuple[list[str], list[str]]]:
+    """Enumerate a bounded route set; fail closed rather than truncate answers."""
+    routes = enumerate_process_paths(graph, source, target, max_paths=limit + 1)
+    if len(routes) > limit:
+        raise OracleArgumentError(f"route set exceeds the supported bound of {limit}")
+    return routes
+
+
+def _reachable_requiring_avoiding(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    required = _resolve_node(graph, _str_arg(arguments, "required_id"))
+    avoid = _resolve_node(graph, _str_arg(arguments, "avoid_id"))
+    # The requirement may be any depicted process component, not only a pump.
+    required_component = graph.component_map().get(required)
+    if required_component is None or avoid not in graph.component_map():
+        raise OracleArgumentError("required_id and avoid_id must name process components")
+    if (
+        required in {source, target}
+        or avoid in {source, target}
+        or required == avoid
+        or source == target
+    ):
+        raise OracleArgumentError("required, avoided, source, and target roles must be distinct")
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    answer = any(required in nodes and avoid not in nodes for nodes, _ in routes)
+
+    # Independently search the directed process projection with a visited-node
+    # state that tracks whether the required item has been encountered.
+    adjacency: dict[str, list[tuple[str, str]]] = {}
+    for connection in graph.connections:
+        if connection.kind is EdgeKind.PROCESS_PIPE:
+            a, b = (
+                graph.endpoint_owner_id(connection.source),
+                graph.endpoint_owner_id(connection.target),
+            )
+            adjacency.setdefault(a, []).append((b, connection.id))
+    stack = [(source, source == required, frozenset({source}))]
+    independent = False
+    while stack:
+        current, seen_required, visited = stack.pop()
+        if current == avoid:
+            continue
+        if current == target and seen_required:
+            independent = True
+            break
+        for neighbor, _ in adjacency.get(current, []):
+            if neighbor not in visited and neighbor != avoid:
+                stack.append(
+                    (neighbor, seen_required or neighbor == required, visited | {neighbor})
+                )
+    if answer != independent:
+        raise OracleArgumentError("route enumeration and constrained search disagree")
+    edge_ids = tuple(sorted({edge for _, edges in routes for edge in edges}))
+    component_ids = tuple(sorted({node for nodes, _ in routes for node in nodes}))
+    return OracleResult(
+        answer,
+        AnswerType.BOOLEAN,
+        (*component_ids, required, avoid),
+        edge_ids,
+        "bounded simple-route enumeration and stateful DFS agree",
+    )
+
+
+def _component_on_every_route(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    component_id = _resolve_node(graph, _str_arg(arguments, "component_id"))
+    if component_id not in graph.component_map():
+        raise OracleArgumentError("component_id must name a depicted component")
+    if component_id in {source, target} or source == target:
+        raise OracleArgumentError("component_id must be distinct from the route endpoints")
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    if not routes:
+        raise OracleArgumentError("all-route questions require at least one directed route")
+    answer = all(component_id in nodes for nodes, _ in routes)
+    # Independent check: removing the candidate must disconnect endpoints for
+    # a true answer, while one explicit avoiding route disproves it.
+    avoids = reachable_by_enumeration(graph, source, target, avoid=(component_id,))
+    independent = not avoids
+    if answer != independent:
+        raise OracleArgumentError("all-route enumeration and removal check disagree")
+    return OracleResult(
+        answer,
+        AnswerType.BOOLEAN,
+        tuple(sorted({node for nodes, _ in routes for node in nodes})),
+        tuple(sorted({edge for _, edges in routes for edge in edges})),
+        "route enumeration and component-removal check agree",
+    )
+
+
+def _unique_route(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> tuple[str, str, list[str], list[str]]:
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    routes = _bounded_inlet_outlet_routes(graph, source, target, limit=2)
+    if len(routes) != 1:
+        raise OracleArgumentError(
+            f"operation requires exactly one directed route; observed {len(routes)}"
+        )
+    return source, target, routes[0][0], routes[0][1]
+
+
+def _count_type_on_unique_route(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    source, target, node_ids, edge_ids = _unique_route(graph, arguments)
+    raw_type = _str_arg(arguments, "component_type")
+    try:
+        component_type = ComponentType(raw_type)
+    except ValueError as exc:
+        raise OracleArgumentError(f"unknown component_type: {raw_type}") from exc
+    count = sum(
+        1
+        for node_id in node_ids
+        if node_id in graph.component_map()
+        and graph.component_map()[node_id].type is component_type
+    )
+    independent_nodes, independent_edges = enumerate_process_paths(
+        graph, source, target, max_paths=2
+    )[0]
+    independent_count = sum(
+        1
+        for node_id in independent_nodes
+        if node_id in graph.component_map()
+        and graph.component_map()[node_id].type is component_type
+    )
+    if (node_ids, edge_ids) != (independent_nodes, independent_edges) or count != independent_count:
+        raise OracleArgumentError("unique-route count independent check disagrees")
+    return OracleResult(count, AnswerType.INTEGER, tuple(node_ids), tuple(edge_ids))
+
+
+def _ordered_equipment_on_unique_route(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> OracleResult:
+    source, target, node_ids, edge_ids = _unique_route(graph, arguments)
+    tags = [
+        graph.component_map()[node_id].tag
+        for node_id in node_ids
+        if node_id in graph.component_map()
+        and graph.component_map()[node_id].type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    if not tags:
+        raise OracleArgumentError("unique route contains no equipment tags to list")
+    answer = " > ".join(tags)
+    independent_nodes, _ = enumerate_process_paths(graph, source, target, max_paths=2)[0]
+    independent = " > ".join(
+        graph.component_map()[node_id].tag
+        for node_id in independent_nodes
+        if node_id in graph.component_map()
+        and graph.component_map()[node_id].type not in {ComponentType.INLET, ComponentType.OUTLET}
+    )
+    if answer != independent:
+        raise OracleArgumentError("ordered-route sequence independent check disagrees")
+    return OracleResult(answer, AnswerType.TAG_SEQUENCE, tuple(node_ids), tuple(edge_ids))
+
+
 def _outgoing_process_degree(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     junction_id = _str_arg(arguments, "junction_id")
     if junction_id not in graph.junction_map():
@@ -275,6 +433,18 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "exists_path_avoiding": OracleImpl(
         QuestionFamily.BYPASS, AnswerType.BOOLEAN, _exists_path_avoiding
+    ),
+    "reachable_requiring_avoiding": OracleImpl(
+        QuestionFamily.BRANCH, AnswerType.BOOLEAN, _reachable_requiring_avoiding
+    ),
+    "component_on_every_process_route": OracleImpl(
+        QuestionFamily.BRANCH, AnswerType.BOOLEAN, _component_on_every_route
+    ),
+    "count_type_on_unique_process_route": OracleImpl(
+        QuestionFamily.PATH, AnswerType.INTEGER, _count_type_on_unique_route
+    ),
+    "ordered_equipment_on_unique_process_route": OracleImpl(
+        QuestionFamily.PATH, AnswerType.TAG_SEQUENCE, _ordered_equipment_on_unique_route
     ),
     "outgoing_process_degree": OracleImpl(
         QuestionFamily.BRANCH, AnswerType.INTEGER, _outgoing_process_degree

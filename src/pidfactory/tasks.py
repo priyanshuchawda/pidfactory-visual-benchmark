@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from pidfactory.canonical import canonical_hash, sha256_hex
+from pidfactory.capabilities import (
+    CAPABILITY_BY_ID,
+    PATTERNS_BY_CAPABILITY,
+    PROGRAMS_BY_CAPABILITY,
+)
 from pidfactory.config import GENERATOR_VERSION, GeneratorConfig
 from pidfactory.diversity import diversity_summary
 from pidfactory.domain.complexity import compute_complexity
@@ -27,7 +32,7 @@ from pidfactory.domain.grammar import (
     compose_graph_detailed,
 )
 from pidfactory.domain.rewrites import RULE_PROFILE
-from pidfactory.domain.schema import Connection, DiagramGraph, QuestionFamily
+from pidfactory.domain.schema import Connection, DiagramGraph, PatternId, QuestionFamily
 from pidfactory.errors import GenerationError
 from pidfactory.layout.quality import VisualQualityReport
 from pidfactory.oracle import QuestionSpec, generate_question
@@ -51,6 +56,7 @@ from pidfactory.validate import ValidationReport, validate_task
 LAYOUT_CANDIDATES: tuple[str, ...] = ("base", "alt-a", "alt-b", "alt-c")
 MAX_LAYOUT_PAIRS = 5
 MAX_TOPOLOGY_PAIRS = 5
+MAX_BOOLEAN_QUOTA_MISS_STREAK = 30
 CounterfactualSpecs = tuple[QuestionSpec, QuestionSpec, DiagramGraph, tuple[str, ...]]
 
 
@@ -69,6 +75,10 @@ class GenerationStats:
     rewrite_steps: Counter[int] = field(default_factory=Counter)
     crossing_reconciliations: Counter[str] = field(default_factory=Counter)
     layout_keys: Counter[str] = field(default_factory=Counter)
+    boolean_answers: dict[str, Counter[str]] = field(default_factory=dict)
+    boolean_quota_misses: Counter[str] = field(default_factory=Counter)
+    boolean_quota_relaxed: Counter[str] = field(default_factory=Counter)
+    capability_counts: Counter[str] = field(default_factory=Counter)
 
     def as_dict(self, max_attempts: int) -> dict[str, Any]:
         return {
@@ -84,6 +94,13 @@ class GenerationStats:
             "complexity_bands": dict(sorted(self.complexity_bands.items())),
             "crossing_reconciliations": dict(sorted(self.crossing_reconciliations.items())),
             "layout_keys": dict(sorted(self.layout_keys.items())),
+            "boolean_answer_counts": {
+                family: dict(sorted(counts.items()))
+                for family, counts in sorted(self.boolean_answers.items())
+            },
+            "boolean_quota_misses": dict(sorted(self.boolean_quota_misses.items())),
+            "boolean_quota_relaxed": dict(sorted(self.boolean_quota_relaxed.items())),
+            "capability_counts": dict(sorted(self.capability_counts.items())),
         }
 
 
@@ -106,6 +123,60 @@ class RunResult:
     tasks: list[BenchmarkTask]
     pair_tasks: list[BenchmarkTask]
     run_dir: Path
+
+
+def _neutralize_diagnostic_marker_tags(graph: DiagramGraph, seed: int) -> DiagramGraph:
+    """Give junctions and declared crossings one answer-neutral visible tag space."""
+    raw_crossings = graph.metadata.get("crossing_ids", [])
+    crossing_ids = (
+        [value for value in raw_crossings if isinstance(value, str)]
+        if isinstance(raw_crossings, list)
+        else []
+    )
+    already_neutral = graph.metadata.get("marker_label_scheme") == "diagnostic_neutral_v1"
+    marker_ids = [
+        *([] if already_neutral else (junction.id for junction in graph.junctions)),
+        *crossing_ids,
+    ]
+    if not marker_ids:
+        return graph
+
+    assigned: dict[str, str] = {}
+    used_suffixes: set[int] = {
+        int(junction.tag.split("-")[1])
+        for junction in graph.junctions
+        if already_neutral and junction.tag.startswith("M-") and junction.tag[2:].isdigit()
+    }
+    ordered_ids = sorted(
+        marker_ids,
+        key=lambda marker_id: canonical_hash(
+            {"seed": seed, "graph": graph.id, "marker": marker_id}
+        ),
+    )
+    for marker_id in ordered_ids:
+        digest = canonical_hash(
+            {"seed": seed, "graph": graph.id, "marker": marker_id, "purpose": "neutral-tag"}
+        )
+        suffix = 1000 + int(digest[:12], 16) % 9000
+        while suffix in used_suffixes:
+            suffix = 1000 + (suffix - 999) % 9000
+        used_suffixes.add(suffix)
+        assigned[marker_id] = f"M-{suffix}"
+
+    metadata = {**graph.metadata, "marker_label_scheme": "diagnostic_neutral_v1"}
+    if crossing_ids:
+        metadata["crossing_ids"] = [assigned[marker_id] for marker_id in crossing_ids]
+    return graph.model_copy(
+        update={
+            "junctions": graph.junctions
+            if already_neutral
+            else tuple(
+                junction.model_copy(update={"tag": assigned[junction.id]})
+                for junction in graph.junctions
+            ),
+            "metadata": metadata,
+        }
+    )
 
 
 def _reject(stats: GenerationStats, reason: str, *, detail: str = "") -> dict[str, str]:
@@ -150,6 +221,27 @@ def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
 
 def _all_ok(reports: dict[str, ValidationReport], task_report: ValidationReport) -> bool:
     return all(report.ok for report in reports.values()) and task_report.ok
+
+
+def _boolean_class_quota_allows(
+    counts_by_family: dict[str, Counter[str]], family: str, answer: bool | int | str
+) -> bool:
+    """Keep diagnostic Boolean classes within one example when both are feasible."""
+    observed = counts_by_family.get(family, Counter())
+    true_count = observed.get("true", 0) + int(answer is True)
+    false_count = observed.get("false", 0) + int(answer is False)
+    return abs(true_count - false_count) <= 1
+
+
+def _next_boolean_target(counts_by_family: dict[str, Counter[str]], family: str) -> bool | None:
+    """Prefer the currently underrepresented class without inventing infeasible targets."""
+    observed = counts_by_family.get(family, Counter())
+    true_count, false_count = observed.get("true", 0), observed.get("false", 0)
+    if true_count > false_count:
+        return False
+    if false_count > true_count:
+        return True
+    return None
 
 
 def _prepare_output_dir(out_dir: Path) -> None:
@@ -225,13 +317,44 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         if stats.accepted >= config.count:
             break
         stats.attempts += 1
-        pattern = choose_pattern(config.patterns, config.seed, attempt_index)
-        rewrite_steps = choose_rewrite_steps(
-            config.seed,
-            attempt_index,
-            config.rewrite_steps_min,
-            config.rewrite_steps_max,
+        requested_capability = (
+            config.target_capabilities[stats.accepted % len(config.target_capabilities)]
+            if config.grammar_profile == "diagnostic_v3" and config.target_capabilities
+            else None
         )
+        candidate_patterns = config.patterns
+        if requested_capability is not None:
+            targeted_patterns = tuple(
+                pattern
+                for pattern in PATTERNS_BY_CAPABILITY[requested_capability]
+                if pattern in config.patterns
+                and not (
+                    requested_capability == "layout_invariance"
+                    and pattern in COUNTERFACTUAL_PATTERNS
+                )
+            )
+            if targeted_patterns:
+                candidate_patterns = targeted_patterns
+        target_route_length: int | None = None
+        if requested_capability == "multi_hop_connectivity" and config.target_path_lengths:
+            target_index = stats.capability_counts[requested_capability]
+            target_route_length = config.target_path_lengths[
+                target_index % len(config.target_path_lengths)
+            ]
+            pattern = PatternId.SERIAL_CHAIN
+            rewrite_steps = 0
+        else:
+            pattern = choose_pattern(candidate_patterns, config.seed, attempt_index)
+            rewrite_steps = choose_rewrite_steps(
+                config.seed,
+                attempt_index,
+                config.rewrite_steps_min,
+                config.rewrite_steps_max,
+            )
+        if requested_capability == "crossing_junction_discrimination":
+            # The reviewed base motifs provide explicit false/true marker
+            # cases; current rewrites can invalidate their crossing geometry.
+            rewrite_steps = 0
         try:
             composed = compose_graph_detailed(
                 pattern,
@@ -241,8 +364,26 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 max_components=config.max_components,
                 operators=config.rewrite_operators,
                 grammar_profile=config.grammar_profile,
+                route_length_edges=target_route_length,
             )
             graph = composed.graph
+            if target_route_length is not None:
+                graph = graph.model_copy(
+                    update={
+                        "metadata": {
+                            **graph.metadata,
+                            "generation_contract": {
+                                "capability_id": requested_capability,
+                                "requested_route_length_edges": target_route_length,
+                                "achieved_route_length_edges": graph.metadata.get(
+                                    "requested_route_length_edges"
+                                ),
+                            },
+                        }
+                    }
+                )
+            if config.grammar_profile == "diagnostic_v3":
+                graph = _neutralize_diagnostic_marker_tags(graph, config.seed)
             rewrite_history = [
                 record.model_dump(mode="json") for record in composed.rewrite_history
             ]
@@ -254,6 +395,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 {
                     "attempt": attempt_index,
                     "pattern": pattern.value,
+                    "requested_capability": requested_capability,
                     **_reject(stats, "graph_composition_failed", detail=str(exc)[:200]),
                 }
             )
@@ -264,6 +406,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 {
                     "attempt": attempt_index,
                     "pattern": pattern.value,
+                    "requested_capability": requested_capability,
                     **_reject(stats, "near_duplicate", detail=graph.id),
                 }
             )
@@ -275,9 +418,25 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         preferred_value = (
             next_preferred_family(quota.targets, stats.family_counts) if quota.targets else None
         )
+        if requested_capability is not None:
+            preferred_value = next(
+                (
+                    family.value
+                    for family in CAPABILITY_BY_ID[requested_capability].families
+                    if family in config.families
+                ),
+                preferred_value,
+            )
         preferred = QuestionFamily(preferred_value) if preferred_value is not None else None
+        if requested_capability is not None:
+            targeted_families = CAPABILITY_BY_ID[requested_capability].families
+            preferred = next(
+                (family for family in targeted_families if family in config.families),
+                preferred,
+            )
         layout_reasons: list[str] = []
         quota_miss_family: str | None = None
+        answer_class_miss: str | None = None
         chosen: (
             tuple[
                 DiagramGraph,
@@ -299,8 +458,25 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 font_size=config.font_size,
                 layout_key=layout_key,
             )
+            if config.grammar_profile == "diagnostic_v3":
+                # Geometry reconciliation can discover crossings introduced by
+                # rewrites. Neutralize those IDs too, then rebuild geometry so
+                # visible labels and model-facing questions share the same
+                # answer-independent marker namespace.
+                neutral_graph = _neutralize_diagnostic_marker_tags(candidate_graph, config.seed)
+                if neutral_graph is not candidate_graph:
+                    candidate_graph, crossing_status = prepare_graph_geometry(
+                        neutral_graph,
+                        svg_width=config.svg_width,
+                        svg_height=config.svg_height,
+                        font_size=config.font_size,
+                        layout_key=layout_key,
+                    )
             candidate_counterfactual = None
-            if counterfactual_pair_count < MAX_TOPOLOGY_PAIRS:
+            if (
+                requested_capability == "counterfactual_reasoning"
+                and counterfactual_pair_count < MAX_TOPOLOGY_PAIRS
+            ):
                 cf = make_counterfactual_specs(candidate_graph)
                 if cf is not None:
                     candidate_counterfactual = cf
@@ -308,6 +484,9 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             candidate_spec: QuestionSpec | None
             if candidate_counterfactual is not None:
                 candidate_spec = candidate_counterfactual[0]
+            elif requested_capability == "counterfactual_reasoning":
+                layout_reasons.append(f"{layout_key}:counterfactual_pair_unavailable")
+                continue
             else:
                 candidate_spec = generate_question(
                     candidate_graph,
@@ -316,14 +495,64 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     sample_index=attempt_index,
                     preferred_family=preferred,
                     grammar_profile=config.grammar_profile,
+                    target_boolean_answers=(
+                        {
+                            family: target
+                            for family in config.families
+                            if (target := _next_boolean_target(stats.boolean_answers, family.value))
+                            is not None
+                        }
+                        if config.grammar_profile == "diagnostic_v3"
+                        else None
+                    ),
+                    allowed_programs=(
+                        config.target_programs or PROGRAMS_BY_CAPABILITY[requested_capability]
+                        if requested_capability is not None
+                        and requested_capability != "layout_invariance"
+                        else None
+                    ),
                 )
             if candidate_spec is None:
                 layout_reasons.append(f"{layout_key}:no_applicable_question_family")
+                continue
+            if (
+                requested_capability is not None
+                and requested_capability != "layout_invariance"
+                and candidate_spec.family not in CAPABILITY_BY_ID[requested_capability].families
+            ):
+                layout_reasons.append(f"{layout_key}:requested_capability_not_supported")
+                continue
+            allowed_programs = (
+                PROGRAMS_BY_CAPABILITY.get(requested_capability, ())
+                if requested_capability is not None
+                else ()
+            )
+            if (
+                requested_capability not in {None, "layout_invariance"}
+                and candidate_spec.program not in allowed_programs
+            ):
+                layout_reasons.append(f"{layout_key}:requested_operation_not_supported")
                 continue
             if quota.is_retryable_miss(
                 candidate_spec.family.value, preferred_value, stats.family_counts
             ):
                 quota_miss_family = candidate_spec.family.value
+                break
+            if (
+                (
+                    config.grammar_profile == "diagnostic_v3"
+                    and candidate_spec.answer_type.value == "boolean"
+                    and requested_capability != "counterfactual_reasoning"
+                )
+                and not _boolean_class_quota_allows(
+                    stats.boolean_answers,
+                    candidate_spec.family.value,
+                    candidate_spec.answer,
+                )
+                and stats.boolean_quota_misses[candidate_spec.family.value]
+                < (MAX_BOOLEAN_QUOTA_MISS_STREAK)
+            ):
+                answer_class_miss = candidate_spec.family.value
                 break
 
             try:
@@ -382,7 +611,20 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     "attempt": attempt_index,
                     "pattern": pattern.value,
                     "diagram": graph.id,
+                    "requested_capability": requested_capability,
                     **_reject(stats, "family_quota_miss", detail=quota_miss_family),
+                }
+            )
+            continue
+        if answer_class_miss is not None:
+            stats.boolean_quota_misses[answer_class_miss] += 1
+            rejected_records.append(
+                {
+                    "attempt": attempt_index,
+                    "pattern": pattern.value,
+                    "diagram": graph.id,
+                    "requested_capability": requested_capability,
+                    **_reject(stats, "answer_class_quota_miss", detail=answer_class_miss),
                 }
             )
             continue
@@ -392,6 +634,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     "attempt": attempt_index,
                     "pattern": pattern.value,
                     "diagram": graph.id,
+                    "requested_capability": requested_capability,
                     **_reject(stats, "layout_infeasible", detail=";".join(layout_reasons)[:200]),
                 }
             )
@@ -426,6 +669,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             rewrite_history=rewrite_history,
             complexity=complexity.as_dict(),
             view_box=artifacts.view_box,
+            requested_capability=requested_capability,
         )
         task_report = validate_task(
             provisional_task.to_dict(),
@@ -440,6 +684,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                     "attempt": attempt_index,
                     "pattern": pattern.value,
                     "diagram": graph.id,
+                    "requested_capability": requested_capability,
                     **_reject(stats, code),
                 }
             )
@@ -449,17 +694,30 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
             continue
 
         task = provisional_task
-
         pair_updates: dict[str, str] = {}
         staged_pair_tasks: list[BenchmarkTask] = []
         staged_pair_artifacts: list[RenderArtifacts] = []
         staged_pair_records: list[dict[str, Any]] = []
         staged_pair_quality: list[VisualQualityReport] = []
-        if layout_pair_count < MAX_LAYOUT_PAIRS and pattern not in COUNTERFACTUAL_PATTERNS:
+        if (
+            layout_pair_count < MAX_LAYOUT_PAIRS or requested_capability == "layout_invariance"
+        ) and pattern not in COUNTERFACTUAL_PATTERNS:
             candidate_pair_id = f"pair-layout-{layout_pair_count + 1:03d}"
             layout_result: PairResult | None = make_layout_variant(
                 artifacts, spec, config, candidate_pair_id
             )
+            if requested_capability == "layout_invariance" and layout_result is None:
+                rejected_records.append(
+                    {
+                        "attempt": attempt_index,
+                        "pattern": pattern.value,
+                        "diagram": graph.id,
+                        "requested_capability": requested_capability,
+                        **_reject(stats, "layout_pair_infeasible"),
+                    }
+                )
+                quality_reports.pop(svg_ref, None)
+                continue
             if layout_result is not None:
                 variant_ref = f"pairs/{layout_result.task.diagram_id}.svg"
                 pair_quality = audit_artifact_quality(
@@ -480,6 +738,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                             "attempt": attempt_index,
                             "pattern": pattern.value,
                             "diagram": graph.id,
+                            "requested_capability": requested_capability,
                             **_reject(stats, "pair_visual_quality", detail=code),
                         }
                     )
@@ -534,6 +793,7 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                             "attempt": attempt_index,
                             "pattern": pattern.value,
                             "diagram": graph.id,
+                            "requested_capability": requested_capability,
                             **_reject(stats, "pair_visual_quality", detail=code),
                         }
                     )
@@ -601,8 +861,16 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
                 quality=quality,
             )
         )
+        if spec.answer_type.value == "boolean":
+            family_answers = stats.boolean_answers.setdefault(spec.family.value, Counter())
+            family_answers[str(spec.answer).lower()] += 1
+            if stats.boolean_quota_misses[spec.family.value] >= MAX_BOOLEAN_QUOTA_MISS_STREAK:
+                stats.boolean_quota_relaxed[spec.family.value] += 1
+            stats.boolean_quota_misses[spec.family.value] = 0
         used_diagram_ids.add(graph.id)
         stats.accepted += 1
+        if requested_capability is not None:
+            stats.capability_counts[requested_capability] += 1
         quota.record_acceptance()
         stats.family_counts[spec.family.value] += 1
         stats.pattern_counts[pattern.value] += 1
@@ -867,7 +1135,14 @@ def _finalize(
         "utf-8"
     )
     (out_dir / "manifest.json").write_bytes(manifest_bytes)
-    manifest["manifest_sha256"] = sha256_hex(manifest_bytes)
+    # JSON object keys are strings on disk. Normalize through JSON before
+    # hashing so integer-keyed histograms use the same lexical sort order in
+    # generation and later verification.
+    normalized_manifest = json.loads(manifest_bytes.decode("utf-8"))
+    normalized_bytes = json.dumps(
+        normalized_manifest, ensure_ascii=False, sort_keys=True, indent=2
+    ).encode("utf-8")
+    manifest["manifest_sha256"] = sha256_hex(normalized_bytes)
     (out_dir / "manifest.json").write_bytes(
         json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
     )

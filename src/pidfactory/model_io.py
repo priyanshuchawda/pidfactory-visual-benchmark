@@ -85,11 +85,12 @@ def answer_response_schema(answer_type: str) -> dict[str, Any]:
         answer_schema = {"type": "boolean"}
     elif answer_type == "integer":
         answer_schema = {"type": "integer"}
-    elif answer_type == "tag":
+    elif answer_type == "tag" or answer_type == "tag_sequence":
         answer_schema = {"type": "string"}
     else:
         raise ValidationError(
-            "answer_type_unsupported", "Only boolean, integer, and tag answers are supported."
+            "answer_type_unsupported",
+            "Supported answers are boolean, integer, tag, and tag_sequence.",
         )
     return {
         "type": "object",

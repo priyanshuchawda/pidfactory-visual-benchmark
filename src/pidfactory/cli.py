@@ -105,14 +105,14 @@ def _font_hint() -> str:
 @app.command()
 def generate(
     config: Path | None = typer.Option(None, "--config", help="YAML/JSON/TOML config file."),
-    seed: int = typer.Option(42, "--seed", min=0),
-    count: int = typer.Option(10, "--count", min=1),
+    seed: int | None = typer.Option(None, "--seed", min=0),
+    count: int | None = typer.Option(None, "--count", min=1),
     out: Path = typer.Option(Path("runs/sample"), "--out"),
     max_attempts: int | None = typer.Option(None, "--max-attempts", min=1),
     image_profile: str = typer.Option(
-        "benchmark_clean", "--image-profile", help="benchmark_clean or audit_preview"
+        None, "--image-profile", help="benchmark_clean or audit_preview"
     ),
-    debug_overlays: bool = typer.Option(False, "--debug-overlays/--no-debug-overlays"),
+    debug_overlays: bool | None = typer.Option(None, "--debug-overlays/--no-debug-overlays"),
     rewrite_steps_min: int | None = typer.Option(None, "--rewrite-steps-min", min=0),
     rewrite_steps_max: int | None = typer.Option(None, "--rewrite-steps-max", min=0),
     max_components: int | None = typer.Option(None, "--max-components", min=4),

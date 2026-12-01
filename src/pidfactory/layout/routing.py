@@ -242,7 +242,7 @@ def _route_score(
     length = sum(first.distance_to(second) for first, second in pairwise(points))
     return (
         1000 * hits
-        + 30 * max(0, declared_crossings - crossings)
+        + 1000 * max(0, declared_crossings - crossings)
         + int(length)
         + 6 * max(0, len(points) - 2)
     )
@@ -472,6 +472,20 @@ def _label_candidates(box: Rect, width: float, height: float, canvas: Rect) -> t
                 Rect(box.x - distance - width, box.center.y - height / 2, width, height),
             )
         )
+        # Nearby horizontal offsets let labels clear a neighbor at the same
+        # vertical level without forcing a large global layout expansion.
+        for dx in (-56.0, -32.0, 32.0, 56.0):
+            candidates.extend(
+                (
+                    Rect(box.center.x + dx - width / 2, box.y - distance - height, width, height),
+                    Rect(
+                        box.center.x + dx - width / 2,
+                        box.y + box.height + distance,
+                        width,
+                        height,
+                    ),
+                )
+            )
     for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
         for distance in (58.0, 92.0):
             candidates.append(
@@ -573,6 +587,16 @@ def _place_labels(
     for junction in graph.junctions:
         point = junctions[junction.id]
         owners.append((junction.id, junction.tag, Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0)))
+    declared_crossings = graph.metadata.get("crossing_ids", [])
+    declared_crossing_ids = (
+        set(item for item in declared_crossings if isinstance(item, str))
+        if isinstance(declared_crossings, list)
+        else set()
+    )
+    for crossing in crossings:
+        if crossing.id in declared_crossing_ids:
+            marker_box = Rect(crossing.point.x - 6.0, crossing.point.y - 6.0, 12.0, 12.0)
+            owners.append((crossing.id, crossing.id, marker_box))
     for owner_id, tag, owner_box in sorted(owners, key=lambda item: item[0]):
         width = estimate_text_width(tag, font_size)
         height = 18.0
@@ -773,12 +797,24 @@ def build_geometry(
         segments.extend(_segments(points, connection.id, connection.kind))
 
     raw_crossings = compute_crossings(tuple(segments), junctions)
+    declared = graph.metadata.get("crossing_ids", [])
+    declared_ids = (
+        [item for item in declared if isinstance(item, str)] if isinstance(declared, list) else []
+    )
+    crossings = tuple(
+        CrossingPoint(
+            id=declared_ids[index] if index < len(declared_ids) else crossing.id,
+            point=crossing.point,
+            edge_ids=crossing.edge_ids,
+        )
+        for index, crossing in enumerate(raw_crossings)
+    )
     labels, label_retries, label_conflicts = _place_labels(
         graph,
         boxes,
         junctions,
         tuple(segments),
-        raw_crossings,
+        crossings,
         port_points,
         font_size,
         canvas,
@@ -790,17 +826,6 @@ def build_geometry(
     assert isinstance(evaluations_total, int) and isinstance(expansions_total, int)
     diagnostics["routing_work_units"] = evaluations_total + expansions_total
 
-    declared = graph.metadata.get("crossing_ids", [])
-    declared_ids = (
-        [item for item in declared if isinstance(item, str)] if isinstance(declared, list) else []
-    )
-    crossings: list[CrossingPoint] = []
-    for index, crossing in enumerate(raw_crossings):
-        crossing_id = declared_ids[index] if index < len(declared_ids) else crossing.id
-        crossings.append(
-            CrossingPoint(id=crossing_id, point=crossing.point, edge_ids=crossing.edge_ids)
-        )
-
     return GeometryIR(
         canvas=canvas,
         component_boxes=boxes,
@@ -809,7 +834,7 @@ def build_geometry(
         routes=routes,
         segments=tuple(segments),
         labels=labels,
-        crossings=tuple(crossings),
+        crossings=crossings,
         diagnostics=diagnostics,
     )
 

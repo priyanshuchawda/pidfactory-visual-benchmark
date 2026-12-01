@@ -80,7 +80,9 @@ def make_layout_variant(
             pass
         elif marker_id not in {junction.id for junction in mirrored.junctions}:
             return None
-    artifacts = _render_variant(mirrored, config, view_box=base.view_box)
+    # Mirroring can move label extents relative to the base geometry. Reuse the
+    # layout, not the old crop: compute a fresh frame from mirrored geometry.
+    artifacts = _render_variant(mirrored, config, view_box=None)
     task = build_task(
         graph=mirrored,
         spec=spec,

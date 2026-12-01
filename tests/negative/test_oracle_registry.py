@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pidfactory.domain.grammar import compose_graph
-from pidfactory.domain.schema import PatternId
+from pidfactory.domain.schema import PatternId, QuestionFamily
 from pidfactory.domain.seeding import stage_rng
 from pidfactory.oracle import (
     AnswerType,
@@ -25,18 +25,8 @@ def _rng(graph_id: str) -> object:
 
 
 def test_registry_covers_all_nine_families() -> None:
-    assert len(ORACLE_PROGRAMS) == 9
-    assert {impl.family.value for impl in ORACLE_PROGRAMS.values()} == {
-        "count",
-        "tag",
-        "direct",
-        "path",
-        "bypass",
-        "branch",
-        "instrument",
-        "control",
-        "crossing",
-    }
+    assert {impl.family for impl in ORACLE_PROGRAMS.values()} == set(QuestionFamily)
+    assert len(ORACLE_PROGRAMS) >= len(QuestionFamily)
 
 
 def test_unknown_program_fails_closed() -> None:

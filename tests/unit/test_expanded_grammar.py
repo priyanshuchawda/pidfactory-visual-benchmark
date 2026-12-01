@@ -8,10 +8,17 @@ import pytest
 
 from pidfactory.diversity import compare_topology_splits, topology_classes
 from pidfactory.domain.complexity import compute_complexity
-from pidfactory.domain.graph import reachable, reachable_by_enumeration, semantic_graph_hash
+from pidfactory.domain.graph import (
+    find_process_path,
+    reachable,
+    reachable_by_enumeration,
+    semantic_graph_hash,
+)
 from pidfactory.domain.patterns import (
+    build_crossing,
     build_multi_stage,
     build_parallel_equipment,
+    build_serial_chain,
     build_split_merge,
 )
 from pidfactory.domain.rewrites import EXPANDED_OPERATORS, apply_rewrites, insert_equipment_stage
@@ -20,9 +27,11 @@ from pidfactory.oracle import (
     AnswerType,
     generate_question,
     make_branch_route_comparison,
+    make_crossing,
     make_shortest_route_length,
 )
 from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
+from pidfactory.pipeline import prepare_graph_geometry
 from pidfactory.validate import validate_graph, validate_oracle
 
 
@@ -56,6 +65,63 @@ def test_new_motifs_are_valid_and_have_expected_structure() -> None:
         {"dev": [multi], "holdout": [multi.model_copy(update={"id": "renamed"})]}
     )
     assert overlap["cross_split_overlap_count"] == 1
+
+
+@pytest.mark.parametrize("depth", (2, 4, 6, 8))
+def test_serial_chain_constructor_hits_requested_process_edge_depth(depth: int) -> None:
+    graph = build_serial_chain(450, random.Random(5), route_length_edges=depth)
+    source = next(item for item in graph.components if item.type.value == "inlet")
+    target = next(item for item in graph.components if item.type.value == "outlet")
+    path = find_process_path(graph, source.id, target.id)
+    assert path is not None
+    assert len(path[1]) == depth
+    assert graph.metadata["requested_route_length_edges"] == depth
+    assert validate_graph(graph).ok
+
+
+def test_crossing_and_junction_cases_are_constructible_and_oracle_verified() -> None:
+    cases = (
+        (build_crossing(410, random.Random(0)), False),
+        (build_split_merge(410, random.Random(0)), True),
+    )
+    for graph, expected in cases:
+        graph, status = prepare_graph_geometry(graph, svg_width=1200, svg_height=750, font_size=14)
+        assert status == "unchanged"
+        spec = make_crossing(graph, random.Random(3))
+        assert spec is not None
+        assert spec.answer is expected
+        result = evaluate_oracle(graph, spec.program, spec.arguments)
+        assert result.answer is expected
+        assert validate_oracle(graph, spec).ok
+
+
+def test_crossing_question_honors_requested_boolean_class() -> None:
+    unconnected, _ = prepare_graph_geometry(
+        build_crossing(411, random.Random(0)), svg_width=1200, svg_height=750, font_size=14
+    )
+    connected, _ = prepare_graph_geometry(
+        build_split_merge(411, random.Random(0)), svg_width=1200, svg_height=750, font_size=14
+    )
+    assert make_crossing(unconnected, random.Random(1), target_answer=False).answer is False
+    assert make_crossing(connected, random.Random(1), target_answer=True).answer is True
+    assert make_crossing(unconnected, random.Random(1), target_answer=True) is None
+    assert make_crossing(connected, random.Random(1), target_answer=False) is None
+
+
+def test_allowed_oracle_program_controls_path_question_generation() -> None:
+    graph = build_multi_stage(412, random.Random(0))
+    spec = generate_question(
+        graph,
+        (QuestionFamily.PATH,),
+        seed=2,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        target_boolean_answers={QuestionFamily.PATH: True},
+        allowed_programs=("shortest_process_route_length",),
+    )
+    assert spec is not None
+    assert spec.program == "shortest_process_route_length"
+    assert spec.answer_type is AnswerType.INTEGER
 
 
 def test_equipment_stage_rewrite_is_valid_reproducible_and_changes_topology() -> None:

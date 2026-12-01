@@ -53,6 +53,8 @@ class PatternId(StrEnum):
     CROSSING = "crossing"
     MULTI_STAGE = "multi_stage"
     PARALLEL_EQUIPMENT = "parallel_equipment"
+    SERIAL_CHAIN = "serial_chain"
+    SHARED_PARALLEL = "shared_parallel"
 
 
 class QuestionFamily(StrEnum):
