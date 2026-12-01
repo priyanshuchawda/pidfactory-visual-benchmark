@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import product
+from itertools import combinations, product
 
 from pidfactory.canonical import canonical_hash
 from pidfactory.domain.patterns import _exchanger, _finish, _pipe, _pump, _terminal
@@ -40,6 +40,61 @@ class ReachabilityInterventionFamily:
 
     def answer_vector(self) -> tuple[bool, ...]:
         return tuple(item.expected_answer for item in self.variants)
+
+    def dependency_certificate(self) -> dict[str, object]:
+        """Derive intervention dependencies from graph-evaluated family members."""
+        by_state = {item.state: item.expected_answer for item in self.variants}
+        variable_names = ("A", "B", "C")
+        pivotal_contexts: dict[str, list[dict[str, bool]]] = {}
+        for index, name in enumerate(variable_names):
+            contexts: list[dict[str, bool]] = []
+            other_indices = tuple(i for i in range(3) if i != index)
+            for other_values in product((False, True), repeat=2):
+                low = [False, False, False]
+                high = [False, False, False]
+                low[index] = False
+                high[index] = True
+                for other_index, value in zip(other_indices, other_values, strict=True):
+                    low[other_index] = value
+                    high[other_index] = value
+                low_state = (low[0], low[1], low[2])
+                high_state = (high[0], high[1], high[2])
+                if by_state[low_state] != by_state[high_state]:
+                    contexts.append(
+                        {
+                            variable_names[other_index]: value
+                            for other_index, value in zip(other_indices, other_values, strict=True)
+                        }
+                    )
+            pivotal_contexts[name] = contexts
+
+        def minimal_changes(
+            baseline: tuple[bool, bool, bool], target_answer: bool
+        ) -> list[list[str]]:
+            candidates: list[tuple[str, ...]] = []
+            for count in range(1, 4):
+                for changed in combinations(variable_names, count):
+                    if any(set(prior).issubset(changed) for prior in candidates):
+                        continue
+                    state = list(baseline)
+                    for name in changed:
+                        index = variable_names.index(name)
+                        state[index] = not state[index]
+                    changed_state = (state[0], state[1], state[2])
+                    if by_state[changed_state] is target_answer:
+                        candidates.append(changed)
+            return [list(candidate) for candidate in candidates]
+
+        return {
+            "pivotal_contexts": pivotal_contexts,
+            "minimal_changes_from_all_false_to_true": minimal_changes(
+                (False, False, False), True
+            ),
+            "minimal_changes_from_all_true_to_false": minimal_changes(
+                (True, True, True), False
+            ),
+            "scope": "Only the three declared edge-direction interventions in this family.",
+        }
 
 
 def _fingerprint_base_graph(base: int) -> tuple[DiagramGraph, tuple[str, str, str]]:

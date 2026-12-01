@@ -13,6 +13,14 @@ def test_reachability_intervention_family_is_complete_and_graph_valid() -> None:
     assert family.expression == "A AND (B OR C)"
     assert family.variable_edge_ids == ("L002", "L004", "L008")
     assert family.answer_vector() == (False, False, False, False, False, True, True, True)
+    dependency = family.dependency_certificate()
+    assert dependency["pivotal_contexts"] == {
+        "A": [{"B": False, "C": True}, {"B": True, "C": False}, {"B": True, "C": True}],
+        "B": [{"A": True, "C": False}],
+        "C": [{"A": True, "B": False}],
+    }
+    assert dependency["minimal_changes_from_all_false_to_true"] == [["A", "B"], ["A", "C"]]
+    assert dependency["minimal_changes_from_all_true_to_false"] == [["A"], ["B", "C"]]
     assert len({variant.graph_hash for variant in family.variants}) == 8
     assert len({variant.question.prompt for variant in family.variants}) == 1
 

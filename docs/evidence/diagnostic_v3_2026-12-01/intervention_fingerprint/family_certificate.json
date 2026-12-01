@@ -1,6 +1,56 @@
 {
   "seed": 23,
   "expression": "A AND (B OR C)",
+  "dependency_analysis": {
+    "pivotal_contexts": {
+      "A": [
+        {
+          "B": false,
+          "C": true
+        },
+        {
+          "B": true,
+          "C": false
+        },
+        {
+          "B": true,
+          "C": true
+        }
+      ],
+      "B": [
+        {
+          "A": true,
+          "C": false
+        }
+      ],
+      "C": [
+        {
+          "A": true,
+          "B": false
+        }
+      ]
+    },
+    "minimal_changes_from_all_false_to_true": [
+      [
+        "A",
+        "B"
+      ],
+      [
+        "A",
+        "C"
+      ]
+    ],
+    "minimal_changes_from_all_true_to_false": [
+      [
+        "A"
+      ],
+      [
+        "B",
+        "C"
+      ]
+    ],
+    "scope": "Only the three declared edge-direction interventions in this family."
+  },
   "variables": {
     "A": "directed connection L002",
     "B": "directed connection L004",

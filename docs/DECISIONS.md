@@ -264,3 +264,11 @@
 - **Decision:** Add a deterministic three-variable family, `A AND (B OR C)`, by reversing three declared junction-to-junction process edges. All eight states are generated. Components, junctions, labels, undirected topology, placement and question wording are held fixed; the intervention changes only the selected directed edge orientations. Each answer is evaluated against the compiled graph and checked against the declared truth table. Full-resolution PNG/SVG, semantic graphs, owner certificate and answer-free review ZIPs are stored under `docs/evidence/diagnostic_v3_2026-12-01/intervention_fingerprint/`.
 - **Consequence:** The family demonstrates a reproducible graph-certified truth-table workflow and provides a blind-review packet. It is a small synthetic reachability experiment, not independent human review, model evaluation, proof of visual answerability, or a claim about physical process behavior. The review responses and model results remain pending.
 
+## ADR-034 - Derive intervention dependencies from evaluated graph states
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** A truth table is useful, but does not directly expose when each edit is pivotal or which smallest edit sets change an outcome. Hardcoding the Boolean expression's known properties would not establish that the generated diagrams implement them.
+- **Decision:** Derive context-specific pivotality and minimal changes from all eight graph-evaluated variants. The owner certificate reports contexts where toggling each edge direction changes reachability, minimal interventions from all-false to true, and minimal interventions from all-true to false. Blind ZIP entries now use fixed timestamps and metadata so identical image/question inputs produce byte-identical packages.
+- **Consequence:** For this declared intervention space, enabling sets are `{A,B}` and `{A,C}`; disabling sets are `{A}` and `{B,C}`. These dependencies are bounded to the three modeled edge orientations and do not imply properties over arbitrary graph changes. Dependency tests, deterministic ZIP checks and the fast regression suite pass.
+

@@ -15,6 +15,25 @@ from pidfactory.pipeline import audit_artifact_quality, render_graph, validate_a
 from pidfactory.runverifier import validate_saved_svg
 
 
+def _write_blind_package(path: Path, image_bytes: bytes, question: str) -> None:
+    """Write a stable ZIP with no answer-bearing member names or timestamps."""
+    members = {
+        "image.png": image_bytes,
+        "question.txt": question + "\n\nAnswer Yes or No. If unclear, state that.\n",
+        "response.txt": (
+            "Answer:\nReadable: yes / no\nUnambiguous: yes / no\n"
+            "Visible evidence:\nConfidence: high / medium / low\n"
+        ),
+    }
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for name, content in members.items():
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            package.writestr(info, content)
+
+
 def build_gallery(output: Path, *, seed: int) -> dict[str, object]:
     """Build full-resolution images, private certificates and blind review zips."""
     for directory in ("graphs", "diagrams", "review_packages"):
@@ -80,16 +99,7 @@ def build_gallery(output: Path, *, seed: int) -> dict[str, object]:
         graph_file_hash = hashlib.sha256(graph_path.read_bytes()).hexdigest()
         token = hashlib.sha256(f"blind:{variant.graph_hash}:review-v1".encode()).hexdigest()[:12]
         package_path = output / "review_packages" / f"review-{token}.zip"
-        with zipfile.ZipFile(package_path, "w", compression=zipfile.ZIP_DEFLATED) as package:
-            package.writestr("image.png", png_path.read_bytes())
-            package.writestr(
-                "question.txt", prompt + "\n\nAnswer Yes or No. If unclear, state that.\n"
-            )
-            package.writestr(
-                "response.txt",
-                "Answer:\nReadable: yes / no\nUnambiguous: yes / no\n"
-                "Visible evidence:\nConfidence: high / medium / low\n",
-            )
+        _write_blind_package(package_path, png_path.read_bytes(), prompt)
 
         records.append(
             {
@@ -134,6 +144,7 @@ def build_gallery(output: Path, *, seed: int) -> dict[str, object]:
     certificate = {
         "seed": seed,
         "expression": family.expression,
+        "dependency_analysis": family.dependency_certificate(),
         "variables": {
             "A": "directed connection L002",
             "B": "directed connection L004",
@@ -158,7 +169,7 @@ This prototype constructs eight valid diagrams from one connected network. The s
 
 The interventions reverse three junction-to-junction process connections. `A` is the shared upstream connection; `B` and `C` are alternative downstream branch connections. Component identities, positions, undirected connectivity and question wording are preserved. Only the three directed edge orientations change. No valve states or physical process assumptions are modeled.
 
-The answer vector is derived from the compiled graph and checked against `A AND (B OR C)`. Every graph passed graph/oracle validation, every saved SVG passed geometry verification, and all images passed automated visual checks with zero fatal contacts. `review_packages/` contains an image, the shared question and response fields only; answer/state mapping is in the separate owner certificate.
+The answer vector is derived from the compiled graph and checked against `A AND (B OR C)`. The certificate also reports context-specific pivotal variables and minimal changes between all-false/all-true states, derived from the eight graph-evaluated answers. Every graph passed graph/oracle validation, every saved SVG passed geometry verification, and all images passed automated visual checks with zero fatal contacts. `review_packages/` contains an image, the shared question and response fields only; answer/state mapping is in the separate owner certificate.
 
 The contact sheet is a navigation view. Inspect full-resolution files in `diagrams/`. This is one small synthetic intervention family, not independent human review or a model result.
 """,
