@@ -234,11 +234,17 @@ def main() -> None:
     model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
         MODEL_ID,
         revision=MODEL_REVISION,
-        torch_dtype=torch.float16 if cuda_available else torch.float32,
+        dtype=torch.float16 if cuda_available else torch.float32,
         device_map="auto" if cuda_available else "cpu",
         low_cpu_mem_usage=True,
         attn_implementation="sdpa",
     ).eval()
+    resolved_device_map = getattr(model, "hf_device_map", None)
+    if resolved_device_map is not None:
+        resolved_device_map = {
+            str(key): str(value) if isinstance(value, torch.device) else value
+            for key, value in resolved_device_map.items()
+        }
     metadata = {
         "model_id": MODEL_ID,
         "model_revision": MODEL_REVISION,
@@ -249,7 +255,7 @@ def main() -> None:
         "precision": "float16" if cuda_available else "float32",
         "runtime_device": "cuda" if cuda_available else "cpu",
         "quantization": None,
-        "device_map": getattr(model, "hf_device_map", None),
+        "device_map": resolved_device_map,
         "processor_min_pixels": MIN_PIXELS,
         "processor_max_pixels": MAX_PIXELS,
         "generation": {"do_sample": False, "max_new_tokens": 64},
