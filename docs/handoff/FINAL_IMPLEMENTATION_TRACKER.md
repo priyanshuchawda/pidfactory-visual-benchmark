@@ -31,8 +31,11 @@ contains each completed change. Historical evaluation outputs remain immutable.
 - [x] Current working-tree changes pass the full local suite: 361 passed in
   368.83s, including the formerly slow family-quota test (121.64s), at code
   commit `cfe2b085bb9ce1487e773fe9a76b4113687846fe` plus evidence/documentation
-  changes. Shortcut-screen follow-up: 20 focused tests passed in 224.26s; CI for
-  that follow-up is pending.
+  changes. Shortcut-screen pair-contract changes passed 20 focused tests in
+  224.26s and remote CI on `4067931af3e173237cd9b703d57c21d22c8a9a4f`
+  (run [46986001151](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46986001151)).
+  The subsequent exact-question score correction passed 15 focused tests in
+  103.02s; its CI run for `17b32813c1ddd90bac6e0bf34a41d40154ad7738` is pending.
 - [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
   passes the six built-in patterns.
 - [x] Reproduced and profiled the balanced family-quota integration test; it
@@ -88,6 +91,17 @@ contains each completed change. Historical evaluation outputs remain immutable.
   layout-invariant/topology-counterfactual pairs preserve identical wording;
   layout-invariant pairs must preserve the reference answer. Integrated into
   the existing CLI, family-quota acceptance check and report pipeline.
+- [x] A fresh diagnostic pilot at
+  `docs/evidence/research_v4_capability_pilot_20261203/` contains 12 tasks over
+  constrained reachability, crossing/junction discrimination, instrument
+  tracing and multi-hop reasoning. The saved-artifact validator passed all 12
+  tasks and 5 pair variants. Diversity analysis found 10 typed topology classes.
+  Shortcut screen had no flags, but the run has no answer-changing pairs and is
+  not the final benchmark.
+- [x] The previous `capability_image_showcase_verified_20261201` run was
+  rechecked with the current saved-byte validator and failed on geometry,
+  crossing declarations and raster labels. It is historical evidence only and
+  is excluded from the new pilot.
 - [ ] Integrate text, visual and packaging shortcut baselines into dataset
   acceptance, including held-out family splits.
 - [ ] Add positive/negative matched families for crossings, signal assignment,

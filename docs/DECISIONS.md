@@ -344,3 +344,11 @@
 - **Decision:** Render all semantic states provisionally, use their union of typed line geometry and crossing locations as label-placement clearance, then render each state using the same family-wide placement objective. The builder requires identical SVG label attributes, rejects SVG differences outside signal polylines, and checks decoded PNG differences against signal strokes only. The constructor no longer forces a middle-valve assignment. The evidence builder reports controlled-valve index frequencies over 256 constructor seeds and positional/tag-arithmetic baselines across every rendered state.
 - **Consequence:** Source-locked evidence in `docs/evidence/instrument_signal_families_v4/`, generated from `cfe2b085bb9ce1487e773fe9a76b4113687846fe`, contains 4 families and 12 states across 3- and 4-valve-per-route topologies. Labels are fixed in all families; each first/middle/last positional baseline is correct on 4/12 states, nearest-valve is 4/12, and vessel-suffix-plus-one is 0/12. These are synthetic heuristic baselines, not model results or proof that no other shortcut exists. Raster corroboration is SVG-guided, not independent PNG typed-edge reconstruction.
 
+## ADR-044 - Report exact-question baselines only on repeated question strings
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** Counting a unique question as correctly predicted by an exact-question lookup produces a misleading 100% score, even though no lookup result is available for an unseen string. Matched variants also need an automated check that the question remains fixed.
+- **Decision:** Shortcut-screen v2 groups normalized exact question strings, reports lookup accuracy only on repeated groups with explicit coverage, and counts groups containing multiple answer classes. It audits that layout-invariant and topology-counterfactual pair members retain identical wording; layout-invariant pairs must also retain the answer.
+- **Consequence:** The measure is explicitly a repeated-string resubstitution diagnostic, not a held-out question-only classifier or model result. The generated 12-task pilot has five repeated groups from answer-preserving layout variants and no answer-changing question groups, so it does not establish counterfactual sensitivity.
+
