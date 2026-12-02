@@ -125,6 +125,32 @@ def _direct_process_connection(graph: DiagramGraph, arguments: dict[str, Any]) -
     return OracleResult(bool(edge_ids), AnswerType.BOOLEAN, (node_a, node_b), edge_ids)
 
 
+def _process_arrow_points_from_to(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    """Check the depicted arrow orientation for one adjacent component pair."""
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    candidates = [
+        connection
+        for connection in graph.connections
+        if connection.kind is EdgeKind.PROCESS_PIPE
+        and {
+            graph.endpoint_owner_id(connection.source),
+            graph.endpoint_owner_id(connection.target),
+        }
+        == {source, target}
+    ]
+    if len(candidates) != 1:
+        raise OracleArgumentError(
+            "arrow-direction query requires exactly one direct process pipe between the components"
+        )
+    connection = candidates[0]
+    points_from_to = (
+        graph.endpoint_owner_id(connection.source) == source
+        and graph.endpoint_owner_id(connection.target) == target
+    )
+    return OracleResult(points_from_to, AnswerType.BOOLEAN, (source, target), (connection.id,))
+
+
 def _reachability(graph: DiagramGraph, arguments: dict[str, Any], *, avoid: bool) -> OracleResult:
     source = _resolve_node(graph, _str_arg(arguments, "source_id"))
     target = _resolve_node(graph, _str_arg(arguments, "target_id"))
@@ -570,6 +596,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "direct_process_connection": OracleImpl(
         QuestionFamily.DIRECT, AnswerType.BOOLEAN, _direct_process_connection
+    ),
+    "process_arrow_points_from_to": OracleImpl(
+        QuestionFamily.DIRECT, AnswerType.BOOLEAN, _process_arrow_points_from_to
     ),
     "reachable_process": OracleImpl(QuestionFamily.PATH, AnswerType.BOOLEAN, _reachable_process),
     "shortest_process_route_length": OracleImpl(

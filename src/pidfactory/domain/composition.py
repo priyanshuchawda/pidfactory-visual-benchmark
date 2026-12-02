@@ -143,6 +143,7 @@ class WitnessFirstSpec:
     min_parallel_depth: int = 2
     max_parallel_depth: int = 4
     seed: int = 0
+    target_answer: bool = False
 
     def __post_init__(self) -> None:
         if not 3 <= self.route_count <= 64:
@@ -703,15 +704,17 @@ def synthesize_process_network(base: int, spec: CompositionSpec) -> DiagramGraph
 
 
 def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) -> DiagramGraph:
-    """Build the required/excluded route witnesses before expanding the graph.
+    """Build a positive or negative required/excluded witness before expansion.
 
-    Two candidate routes share the required exchanger and then split through
-    separate exclusion valves. Remaining routes occupy a separate alternative
-    subnetwork that contains neither the required exchanger nor either
-    exclusion. Equipment padding is inserted after construction and cannot
-    alter the witness predicates or route count.
+    For a negative target, two candidate routes share the required exchanger
+    and then split through separate exclusion valves; remaining alternatives
+    omit the required exchanger. For a positive target, a third route through
+    the required exchanger avoids both excluded valves. Equipment padding is
+    inserted after construction and cannot alter the target answer or route
+    count.
     """
-    alternative_routes = spec.route_count - 2
+    witness_route_count = 3 if spec.target_answer else 2
+    alternative_routes = spec.route_count - witness_route_count
     # The fixed witness itself contains two nested parallel regions. The
     # remaining alternative subtree only needs to add depth when the requested
     # minimum exceeds that fixed depth.
@@ -719,7 +722,9 @@ def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) 
     alternative_depth_max = spec.max_parallel_depth - 1
     if alternative_depth_min > alternative_depth_max:
         raise ValueError("witness route depth is infeasible under the requested parallel bound")
-    if alternative_routes == 1:
+    if alternative_routes == 0:
+        alternatives: Network | None = None
+    elif alternative_routes == 1:
         if alternative_depth_min > 0 and spec.min_parallel_depth > 2:
             raise ValueError("a single alternative route cannot satisfy the requested nested depth")
         alternatives: Network = Equipment(
@@ -737,37 +742,39 @@ def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) 
             )
         )
 
+    excluded_branches: tuple[Network, ...] = (
+        Equipment("witness_exclusion_x", ComponentType.VALVE, "first excluded component"),
+        Equipment("witness_exclusion_y", ComponentType.VALVE, "second excluded component"),
+    )
+    if spec.target_answer:
+        # A nested third route is required to satisfy both the positive answer
+        # contract and the minimum-depth contract without repeating equipment.
+        alternatives_inside_required: Network = Parallel(
+            (
+                Parallel(excluded_branches),
+                Equipment(
+                    "witness_positive_route",
+                    ComponentType.PUMP,
+                    "required route avoiding exclusions",
+                ),
+            )
+        )
+    else:
+        alternatives_inside_required = Parallel(excluded_branches)
+    constrained_routes: Network = Serial(
+        (
+            Equipment("witness_required", ComponentType.EXCHANGER, "required by the question"),
+            alternatives_inside_required,
+        )
+    )
+    branches: tuple[Network, ...] = (constrained_routes,)
+    if alternatives is not None:
+        branches += (alternatives,)
+    route_region: Network = Parallel(branches) if len(branches) > 1 else branches[0]
     network: Network = Serial(
         (
             Equipment("witness_shared_upstream", ComponentType.VESSEL, "shared upstream"),
-            Parallel(
-                (
-                    Serial(
-                        (
-                            Equipment(
-                                "witness_required",
-                                ComponentType.EXCHANGER,
-                                "required by the question",
-                            ),
-                            Parallel(
-                                (
-                                    Equipment(
-                                        "witness_exclusion_x",
-                                        ComponentType.VALVE,
-                                        "first excluded component",
-                                    ),
-                                    Equipment(
-                                        "witness_exclusion_y",
-                                        ComponentType.VALVE,
-                                        "second excluded component",
-                                    ),
-                                )
-                            ),
-                        )
-                    ),
-                    alternatives,
-                )
-            ),
+            route_region,
             Equipment("witness_shared_downstream", ComponentType.VESSEL, "shared downstream"),
         )
     )
@@ -821,6 +828,7 @@ def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) 
                 "witness_first_contract": {
                     "schema_version": "witness-first-v1",
                     "requested_route_count": spec.route_count,
+                    "target_answer": spec.target_answer,
                     "achieved_route_count": directed_route_count(network),
                     "requested_equipment_count": [
                         spec.min_equipment_count,
@@ -841,7 +849,12 @@ def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) 
                             "witness_exclusion_y",
                         )
                     },
-                    "construction": "required-route pair and exclusion-free alternative, then serial equipment padding",
+                    "construction": (
+                        "required route through both excluded branches plus an exclusion-free required route"
+                        if spec.target_answer
+                        else "required-route pair and required-free alternatives"
+                    )
+                    + "; serial equipment padding",
                 },
             }
         }

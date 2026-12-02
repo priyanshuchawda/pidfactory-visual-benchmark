@@ -1,0 +1,373 @@
+"""Execute the frozen response-collapse package on a Colab GPU with Qwen3-VL-2B.
+
+The answer key is never read. Configure selection through ``PIDFACTORY_*``
+environment variables when invoking this file with ``colab exec -f``.
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+MODEL_ID = "Qwen/Qwen3-VL-2B-Instruct"
+MODEL_REVISION = "89644892e4d85e24eaac8bacfd4f463576704203"
+TRANSFORMERS_VERSION = "4.57.1"
+MAX_PIXELS = 1_048_576
+MIN_PIXELS = 224 * 224
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _install_runtime() -> None:
+    import importlib.util
+    import subprocess
+
+    if (
+        importlib.util.find_spec("transformers") is None
+        or importlib.util.find_spec("accelerate") is None
+    ):
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                f"transformers=={TRANSFORMERS_VERSION}",
+                "accelerate>=1.2,<2",
+            ],
+            check=True,
+        )
+
+
+def _strict_answer(raw: str, response_format: str, choices: dict[str, str] | None) -> bool | None:
+    if response_format == "boolean_json":
+        try:
+            parsed = json.loads(raw.strip())
+        except json.JSONDecodeError:
+            match = re.search(r"\{[^{}]*\}", raw, flags=re.DOTALL)
+            if not match:
+                return None
+            try:
+                parsed = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                return None
+        value = parsed.get("answer") if isinstance(parsed, dict) else None
+        return value if isinstance(value, bool) else None
+    if response_format == "plain_yes_no":
+        value = raw.strip().upper()
+        return value == "YES" if value in {"YES", "NO"} else None
+    value = raw.strip().upper()
+    if value not in {"A", "B"} or choices is None:
+        return None
+    return choices[value] == "YES"
+
+
+def _semantic_answer(raw: str, response_format: str, choices: dict[str, str] | None) -> bool | None:
+    strict = _strict_answer(raw, response_format, choices)
+    if strict is not None:
+        return strict
+    text = raw.strip()
+    if text.casefold() in {"yes", "no"}:
+        return text.casefold() == "yes"
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{[^{}]*\}", text, flags=re.DOTALL)
+        if not match:
+            return None
+        try:
+            parsed = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            return None
+    value = parsed.get("answer") if isinstance(parsed, dict) else None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().casefold() in {"true", "false"}:
+        return value.strip().casefold() == "true"
+    return None
+
+
+def main() -> None:
+    import torch
+    import transformers
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("Colab did not provide a CUDA GPU")
+    if transformers.__version__ != TRANSFORMERS_VERSION:
+        raise RuntimeError(
+            f"expected Transformers {TRANSFORMERS_VERSION}; got {transformers.__version__}"
+        )
+
+    package_zip = Path(
+        os.environ.get("PIDFACTORY_PACKAGE_ZIP", "/content/response_collapse_diagnostic_v1.zip")
+    )
+    package_dir = Path(
+        os.environ.get("PIDFACTORY_PACKAGE_DIR", "/content/response_collapse_diagnostic_v1")
+    )
+    output = Path(os.environ.get("PIDFACTORY_OUTPUT", "/content/predictions.jsonl"))
+    package_dir.mkdir(parents=True, exist_ok=True)
+    source_commit = os.environ.get("PIDFACTORY_REF", "uploaded-package")
+    if not (package_dir / "requests.jsonl").is_file():
+        if package_zip.is_file():
+            with zipfile.ZipFile(package_zip) as archive:
+                archive.extractall(package_dir)
+        else:
+            repository = os.environ.get(
+                "PIDFACTORY_REPOSITORY",
+                "https://github.com/priyanshuchawda/pidfactory-visual-benchmark.git",
+            )
+            clone_dir = Path("/content/pidfactory-visual-benchmark")
+            if not clone_dir.exists():
+                subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "--depth",
+                        "1",
+                        "--branch",
+                        "main",
+                        repository,
+                        str(clone_dir),
+                    ],
+                    check=True,
+                )
+            if source_commit != "uploaded-package" and source_commit != "main":
+                subprocess.run(
+                    ["git", "-C", str(clone_dir), "fetch", "--depth", "1", "origin", source_commit],
+                    check=True,
+                )
+                subprocess.run(["git", "-C", str(clone_dir), "checkout", "FETCH_HEAD"], check=True)
+            source_package = clone_dir / "docs/evidence/response_collapse_diagnostic_v1"
+            if not (source_package / "requests.jsonl").is_file():
+                raise FileNotFoundError(f"frozen package not found: {source_package}")
+            package_dir = source_package
+            source_commit = subprocess.run(
+                ["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+    manifest = json.loads((package_dir / "manifest.json").read_text())
+    request_bytes = (package_dir / "requests.jsonl").read_bytes()
+    if _sha(request_bytes) != manifest["requests_sha256"]:
+        raise ValueError("frozen requests hash mismatch")
+    rows = [json.loads(line) for line in request_bytes.splitlines() if line]
+
+    representation = os.environ.get("PIDFACTORY_REPRESENTATION")
+    response_format = os.environ.get("PIDFACTORY_RESPONSE_FORMAT")
+    level = os.environ.get("PIDFACTORY_LEVEL")
+    if representation:
+        rows = [row for row in rows if row["evidence_representation"] == representation]
+    if response_format:
+        rows = [row for row in rows if row["response_format"] == response_format]
+    if level:
+        rows = [row for row in rows if row["level"] == level]
+    limit = int(os.environ.get("PIDFACTORY_LIMIT", "0"))
+    if limit:
+        rows = rows[:limit]
+    selection_contract = {
+        "representation": representation,
+        "response_format": response_format,
+        "level": level,
+        "limit": limit,
+        "selected_request_ids_sha256": _sha("\n".join(row["request_id"] for row in rows).encode()),
+    }
+    expected_ids: set[str] = set()
+    for row in rows:
+        supplied_hash = row["request_sha256"]
+        unhashed = dict(row)
+        unhashed["request_sha256"] = ""
+        if (
+            _sha(json.dumps(unhashed, sort_keys=True, separators=(",", ":")).encode())
+            != supplied_hash
+        ):
+            raise ValueError(f"request integrity failure: {row['request_id']}")
+        expected_ids.add(row["request_id"])
+        if row["image"]:
+            image_bytes = (package_dir / row["image"]).read_bytes()
+            if _sha(image_bytes) != row["image_sha256"]:
+                raise ValueError(f"image integrity failure: {row['request_id']}")
+
+    gpu_devices = [
+        {
+            "index": index,
+            "name": torch.cuda.get_device_properties(index).name,
+            "total_memory_bytes": torch.cuda.get_device_properties(index).total_memory,
+        }
+        for index in range(torch.cuda.device_count())
+    ]
+    processor = transformers.AutoProcessor.from_pretrained(
+        MODEL_ID,
+        revision=MODEL_REVISION,
+        min_pixels=MIN_PIXELS,
+        max_pixels=MAX_PIXELS,
+    )
+    model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
+        MODEL_ID,
+        revision=MODEL_REVISION,
+        torch_dtype=torch.float16,
+        device_map="auto",
+        low_cpu_mem_usage=True,
+        attn_implementation="sdpa",
+    ).eval()
+    metadata = {
+        "model_id": MODEL_ID,
+        "model_revision": MODEL_REVISION,
+        "transformers": transformers.__version__,
+        "torch": torch.__version__,
+        "cuda": torch.version.cuda,
+        "gpu_devices": gpu_devices,
+        "precision": "float16",
+        "quantization": None,
+        "device_map": getattr(model, "hf_device_map", None),
+        "processor_min_pixels": MIN_PIXELS,
+        "processor_max_pixels": MAX_PIXELS,
+        "generation": {"do_sample": False, "max_new_tokens": 64},
+        "package_sha256": _sha(request_bytes),
+        "source_commit": source_commit,
+        "selection_contract": selection_contract,
+    }
+    metadata_path = output.with_suffix(".metadata.json")
+    if metadata_path.exists():
+        existing = json.loads(metadata_path.read_text())
+        if existing != metadata:
+            raise ValueError("resume contract differs from existing run metadata")
+    else:
+        metadata_path.parent.mkdir(parents=True, exist_ok=True)
+        metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+
+    completed: set[str] = set()
+    if output.exists():
+        for line in output.read_text().splitlines():
+            result = json.loads(line)
+            if result["request_id"] not in expected_ids or result["request_id"] in completed:
+                raise ValueError("resume output contains unknown or duplicate request IDs")
+            completed.add(result["request_id"])
+    with output.open("a", encoding="utf-8") as stream:
+        for index, row in enumerate(rows, 1):
+            if row["request_id"] in completed:
+                continue
+            started = time.perf_counter()
+            image = None
+            content: list[dict[str, Any]] = []
+            if row["image"]:
+                image = Image.open(package_dir / row["image"]).convert("RGB")
+                content.append({"type": "image", "image": image})
+            if row["evidence_text"]:
+                content.append(
+                    {"type": "text", "text": row["evidence_text"] + "\n\n" + row["prompt"]}
+                )
+            else:
+                content.append({"type": "text", "text": row["prompt"]})
+            record: dict[str, Any] = {
+                "request_id": row["request_id"],
+                "task_id": row["task_id"],
+                "request_sha256": row["request_sha256"],
+                "evidence_representation": row["evidence_representation"],
+                "response_format": row["response_format"],
+                "level": row["level"],
+                "model_id": MODEL_ID,
+                "model_revision": MODEL_REVISION,
+                "status": "request_error",
+                "strict_answer": None,
+                "semantic_answer": None,
+                "raw_response": "",
+                "latency_ms": None,
+                "native_image_size": list(image.size) if image else None,
+                "processor_pixel_values_shape": None,
+                "processor_input_ids_shape": None,
+                "processor_image_grid_thw": None,
+                "error": None,
+            }
+            try:
+                inputs = processor.apply_chat_template(
+                    [{"role": "user", "content": content}],
+                    tokenize=True,
+                    add_generation_prompt=True,
+                    return_dict=True,
+                    return_tensors="pt",
+                ).to(model.device)
+                if "pixel_values" in inputs:
+                    record["processor_pixel_values_shape"] = list(inputs["pixel_values"].shape)
+                if "input_ids" in inputs:
+                    record["processor_input_ids_shape"] = list(inputs["input_ids"].shape)
+                if "image_grid_thw" in inputs:
+                    record["processor_image_grid_thw"] = (
+                        inputs["image_grid_thw"].detach().cpu().tolist()
+                    )
+                torch.cuda.reset_peak_memory_stats()
+                with torch.inference_mode():
+                    generated = model.generate(**inputs, do_sample=False, max_new_tokens=64)
+                tail = generated[0, inputs["input_ids"].shape[-1] :]
+                raw = processor.decode(
+                    tail, skip_special_tokens=True, clean_up_tokenization_spaces=False
+                ).strip()
+                strict = _strict_answer(raw, row["response_format"], row["choice_map"])
+                semantic = _semantic_answer(raw, row["response_format"], row["choice_map"])
+                record.update(
+                    {
+                        "status": "ok" if strict is not None else "invalid_response",
+                        "strict_answer": strict,
+                        "semantic_answer": semantic,
+                        "raw_response": raw,
+                        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
+                    }
+                )
+            except Exception as error:  # preserve first attempt; infrastructure errors are data
+                record["error"] = f"{type(error).__name__}: {error}"
+                torch.cuda.empty_cache()
+            record["latency_ms"] = round((time.perf_counter() - started) * 1000)
+            stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            print(
+                json.dumps(
+                    {
+                        "progress": f"{index}/{len(rows)}",
+                        "request_id": row["request_id"],
+                        "condition": f"{row['evidence_representation']}:{row['response_format']}",
+                        "status": record["status"],
+                        "semantic_answer": record["semantic_answer"],
+                        "latency_ms": record["latency_ms"],
+                    },
+                    sort_keys=True,
+                ),
+                flush=True,
+            )
+            if image is not None:
+                image.close()
+            torch.cuda.empty_cache()
+    print(
+        json.dumps(
+            {"completed": len(rows), "metadata": metadata, "output": str(output)}, sort_keys=True
+        ),
+        flush=True,
+    )
+    bundle = json.dumps(
+        {
+            "metadata": metadata,
+            "predictions_jsonl": output.read_text(encoding="utf-8"),
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    encoded = base64.b64encode(gzip.compress(bundle)).decode("ascii")
+    print(f"PIDFACTORY_RESULT_GZIP_BASE64:{encoded}", flush=True)
+
+
+if __name__ == "__main__":
+    _install_runtime()
+    main()
