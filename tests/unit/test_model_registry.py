@@ -4,6 +4,7 @@ from pidfactory.model_registry import TRANSFORMERS_MODELS, validate_model_regist
 def test_supported_transformers_models_are_pinned_and_architecture_diverse() -> None:
     validate_model_registry()
     assert {"qwen3vl_2b", "qwen3vl_4b", "qwen3vl_8b", "smol2", "phi35"} <= set(TRANSFORMERS_MODELS)
+    assert TRANSFORMERS_MODELS["qwen3vl_8b"].revision == "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"
     assert TRANSFORMERS_MODELS["smol2"].adapter == "smolvlm2"
     assert TRANSFORMERS_MODELS["phi35"].adapter == "phi3_vision"
     assert TRANSFORMERS_MODELS["phi35"].trust_remote_code is True

@@ -23,7 +23,7 @@ from PIL import Image
 MODEL_REVISIONS = {
     "2b": ("Qwen/Qwen3-VL-2B-Instruct", "89644892e4d85e24eaac8bacfd4f463576704203"),
     "4b": ("Qwen/Qwen3-VL-4B-Instruct", "ebb281ec70b05090aa6165b016eac8ec08e71b17"),
-    "8b": ("Qwen/Qwen3-VL-8B-Instruct", "e766c28504dddf1cea2e8d0ab62072b98f19a5cf"),
+    "8b": ("Qwen/Qwen3-VL-8B-Instruct", "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"),
 }
 PROMPT_VERSION = "pidfactory_boolean_json_v2"
 PROMPT_INSTRUCTION = (

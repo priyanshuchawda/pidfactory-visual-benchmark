@@ -36,7 +36,7 @@ TRANSFORMERS_MODELS: dict[str, TransformersModel] = {
     "qwen3vl_8b": TransformersModel(
         "qwen3vl_8b",
         "Qwen/Qwen3-VL-8B-Instruct",
-        "e766c28504dddf1cea2e8d0ab62072b98f19a5cf",
+        "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b",
         "Qwen3-VL",
         "apache-2.0",
         "qwen3vl",

@@ -13,11 +13,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 GPU = "NvidiaL4"
-BUNDLE_SHA256 = "ac5c239fe082598d312551cc63439da4ba40b6c49b8880783c1081f72c7d64cd"
+BUNDLE_SHA256 = "40d4749d69a2e614644dbd7320d987d28af33491c0cbcd74cadca67c037cafee"
 INPUT_ROOT = Path("/kaggle/input")
 WORK = Path("/kaggle/working/pidfactory_eval")
 EXTRACT = Path("/kaggle/working/pidfactory_bundle")
-PHASE = "smoke_v4_qwen8_phi"
+PHASE = "smoke_v5_qwen8_phi_full"
 
 
 def _input_tree() -> list[str]:
@@ -156,7 +156,8 @@ def main() -> None:
             "--condition",
             "all",
         ]
-        command.extend(("--limit", "1"))
+        if model_key == "qwen3vl_8b":
+            command.extend(("--limit", "1"))
         print("RUN", model_key, PHASE, flush=True)
         result = subprocess.run(
             command,
@@ -168,6 +169,8 @@ def main() -> None:
         (WORK / f"{model_key}_{PHASE}.log").write_text(result.stdout, encoding="utf-8")
         print(result.stdout, flush=True)
         model_record: dict[str, object] = {"returncode": result.returncode}
+        if result.returncode != 0:
+            model_record["runtime_error"] = result.stdout[-4000:]
         if result.returncode == 0:
             conditions: dict[str, list[dict[str, object]]] = {}
             label = PHASE
