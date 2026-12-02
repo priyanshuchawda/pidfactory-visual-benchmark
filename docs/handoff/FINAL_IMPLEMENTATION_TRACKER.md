@@ -8,15 +8,22 @@ contains each completed change. Historical evaluation outputs remain immutable.
 
 - [x] Reproduced the repository-wide formatter failure: 49 files needed formatting.
 - [x] Formatted maintained Python and notebook code; formatting check reports
-  278 files already formatted.
+  279 files already formatted.
 - [x] Fixed notebook lint issues and moved the Kaggle notebook's future import
   to a valid position. Ruff passes repository-wide.
 - [x] Mypy passes for all 55 source modules.
-- [x] Fast regression tier: 325 passed, 34 deselected in 107.66 seconds.
+- [x] Local fast regression tier: 325 passed, 34 deselected in 107.66 seconds
+  (OpenCV was installed locally).
+- [x] Remote fast regression tier: 323 passed, 1 skipped, 34 deselected in
+  29.08 seconds. The skipped raster module requires the optional `raster` extra.
 - [x] Offline CLI integration: `tests/integration/test_cli.py::test_demo_is_offline_and_complete`
-  passed (1 test, 11.91 seconds).
+  passed locally and remotely (1 test; 3.53 seconds in CI).
 - [x] `uv build` created source and wheel distributions.
-- [ ] Verify the latest pushed commit's GitHub Actions run.
+- [x] GitHub Actions passed on `fa26c3e4d518322f6ec5c05384d2b7a18e7965d1`:
+  formatting, Ruff, mypy, fast tests, offline integration and package build
+  (run [46972754841](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46972754841)).
+- [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
+  passes the six built-in patterns.
 - [ ] Run the full release suite with durations and investigate any failures.
 - [ ] Run `pidfactory doctor`, `pidfactory self-test`, saved-artifact validation,
   and clean-environment studio checks.
@@ -33,6 +40,8 @@ contains each completed change. Historical evaluation outputs remain immutable.
   exact-looking list.
 - [x] Regression coverage exercises 128 directed routes, exact-limit completion,
   overflow and simple-path behavior on cyclic graphs.
+- [x] The shuffled-package unit test now uses a synthetic temporary owner map;
+  CI does not require the private answer-key file.
 - [ ] Audit every registered oracle operation's argument types, supported graph
   class, tie rules, empty-result behavior and independent cross-check.
 - [ ] Add exact DAG route-count dynamic programming where route-count callers
