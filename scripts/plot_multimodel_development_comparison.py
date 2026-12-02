@@ -19,7 +19,10 @@ SMOL_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_3/score_summary.jso
 SMOL_SEMANTIC = ROOT / "docs/evidence/multimodel_smoke_attempt_3/semantic_score_summary.json"
 PHI_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_5/strict_scores.json"
 PHI_RUN = ROOT / "docs/evidence/multimodel_smoke_attempt_5/phi35/smoke_v5_qwen8_phi_full/run_summary.json"
-OUTPUT = ROOT / "docs/evidence/model_comparison_dev_v2"
+QWEN8_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_6/strict_scores.json"
+QWEN8_SEMANTIC = ROOT / "docs/evidence/multimodel_smoke_attempt_6/semantic_scores.json"
+QWEN8_RUN = ROOT / "docs/evidence/multimodel_smoke_attempt_6/8b/qwen8_full_v6/run_summary.json"
+OUTPUT = ROOT / "docs/evidence/model_comparison_dev_v3"
 CONDITIONS = ("image_question", "question_only", "graph_question")
 
 
@@ -28,6 +31,8 @@ def _load_scores() -> dict[str, Any]:
     strict_smol = json.loads(SMOL_STRICT.read_text(encoding="utf-8"))
     semantic_smol = json.loads(SMOL_SEMANTIC.read_text(encoding="utf-8"))
     phi = json.loads(PHI_STRICT.read_text(encoding="utf-8"))
+    qwen8_strict = json.loads(QWEN8_STRICT.read_text(encoding="utf-8"))
+    qwen8_semantic = json.loads(QWEN8_SEMANTIC.read_text(encoding="utf-8"))
     scores: dict[str, dict[str, dict[str, float | int | None]]] = {}
     model_metadata: dict[str, dict[str, str]] = {}
     for key, model in qwen["models"].items():
@@ -84,6 +89,31 @@ def _load_scores() -> dict[str, Any]:
     model_metadata[phi_name] = {
         "model_id": phi_runtime["model_id"],
         "revision": phi_runtime["model_revision"],
+    }
+    qwen8_runtime = json.loads(QWEN8_RUN.read_text(encoding="utf-8"))
+    qwen8_name = "Qwen3-VL-8B"
+    qwen8_strict_results = {
+        result["condition"]: result
+        for result in qwen8_strict["results"]
+        if result["model"] == "8b"
+    }
+    qwen8_semantic_results = {
+        result["condition"]: result
+        for result in qwen8_semantic["results"]
+        if result["model"] == "8b"
+    }
+    scores[qwen8_name] = {
+        condition: {
+            "strict": qwen8_strict_results[condition]["assigned_item_accuracy"],
+            "semantic": qwen8_semantic_results[condition]["assigned_item_accuracy"],
+            "requests": qwen8_strict_results[condition]["assigned_items"],
+            "graph_families": qwen8_strict_results[condition]["family_count"],
+        }
+        for condition in CONDITIONS
+    }
+    model_metadata[qwen8_name] = {
+        "model_id": qwen8_runtime["model_id"],
+        "revision": qwen8_runtime["model_revision"],
     }
     return {"scores": scores, "metadata": model_metadata}
 
