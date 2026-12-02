@@ -35,6 +35,19 @@ def _valves_on_routes(graph: DiagramGraph, routes) -> set[str]:
     return {node for nodes, _ in routes for node in nodes if node in valve_ids}
 
 
+def _ordered_valves_on_routes(graph: DiagramGraph, routes) -> tuple[tuple[str, ...], ...]:
+    valve_ids = {
+        component.id
+        for component in graph.components
+        if component.type is ComponentType.CONTROL_VALVE
+    }
+    components = graph.component_map()
+    return tuple(
+        tuple(components[node].tag for node in nodes if node in valve_ids)
+        for nodes, _ in routes
+    )
+
+
 def instrumentation_strategy_predictions(
     graph: DiagramGraph, arguments: Mapping[str, Any]
 ) -> dict[str, object]:
@@ -49,6 +62,11 @@ def instrumentation_strategy_predictions(
     components = graph.component_map()
     candidates = {components[item].tag for item in valve_ids}
     process_only: object = next(iter(candidates)) if len(candidates) == 1 else tuple(sorted(candidates))
+    ordered_route_valves = _ordered_valves_on_routes(graph, routes)
+    ordered = next((items for items in ordered_route_valves if items), ())
+    first_valve = ordered[0] if ordered else None
+    last_valve = ordered[-1] if ordered else None
+    middle_valve = ordered[(len(ordered) - 1) // 2] if ordered else None
 
     vessel_id = str(arguments["vessel_id"])
     hints = graph.metadata.get("layout_hints", {})
@@ -87,6 +105,9 @@ def instrumentation_strategy_predictions(
         "correct_typed_solver": correct,
         "process_only": process_only,
         "same_route_valve_set": tuple(sorted(candidates)),
+        "first_valve_on_route": first_valve,
+        "last_valve_on_route": last_valve,
+        "middle_valve_on_route": middle_valve,
         "nearest_control_valve": nearest,
         "ignored_route_constraints": tuple(sorted(components[item].tag for item in unconstrained)),
         "vessel_suffix_plus_one": arithmetic,
@@ -112,11 +133,17 @@ def instrumentation_evidence_contract(
             isinstance(candidate_set, tuple)
             and len(candidate_set) > 1
             and predictions["nearest_control_valve"] != answer
+            and predictions["first_valve_on_route"] != answer
+            and predictions["last_valve_on_route"] != answer
+            and predictions["middle_valve_on_route"] == answer
             and predictions["vessel_suffix_plus_one"] != answer
         ),
         "correct_answer": answer,
         "process_only_is_ambiguous": isinstance(candidate_set, tuple) and len(candidate_set) > 1,
         "nearest_disagrees": predictions["nearest_control_valve"] != answer,
+        "first_valve_disagrees": predictions["first_valve_on_route"] != answer,
+        "last_valve_disagrees": predictions["last_valve_on_route"] != answer,
+        "middle_valve_agrees": predictions["middle_valve_on_route"] == answer,
         "tag_arithmetic_disagrees": predictions["vessel_suffix_plus_one"] != answer,
         "predictions": predictions,
     }

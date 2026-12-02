@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
-from pidfactory.domain.graph import semantic_graph_hash
-from pidfactory.domain.schema import ComponentType, DiagramGraph
+from pidfactory.domain.graph import enumerate_process_paths, semantic_graph_hash
+from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle
 
@@ -28,6 +29,26 @@ class TagReassignmentPair:
     first: TagReassignmentState
     second: TagReassignmentState
     reassigned_component_ids: tuple[str, str]
+
+
+@dataclass(frozen=True)
+class SignalAssignmentState:
+    """One answer state in a controlled instrument-signal position family."""
+
+    position: Literal["first", "middle", "last"]
+    graph: DiagramGraph
+    question: QuestionSpec
+    answer: str
+    graph_hash: str
+
+
+@dataclass(frozen=True)
+class SignalAssignmentFamily:
+    """Matched signal reassignment states with identical process drawing and query."""
+
+    states: tuple[SignalAssignmentState, ...]
+    changed_signal_id: str
+    route_valve_ids: tuple[str, ...]
 
 
 def make_control_valve_tag_reassignment_pair(
@@ -101,3 +122,106 @@ def make_control_valve_tag_reassignment_pair(
         True, swapped_graph, swapped_question, result.answer, semantic_graph_hash(swapped_graph)
     )
     return TagReassignmentPair(first, second, (answer_valve.id, decoy_valve.id))
+
+
+def make_control_signal_position_family(
+    graph: DiagramGraph, question: QuestionSpec
+) -> SignalAssignmentFamily:
+    """Move one controller output among first/middle/last valves on its route.
+
+    Component tags, process edges, measurement links, geometry hints, and exact
+    question wording remain fixed. The only semantic edit is the target port of
+    one controller signal; each answer is recomputed by the executable oracle.
+    """
+    if question.program != "route_instrument_control_valve" or question.answer_type is not AnswerType.TAG:
+        raise ValueError("signal-position family requires a tag-valued route/instrument question")
+    answer_valve = next(
+        (item for item in graph.components if item.type is ComponentType.CONTROL_VALVE and item.tag == question.answer),
+        None,
+    )
+    if answer_valve is None:
+        raise ValueError("question answer does not name a control valve in the graph")
+    arguments = question.arguments
+    source_id, target_id, vessel_id = (
+        str(arguments["source_id"]),
+        str(arguments["target_id"]),
+        str(arguments["vessel_id"]),
+    )
+    required = set(arguments.get("required_ids", []))
+    excluded = set(arguments.get("excluded_ids", []))
+    selected_routes = [
+        nodes
+        for nodes, _edges in enumerate_process_paths(graph, source_id, target_id)
+        if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes
+    ]
+    if len(selected_routes) != 1:
+        raise ValueError("signal-position family requires one uniquely selected process route")
+    route = selected_routes[0]
+    components = graph.component_map()
+    route_valves = [
+        component_id
+        for component_id in route
+        if component_id in components and components[component_id].type is ComponentType.CONTROL_VALVE
+    ]
+    if len(route_valves) < 3:
+        raise ValueError("at least three control valves are required for first/middle/last states")
+    if answer_valve.id not in route_valves:
+        raise ValueError("oracle answer valve is not on the selected route")
+
+    positions = {
+        "first": route_valves[0],
+        "middle": route_valves[(len(route_valves) - 1) // 2],
+        "last": route_valves[-1],
+    }
+    if len(set(positions.values())) != 3:
+        raise ValueError("selected route does not have three distinct first/middle/last valves")
+    signal_edges = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.CONTROL_SIGNAL
+        and graph.endpoint_owner_id(edge.target) == answer_valve.id
+    ]
+    if len(signal_edges) != 1:
+        raise ValueError("answer valve must have exactly one visible controller signal")
+    signal = signal_edges[0]
+    states: list[SignalAssignmentState] = []
+    for position in ("first", "middle", "last"):
+        valve_id = positions[position]
+        target_port = next(
+            (port for port in graph.component_map()[valve_id].ports if port.role.value == "signal_in"),
+            None,
+        )
+        if target_port is None:
+            raise ValueError(f"{valve_id} has no visible signal input port")
+        new_signal = signal.model_copy(update={"target": Endpoint(kind="port", id=target_port.id)})
+        changed_graph = graph.model_copy(
+            update={
+                "connections": tuple(new_signal if edge.id == signal.id else edge for edge in graph.connections)
+            }
+        ).with_computed_occupancy()
+        result = evaluate_oracle(changed_graph, question.program, question.arguments)
+        if not isinstance(result.answer, str):
+            raise ValueError("instrument oracle returned a non-tag response")
+        changed_question = question.model_copy(
+            update={
+                "answer": result.answer,
+                "accepted_answers": (result.answer,),
+                "component_ids": result.component_ids,
+                "edge_ids": result.edge_ids,
+                "solution": "Follow the visible measurement and control-signal relationships to identify the associated valve.",
+            }
+        )
+        states.append(
+            SignalAssignmentState(
+                position=position,
+                graph=changed_graph,
+                question=changed_question,
+                answer=result.answer,
+                graph_hash=semantic_graph_hash(changed_graph),
+            )
+        )
+    if len({state.answer for state in states}) != 3:
+        raise ValueError("first/middle/last signal interventions must produce three distinct answers")
+    if any(state.question.prompt != question.prompt for state in states):
+        raise ValueError("signal intervention changed the question wording")
+    return SignalAssignmentFamily(tuple(states), signal.id, tuple(route_valves))

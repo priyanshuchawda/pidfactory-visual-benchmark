@@ -5,9 +5,13 @@ from xml.etree import ElementTree as ET
 
 from pidfactory.domain.graph import enumerate_process_paths
 from pidfactory.domain.heterogeneous_interventions import (
+    make_control_signal_position_family,
     make_control_valve_tag_reassignment_pair,
 )
-from pidfactory.domain.instrumentation_contract import instrumentation_evidence_contract
+from pidfactory.domain.instrumentation_contract import (
+    instrumentation_evidence_contract,
+    instrumentation_strategy_predictions,
+)
 from pidfactory.domain.patterns import build_competing_instrumentation
 from pidfactory.domain.schema import ComponentType, QuestionFamily
 from pidfactory.oracle import AnswerType, generate_question
@@ -25,7 +29,7 @@ def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
     assert branch_count in {2, 3}
     assert len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER]) == branch_count
     assert len([c for c in graph.components if c.type is ComponentType.CONTROLLER]) == branch_count
-    assert len([c for c in graph.components if c.type is ComponentType.CONTROL_VALVE]) in {4, 6}
+    assert len([c for c in graph.components if c.type is ComponentType.CONTROL_VALVE]) in {6, 8}
 
     source = next(c for c in graph.components if c.type is ComponentType.INLET)
     target = next(c for c in graph.components if c.type is ComponentType.OUTLET)
@@ -57,7 +61,50 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     assert contract["accepted"]
     assert contract["process_only_is_ambiguous"]
     assert contract["nearest_disagrees"]
+    assert contract["first_valve_disagrees"]
+    assert contract["last_valve_disagrees"]
+    assert contract["middle_valve_agrees"]
     assert contract["tag_arithmetic_disagrees"]
+
+
+def test_signal_assignment_family_changes_only_the_control_signal_endpoint() -> None:
+    graph = build_competing_instrumentation(1230, random.Random(7))
+    question = generate_question(
+        graph,
+        (QuestionFamily.INSTRUMENT,),
+        seed=181,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        allowed_programs=("route_instrument_control_valve",),
+    )
+    assert question is not None
+    family = make_control_signal_position_family(graph, question)
+
+    assert [state.position for state in family.states] == ["first", "middle", "last"]
+    assert len({state.answer for state in family.states}) == 3
+    assert all(state.question.prompt == question.prompt for state in family.states)
+    assert all(
+        [(component.id, component.tag, component.type) for component in state.graph.components]
+        == [(component.id, component.tag, component.type) for component in graph.components]
+        for state in family.states
+    )
+    assert all(state.graph.metadata == graph.metadata for state in family.states)
+    for state in family.states:
+        predictions = instrumentation_strategy_predictions(state.graph, state.question.arguments)
+        assert isinstance(predictions["process_only"], tuple)
+        if state.position == "first":
+            assert predictions["first_valve_on_route"] == state.answer
+        elif state.position == "middle":
+            assert predictions["middle_valve_on_route"] == state.answer
+        else:
+            assert predictions["last_valve_on_route"] == state.answer
+    process_edges = [edge for edge in graph.connections if edge.kind.value == "process_pipe"]
+    measurements = [edge for edge in graph.connections if edge.kind.value == "measurement_link"]
+    for state in family.states:
+        assert [edge for edge in state.graph.connections if edge.kind.value == "process_pipe"] == process_edges
+        assert [edge for edge in state.graph.connections if edge.kind.value == "measurement_link"] == measurements
+        assert validate_graph(state.graph, spec=state.question).ok
+        assert validate_oracle(state.graph, state.question).ok
 
 
 def test_typed_svg_reconstruction_recovers_instrument_links_without_graph_metadata() -> None:

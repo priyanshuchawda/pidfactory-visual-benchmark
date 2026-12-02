@@ -422,13 +422,13 @@ def build_measurement_control(base: int, _rng: random.Random) -> DiagramGraph:
 def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGraph:
     """Build route alternatives where signal tracing is required to name a valve.
 
-    Each branch has two control valves in series. The instrumented valve is the
-    downstream valve, so process topology alone leaves two candidates and a
-    nearest-valve heuristic selects the wrong one. Display tags are allocated
-    randomly from a shared per-diagram suffix pool, independently of topology.
+    Each branch has three or four control valves in series. A middle valve is
+    guaranteed to be signal-controlled on one branch, making first/last order
+    heuristics disagree with the intended answer. Other branch assignments are
+    randomized independently. Display tags use a shared random suffix pool.
     """
     branch_count = 2
-    valves_per_branch = rng.choice((2, 3))
+    valves_per_branch = rng.choice((3, 4))
     suffixes = iter(rng.sample(range(1000, 10_000), 5 + branch_count * (3 + valves_per_branch)))
 
     def tag(prefix: str) -> str:
@@ -440,6 +440,9 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
     valve_tags = tuple(
         tuple(tag("CV") for _ in range(valves_per_branch)) for _ in range(branch_count)
     )
+    controlled_positions = [rng.randrange(valves_per_branch) for _ in range(branch_count)]
+    forced_middle_branch = rng.randrange(branch_count)
+    controlled_positions[forced_middle_branch] = (valves_per_branch - 1) // 2
     transmitter_tags = tuple(tag("PT") for _ in range(branch_count))
     controller_tags = tuple(tag("PIC") for _ in range(branch_count))
     branch_order = list(range(branch_count))
@@ -473,7 +476,7 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
     for index, branch_index in enumerate(branch_order):
         vessel_id = _id(vessel_tags[branch_index])
         transmitter_id = _id(transmitter_tags[branch_index])
-        second_valve_id = _id(valve_tags[branch_index][-1])
+        controlled_valve_id = _id(valve_tags[branch_index][controlled_positions[branch_index]])
         branch_start = _junction_endpoint(split_id)
         branch_end = _junction_endpoint(merge_id)
         pipe_id = len([edge for edge in connections_list if edge.kind is EdgeKind.PROCESS_PIPE]) + 1
@@ -493,9 +496,7 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
             (
                 _link(index + 1, _port_endpoint(vessel_id, "meas"), _port_endpoint(transmitter_id, "meas")),
                 _signal(index * 2 + 1, _port_endpoint(transmitter_id, "out"), _port_endpoint(controller_id, "in")),
-                # The second valve is the instrumented valve; the first is a
-                # same-route decoy for process-only and proximity strategies.
-                _signal(index * 2 + 2, _port_endpoint(controller_id, "out"), _port_endpoint(second_valve_id, "signal")),
+                _signal(index * 2 + 2, _port_endpoint(controller_id, "out"), _port_endpoint(controlled_valve_id, "signal")),
             )
         )
     pipe_tail = len([edge for edge in connections_list if edge.kind is EdgeKind.PROCESS_PIPE]) + 1
@@ -511,14 +512,14 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
     hints: dict[str, tuple[float, float]] = {
         _id(inlet_tag): (90, 430),
         split_id: (320, 430),
-        merge_id: (1400, 430),
-        _id(pump_tag): (1580, 430),
-        _id(outlet_tag): (1840, 430),
+        merge_id: (1500, 430),
+        _id(pump_tag): (1680, 430),
+        _id(outlet_tag): (1940, 430),
     }
     for lane, branch_index in enumerate(branch_order):
         y = lane_top + lane * lane_step
         instrument_y = 125.0 if lane == 0 else 735.0
-        valve_x_positions = [680.0 + index * 240.0 for index in range(valves_per_branch)]
+        valve_x_positions = [650.0 + index * 200.0 for index in range(valves_per_branch)]
         hints.update(
             {
                 _id(vessel_tags[branch_index]): (500, y),
@@ -538,7 +539,7 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
         connections=connections,
         hints=hints,
         assumptions=(
-            f"Two directed process alternatives contain separate measured vessels and {valves_per_branch} control valves each.",
+            f"Two directed process alternatives contain separate measured vessels and {valves_per_branch} control valves each; signal associations select a randomized valve position.",
             "Measurement links are green dotted signal associations, not process pipes.",
             "Blue dashed control signals connect transmitters through controllers to control valves.",
             "Each process branch has a separate depicted measurement and control chain attached to its downstream valve.",
