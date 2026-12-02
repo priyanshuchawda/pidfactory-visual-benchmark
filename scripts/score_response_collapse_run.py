@@ -106,7 +106,13 @@ def score_run(
         if raw.get("request_sha256") != expected[request_id].get("request_sha256"):
             raise ValueError(f"request fingerprint mismatch: {request_id}")
     answers = {row["request_id"]: row["answer"] for row in owner["request_answer_mappings"]}
-    task_answers = {row["task_id"]: row["answer"] for row in owner["answers"]}
+    # Historical diagnostic owner keys use ``answers``; matched-v2 keys keep
+    # answer-bearing task certificates under ``tasks``. Support both contracts
+    # so the same scorer can audit an exact subset from either frozen version.
+    task_answer_rows = owner.get("answers")
+    if task_answer_rows is None:
+        task_answer_rows = owner.get("tasks", [])
+    task_answers = {row["task_id"]: row["answer"] for row in task_answer_rows}
 
     scored: list[dict[str, Any]] = []
     for request_id, request in expected.items():

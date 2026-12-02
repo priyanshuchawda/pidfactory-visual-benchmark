@@ -74,6 +74,44 @@ def test_scoring_separates_strict_format_from_semantic_recovery(tmp_path: Path) 
     }
 
 
+def test_scoring_accepts_matched_v2_owner_key_task_schema(tmp_path: Path) -> None:
+    request = {
+        "request_id": "r-matched",
+        "task_id": "m-1",
+        "request_sha256": "matched-sha",
+        "evidence_representation": "image",
+        "response_format": "plain_yes_no",
+        "level": "directed_route_reasoning",
+        "choice_map": None,
+        "question": "Can IN-1 reach OUT-1?",
+        "image": "images/m-1.png",
+    }
+    raw = {
+        "request_id": "r-matched",
+        "request_sha256": "matched-sha",
+        "status": "ok",
+        "raw_response": "NO",
+        "semantic_answer": False,
+        "strict_answer": False,
+    }
+    owner = {
+        "request_answer_mappings": [{"request_id": "r-matched", "answer": False}],
+        "tasks": [{"task_id": "m-1", "answer": False}],
+    }
+    requests_path = tmp_path / "requests.jsonl"
+    raw_path = tmp_path / "raw.jsonl"
+    key_path = tmp_path / "owner.json"
+    _write_jsonl(requests_path, [request])
+    _write_jsonl(raw_path, [raw])
+    key_path.write_text(json.dumps(owner))
+
+    scored, summary = score_run(requests_path, raw_path, key_path)
+
+    assert scored[0]["reference_answer_local_score_only"] is False
+    assert scored[0]["semantic_correct_local_score_only"] is True
+    assert summary["overall"]["semantic_correct"] == 1
+
+
 def test_scoring_preserves_missing_requests_and_rejects_wrong_fingerprint(tmp_path: Path) -> None:
     request = {
         "request_id": "r1",
