@@ -233,8 +233,13 @@ def main() -> None:
     axis.legend(loc="lower right")
     figure.tight_layout()
     figure.savefig(args.out / "comparison.png", dpi=160)
-    figure.savefig(args.out / "comparison.svg")
+    svg_path = args.out / "comparison.svg"
+    figure.savefig(svg_path)
     plt.close(figure)
+    svg_path.write_text(
+        "\n".join(line.rstrip() for line in svg_path.read_text().splitlines()) + "\n",
+        encoding="utf-8",
+    )
     print(json.dumps(summary["overall"], sort_keys=True))
 
 
