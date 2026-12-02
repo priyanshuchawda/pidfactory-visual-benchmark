@@ -1,4 +1,4 @@
-<!doctype html><meta charset='utf-8'><title>PIDFactory discriminative synthesis v1</title><style>body{font:16px system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem}article{border-top:1px solid #aaa;padding:1rem 0}img{max-width:100%;height:auto}pre{overflow:auto;background:#eee;padding:1rem}</style><h1>Discriminative candidate suite</h1><p>Internal development evidence. Synthetic solver predictions only; no model results.</p><p>Selected pair coverage: 35/35. Random selection mean: 0.868.</p><article><h2>1. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2503 to OUT-3403 that passes through E-2608 and avoids XV-2607?</p><a href='task-01.png'><img src='task-01.png' alt='Generated P&amp;ID task 1'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+<!doctype html><meta charset='utf-8'><title>PIDFactory discriminative synthesis v1</title><style>body{font:16px system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem}article{border-top:1px solid #aaa;padding:1rem 0}img{max-width:100%;height:auto}pre{overflow:auto;background:#eee;padding:1rem}</style><h1>Discriminative candidate suite</h1><p>Internal development evidence. Synthetic solver predictions only; no model results.</p><p>Selected pair coverage: 42/42. Random selection mean: 0.728.</p><article><h2>1. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2503 to OUT-3403 that passes through E-2608 and avoids XV-2607?</p><a href='task-01.png'><img src='task-01.png' alt='Generated P&amp;ID task 1'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
   "correct_semantic_solver_v1": {
     "applicable": true,
     "answer": false,
@@ -33,6 +33,11 @@
     "applicable": true,
     "answer": false,
     "rationale": "evaluate only the first ID-ordered route"
+  },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
   },
   "constant_true_v1": {
     "applicable": true,
@@ -81,6 +86,11 @@
     "answer": false,
     "rationale": "evaluate only the first ID-ordered route"
   },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
+  },
   "constant_true_v1": {
     "applicable": true,
     "answer": true,
@@ -92,7 +102,59 @@
     "rationale": "constant NO for Boolean operations"
   }
 }</pre></details></article>
-<article><h2>3. reachable_process</h2><p>Is there a directed process-piping route from IN-2504 to OUT-3404?</p><a href='task-03.png'><img src='task-03.png' alt='Generated P&amp;ID task 3'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+<article><h2>3. count_constrained_process_routes</h2><p>How many directed process-piping routes connect IN-812 to OUT-824? Treat only marked junctions as connected.</p><a href='task-03.png'><img src='task-03.png' alt='Generated P&amp;ID task 3'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+  "correct_semantic_solver_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "typed executable reference oracle"
+  },
+  "direction_blind_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "treat process edges as undirected"
+  },
+  "reverse_direction_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "reverse every process edge"
+  },
+  "ignore_required_entities_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "drop required-entity predicates"
+  },
+  "ignore_excluded_entities_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "drop excluded-entity predicates"
+  },
+  "ignore_route_constraints_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "drop all route entity constraints"
+  },
+  "first_enumerated_route_v1": {
+    "applicable": true,
+    "answer": 0,
+    "rationale": "evaluate only the first ID-ordered route"
+  },
+  "crossing_as_junction_v1": {
+    "applicable": true,
+    "answer": 1,
+    "rationale": "treat each declared unconnected process crossing as a junction"
+  },
+  "constant_true_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "constant YES for Boolean operations"
+  },
+  "constant_false_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "constant NO for Boolean operations"
+  }
+}</pre></details></article>
+<article><h2>4. reachable_process</h2><p>Is there a directed process-piping route from IN-2504 to OUT-3404?</p><a href='task-04.png'><img src='task-04.png' alt='Generated P&amp;ID task 4'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
   "correct_semantic_solver_v1": {
     "applicable": true,
     "answer": true,
@@ -128,6 +190,11 @@
     "answer": true,
     "rationale": "evaluate only the first ID-ordered route"
   },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
+  },
   "constant_true_v1": {
     "applicable": true,
     "answer": true,
@@ -139,7 +206,7 @@
     "rationale": "constant NO for Boolean operations"
   }
 }</pre></details></article>
-<article><h2>4. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2502 to OUT-3402 that passes through E-2603 and avoids V-2606?</p><a href='task-04.png'><img src='task-04.png' alt='Generated P&amp;ID task 4'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+<article><h2>5. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2502 to OUT-3402 that passes through E-2603 and avoids V-2606?</p><a href='task-05.png'><img src='task-05.png' alt='Generated P&amp;ID task 5'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
   "correct_semantic_solver_v1": {
     "applicable": true,
     "answer": false,
@@ -175,6 +242,11 @@
     "answer": false,
     "rationale": "evaluate only the first ID-ordered route"
   },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
+  },
   "constant_true_v1": {
     "applicable": true,
     "answer": true,
@@ -186,7 +258,7 @@
     "rationale": "constant NO for Boolean operations"
   }
 }</pre></details></article>
-<article><h2>5. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2487 to OUT-3387 that passes through E-2592 and avoids XV-2589?</p><a href='task-05.png'><img src='task-05.png' alt='Generated P&amp;ID task 5'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+<article><h2>6. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2487 to OUT-3387 that passes through E-2592 and avoids XV-2589?</p><a href='task-06.png'><img src='task-06.png' alt='Generated P&amp;ID task 6'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
   "correct_semantic_solver_v1": {
     "applicable": true,
     "answer": true,
@@ -222,6 +294,11 @@
     "answer": false,
     "rationale": "evaluate only the first ID-ordered route"
   },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
+  },
   "constant_true_v1": {
     "applicable": true,
     "answer": true,
@@ -233,7 +310,7 @@
     "rationale": "constant NO for Boolean operations"
   }
 }</pre></details></article>
-<article><h2>6. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2471 to OUT-3371 that passes through E-2571 and avoids XV-2576?</p><a href='task-06.png'><img src='task-06.png' alt='Generated P&amp;ID task 6'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
+<article><h2>7. multi_constraint_route_exists</h2><p>Is there a directed process-piping route from IN-2471 to OUT-3371 that passes through E-2571 and avoids XV-2576?</p><a href='task-07.png'><img src='task-07.png' alt='Generated P&amp;ID task 7'></a><details><summary>Internal oracle and solver predictions</summary><pre>{
   "correct_semantic_solver_v1": {
     "applicable": true,
     "answer": false,
@@ -268,6 +345,11 @@
     "applicable": true,
     "answer": false,
     "rationale": "evaluate only the first ID-ordered route"
+  },
+  "crossing_as_junction_v1": {
+    "applicable": false,
+    "answer": null,
+    "rationale": "treat each declared unconnected process crossing as a junction"
   },
   "constant_true_v1": {
     "applicable": true,

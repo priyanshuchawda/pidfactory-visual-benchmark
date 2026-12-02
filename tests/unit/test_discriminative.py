@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+
 from pidfactory.discriminative import (
     HYPOTHESIS_REGISTRY,
     DiagnosticTask,
@@ -15,6 +17,7 @@ from pidfactory.domain.interventions import (
     VariableGate,
     make_dependency_intervention_family,
 )
+from pidfactory.domain.patterns import build_crossing
 
 
 def _direction_tasks() -> list[DiagnosticTask]:
@@ -64,6 +67,24 @@ def test_non_route_operations_are_explicitly_not_applicable() -> None:
     assert not prediction.applicable
     assert prediction.answer is None
     assert set(HYPOTHESIS_REGISTRY) == set(Hypothesis)
+
+
+def test_crossing_confusion_solver_adds_only_a_declared_crossing_shortcut() -> None:
+    graph = build_crossing(812, random.Random(0))
+    source = next(item.id for item in graph.components if item.tag == "IN-812")
+    target = next(item.id for item in graph.components if item.tag == "OUT-824")
+    task = DiagnosticTask(
+        "unconnected-crossing",
+        graph,
+        "reachable_process",
+        {"source_id": source, "target_id": target},
+    )
+
+    correct = predict(task, Hypothesis.CORRECT)
+    crossing_confusion = predict(task, Hypothesis.CROSSING_AS_JUNCTION)
+
+    assert correct.applicable and correct.answer is False
+    assert crossing_confusion.applicable and crossing_confusion.answer is True
 
 
 def test_boolean_prior_is_not_compared_to_an_integer_answer() -> None:

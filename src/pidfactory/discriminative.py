@@ -17,6 +17,7 @@ from random import Random
 from typing import Any
 
 from pidfactory.domain.schema import DiagramGraph, EdgeKind
+from pidfactory.layout.routing import build_geometry
 from pidfactory.oracle_registry import evaluate_oracle
 
 Scalar = bool | int | str
@@ -32,6 +33,7 @@ class Hypothesis(StrEnum):
     IGNORE_EXCLUDED = "ignore_excluded_entities_v1"
     IGNORE_ROUTE_CONSTRAINTS = "ignore_route_constraints_v1"
     FIRST_ENUMERATED_ROUTE = "first_enumerated_route_v1"
+    CROSSING_AS_JUNCTION = "crossing_as_junction_v1"
     ALWAYS_TRUE = "constant_true_v1"
     ALWAYS_FALSE = "constant_false_v1"
 
@@ -119,7 +121,9 @@ _ROUTE_PROGRAMS = frozenset(
 _BOOLEAN_PROGRAMS = _ROUTE_PROGRAMS - {"count_constrained_process_routes"}
 
 
-def _route_adjacency(graph: DiagramGraph, *, mode: str) -> dict[str, tuple[str, ...]]:
+def _route_adjacency(
+    graph: DiagramGraph, *, mode: str, crossing_confusion: bool = False
+) -> dict[str, tuple[str, ...]]:
     """Build a process-only projection under a declared direction mistake."""
     if mode not in {"directed", "undirected", "reversed"}:
         raise ValueError(f"unsupported route projection: {mode}")
@@ -140,6 +144,43 @@ def _route_adjacency(graph: DiagramGraph, *, mode: str) -> dict[str, tuple[str, 
         else:
             adjacency.setdefault(source, set()).add(target)
             adjacency.setdefault(target, set()).add(source)
+    if crossing_confusion:
+        declared_raw = graph.metadata.get("crossing_ids", [])
+        declared = (
+            {value for value in declared_raw if isinstance(value, str)}
+            if isinstance(declared_raw, list)
+            else set()
+        )
+        if declared:
+            geometry = build_geometry(
+                graph, svg_width=1200, svg_height=800, font_size=18
+            )
+            connections = graph.connection_map()
+            for crossing in geometry.crossings:
+                if crossing.id not in declared or len(crossing.edge_ids) != 2:
+                    continue
+                first, second = (
+                    connections.get(edge_id) for edge_id in crossing.edge_ids
+                )
+                if (
+                    first is None
+                    or second is None
+                    or first.kind is not EdgeKind.PROCESS_PIPE
+                    or second.kind is not EdgeKind.PROCESS_PIPE
+                ):
+                    continue
+                first_source = graph.endpoint_owner_id(first.source)
+                first_target = graph.endpoint_owner_id(first.target)
+                second_source = graph.endpoint_owner_id(second.source)
+                second_target = graph.endpoint_owner_id(second.target)
+                if not first.design_direction:
+                    first_source, first_target = first_target, first_source
+                if not second.design_direction:
+                    second_source, second_target = second_target, second_source
+                # A mistaken junction joins incoming ends to the other route's
+                # outgoing end, while retaining each original direct connection.
+                adjacency.setdefault(first_source, set()).add(second_target)
+                adjacency.setdefault(second_source, set()).add(first_target)
     return {node: tuple(sorted(neighbors)) for node, neighbors in adjacency.items()}
 
 
@@ -194,12 +235,13 @@ def _alternative_route_answer(
     mode: str,
     ignored: str | None = None,
     first_only: bool = False,
+    crossing_confusion: bool = False,
 ) -> Scalar:
     if task.program not in _ROUTE_PROGRAMS:
         raise NotImplementedError("hypothesis is not applicable to this question program")
     args = dict(task.arguments)
     routes = _simple_routes(
-        _route_adjacency(task.graph, mode=mode),
+        _route_adjacency(task.graph, mode=mode, crossing_confusion=crossing_confusion),
         str(args["source_id"]),
         str(args["target_id"]),
     )
@@ -230,11 +272,24 @@ def _alternative_route_answer(
 
 
 def _route_solver(
-    *, mode: str = "directed", ignored: str | None = None, first_only: bool = False
+    *,
+    mode: str = "directed",
+    ignored: str | None = None,
+    first_only: bool = False,
+    crossing_confusion: bool = False,
 ) -> Callable[[DiagnosticTask], Scalar]:
     return lambda task: _alternative_route_answer(
-        task, mode=mode, ignored=ignored, first_only=first_only
+        task,
+        mode=mode,
+        ignored=ignored,
+        first_only=first_only,
+        crossing_confusion=crossing_confusion,
     )
+
+
+def _has_declared_crossing(task: DiagnosticTask) -> bool:
+    raw = task.graph.metadata.get("crossing_ids", [])
+    return task.program in _ROUTE_PROGRAMS and isinstance(raw, list) and bool(raw)
 
 
 def _boolean_task(task: DiagnosticTask) -> bool:
@@ -291,6 +346,12 @@ HYPOTHESIS_REGISTRY: dict[Hypothesis, SolverDefinition] = {
         "evaluate only the first ID-ordered route",
         _supports_route_task,
         _route_solver(first_only=True),
+    ),
+    Hypothesis.CROSSING_AS_JUNCTION: SolverDefinition(
+        Hypothesis.CROSSING_AS_JUNCTION,
+        "treat each declared unconnected process crossing as a junction",
+        _has_declared_crossing,
+        _route_solver(crossing_confusion=True),
     ),
     Hypothesis.ALWAYS_TRUE: SolverDefinition(
         Hypothesis.ALWAYS_TRUE,

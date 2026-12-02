@@ -8,6 +8,7 @@ and does not establish that the listed solvers explain any model's behavior.
 from __future__ import annotations
 
 import json
+import random
 import statistics
 from pathlib import Path
 from typing import Any
@@ -26,8 +27,9 @@ from pidfactory.domain.interventions import (
     VariableGate,
     make_dependency_intervention_family,
 )
+from pidfactory.domain.patterns import build_crossing
 from pidfactory.domain.schema import ComponentType
-from pidfactory.oracle import QuestionSpec
+from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle, oracle_family
 from pidfactory.pipeline import render_graph, validate_artifacts
 from pidfactory.visual_reconstruction import (
@@ -45,6 +47,7 @@ HYPOTHESES = (
     Hypothesis.IGNORE_EXCLUDED,
     Hypothesis.IGNORE_ROUTE_CONSTRAINTS,
     Hypothesis.FIRST_ENUMERATED_ROUTE,
+    Hypothesis.CROSSING_AS_JUNCTION,
     Hypothesis.ALWAYS_TRUE,
     Hypothesis.ALWAYS_FALSE,
 )
@@ -142,6 +145,47 @@ def _task_candidates() -> tuple[list[DiagnosticTask], dict[str, QuestionSpec]]:
                         )
                     )
                     questions[constrained_id] = constrained_question
+
+    crossing_graph = build_crossing(812, random.Random(812))
+    crossing_source = next(item for item in crossing_graph.components if item.tag == "IN-812")
+    crossing_target = next(item for item in crossing_graph.components if item.tag == "OUT-824")
+    crossing_arguments: dict[str, object] = {
+        "source_id": crossing_source.id,
+        "target_id": crossing_target.id,
+        "required_ids": [],
+        "excluded_ids": [],
+    }
+    crossing_result = evaluate_oracle(
+        crossing_graph, "count_constrained_process_routes", crossing_arguments
+    )
+    crossing_family = oracle_family("count_constrained_process_routes")
+    assert crossing_family is not None
+    crossing_question = QuestionSpec(
+        family=crossing_family,
+        prompt=(
+            "How many directed process-piping routes connect IN-812 to OUT-824? "
+            "Treat only marked junctions as connected."
+        ),
+        answer=crossing_result.answer,
+        answer_type=AnswerType.INTEGER,
+        accepted_answers=(crossing_result.answer,),
+        solution="The two depicted routes cross without a connected junction.",
+        program="count_constrained_process_routes",
+        arguments=crossing_arguments,
+        component_ids=(crossing_source.id, crossing_target.id),
+        difficulty={"hops": 2, "relevant_branches": 0, "crossings": 1},
+    )
+    crossing_task_id = "candidate-crossing-as-junction"
+    tasks.append(
+        DiagnosticTask(
+            crossing_task_id,
+            crossing_graph,
+            crossing_question.program,
+            crossing_question.arguments,
+            graph_family_id=crossing_graph.id,
+        )
+    )
+    questions[crossing_task_id] = crossing_question
     return tasks, questions
 
 
