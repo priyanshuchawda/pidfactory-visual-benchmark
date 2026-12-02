@@ -297,6 +297,9 @@ def build_showcase(
             "font_size": FONT_SIZE,
         },
         "topology_class_count": len(classes),
+        "rejected_request_count": sum(
+            "requested" in candidate for candidate in rejected_layout_candidates
+        ),
         "rejected_layout_candidates": rejected_layout_candidates,
         "records": records,
     }
@@ -345,7 +348,7 @@ def main() -> int:
             {
                 "output": str(args.output),
                 "networks": len(report["records"]),
-                "rejected_requests": len(report["rejected_layout_candidates"]),
+                "rejected_requests": report["rejected_request_count"],
                 "status": report["status"],
                 "untyped_topology_classes": report["topology_class_count"],
                 "all_valid": bool(report["records"]) and all(

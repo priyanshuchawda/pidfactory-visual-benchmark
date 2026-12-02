@@ -27,6 +27,7 @@ def test_showcase_cli_forwards_multiple_exact_synthesis_requests(monkeypatch, tm
         return {
             "records": [{"validation": {"stub": True}}],
             "rejected_layout_candidates": [],
+            "rejected_request_count": 0,
             "status": "accepted",
             "topology_class_count": 1,
         }

@@ -60,6 +60,7 @@
       "status": "rejected"
     }
   ],
+  "rejected_request_count": 3,
   "render": {
     "font_size": 26,
     "png_dimensions": [
