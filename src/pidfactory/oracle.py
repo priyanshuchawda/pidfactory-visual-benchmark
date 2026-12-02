@@ -30,6 +30,7 @@ from pidfactory.domain.schema import (
     ComponentType,
     DiagramGraph,
     EdgeKind,
+    PatternId,
     QuestionFamily,
 )
 from pidfactory.domain.seeding import stage_rng
@@ -531,8 +532,7 @@ def make_multi_constraint_route_question(
     )
     critical_exclusions = sum(
         any(
-            required_set.issubset(nodes)
-            and not (excluded_set - {removed_id}).intersection(nodes)
+            required_set.issubset(nodes) and not (excluded_set - {removed_id}).intersection(nodes)
             for nodes, _ in routes
         )
         != answer
@@ -601,9 +601,7 @@ def make_constrained_route_count_question(
         raise ValueError("route set exceeds the supported question-construction bound")
     required_tags = [item.tag for item in required if item is not None]
     excluded_tags = [item.tag for item in excluded if item is not None]
-    prompt = (
-        f"How many directed process-piping routes connect {source.tag} to {target.tag}"
-    )
+    prompt = f"How many directed process-piping routes connect {source.tag} to {target.tag}"
     if required_tags:
         prompt += f" and pass through {_join_tags(required_tags)}"
     if excluded_tags:
@@ -650,9 +648,7 @@ def _join_tags(tags: list[str]) -> str:
     return f"{', '.join(tags[:-1])} and {tags[-1]}"
 
 
-def make_constrained_route_count(
-    graph: DiagramGraph, rng: random.Random
-) -> QuestionSpec | None:
+def make_constrained_route_count(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     """Generate a bounded route-count question with up to two exclusions."""
     candidates: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
     process_components = [
@@ -716,7 +712,8 @@ def make_multi_constraint_route(
                     # one independently admits at least one route.
                     if all(
                         any(
-                            required.id in nodes and not (constraints - {removed}).intersection(nodes)
+                            required.id in nodes
+                            and not (constraints - {removed}).intersection(nodes)
                             for nodes, _ in routes
                         )
                         for removed in (first.id, second.id)
@@ -1027,8 +1024,65 @@ def make_branch_route_comparison(
     return None
 
 
+def make_route_instrument_control_valve(
+    graph: DiagramGraph, rng: random.Random
+) -> QuestionSpec | None:
+    """Ask for the control valve reached from a vessel on a constrained route."""
+    from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
+
+    sources = _components_of(graph, ComponentType.INLET)
+    targets = _components_of(graph, ComponentType.OUTLET)
+    vessels = _components_of(graph, ComponentType.VESSEL)
+    if len(sources) != 1 or len(targets) != 1 or len(vessels) < 2:
+        return None
+
+    candidates: list[tuple[Component, Component, tuple[Component, ...], object]] = []
+    for vessel in vessels:
+        excluded = tuple(item for item in vessels if item.id != vessel.id)
+        arguments = {
+            "source_id": sources[0].id,
+            "target_id": targets[0].id,
+            "vessel_id": vessel.id,
+            "required_ids": [vessel.id],
+            "excluded_ids": [item.id for item in excluded],
+        }
+        try:
+            result = evaluate_oracle(graph, "route_instrument_control_valve", arguments)
+        except OracleArgumentError:
+            continue
+        candidates.append((vessel, sources[0], excluded, (arguments, result)))
+    if not candidates:
+        return None
+
+    vessel, source, excluded, payload = rng.choice(candidates)
+    arguments, result = payload
+    target = targets[0]
+    excluded_text = ", ".join(item.tag for item in excluded)
+    return _spec(
+        family=QuestionFamily.INSTRUMENT,
+        prompt=(
+            f"On a directed process route from {source.tag} to {target.tag} that passes "
+            f"through vessel {vessel.tag} and avoids {excluded_text}, which control valve "
+            "is associated through the measurement and control-signal lines?"
+        ),
+        answer=result.answer,
+        answer_type=AnswerType.TAG,
+        solution=(
+            f"The measurement line associates {vessel.tag} with its transmitter; the "
+            "signal lines continue through a controller to the depicted control valve."
+        ),
+        program="route_instrument_control_valve",
+        arguments=arguments,
+        component_ids=result.component_ids,
+        edge_ids=result.edge_ids,
+        difficulty=_difficulty(graph, hops=4, instrument_steps=4),
+    )
+
+
 def make_instrument(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
-    """Generate a measurement-association question."""
+    """Generate a measurement question or a route-to-instrument trace."""
+    if graph.pattern_id is PatternId.COMPETING_INSTRUMENTATION:
+        return make_route_instrument_control_valve(graph, rng)
     vessels = _components_of(graph, ComponentType.VESSEL)
     transmitters = _components_of(graph, ComponentType.PRESSURE_TRANSMITTER)
     links = [

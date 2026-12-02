@@ -272,9 +272,7 @@ def _reachable_requiring_avoiding(graph: DiagramGraph, arguments: dict[str, Any]
     )
 
 
-def _multi_constraint_route_exists(
-    graph: DiagramGraph, arguments: dict[str, Any]
-) -> OracleResult:
+def _multi_constraint_route_exists(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     """Check whether one directed process route satisfies all route constraints."""
     source = _resolve_node(graph, _str_arg(arguments, "source_id"))
     target = _resolve_node(graph, _str_arg(arguments, "target_id"))
@@ -298,8 +296,7 @@ def _multi_constraint_route_exists(
     required_set = set(required)
     excluded_set = set(excluded)
     answer = any(
-        required_set.issubset(nodes) and not excluded_set.intersection(nodes)
-        for nodes, _ in routes
+        required_set.issubset(nodes) and not excluded_set.intersection(nodes) for nodes, _ in routes
     )
 
     # Independent finite-state search tracks required entities encountered.
@@ -349,7 +346,13 @@ def _count_constrained_process_routes(
     target = _resolve_node(graph, _str_arg(arguments, "target_id"))
     required = _str_list_arg(arguments, "required_ids", allow_empty=True)
     excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
-    if source == target or source in required or source in excluded or target in required or target in excluded:
+    if (
+        source == target
+        or source in required
+        or source in excluded
+        or target in required
+        or target in excluded
+    ):
         raise OracleArgumentError("route endpoints must be distinct from constrained entities")
     if set(required) & set(excluded):
         raise OracleArgumentError("an entity cannot be both required and excluded")
@@ -579,6 +582,104 @@ def _control_signal_source(graph: DiagramGraph, arguments: dict[str, Any]) -> Or
     )
 
 
+def _route_instrument_control_valve(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    """Trace a constrained process route into its typed measurement/control chain."""
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    vessel_id = _resolve_component(graph, _str_arg(arguments, "vessel_id"), ComponentType.VESSEL)
+    required = _str_list_arg(arguments, "required_ids", allow_empty=True)
+    excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
+    if set(required) & set(excluded):
+        raise OracleArgumentError("a route entity cannot be both required and excluded")
+    for node_id in (*required, *excluded):
+        if node_id not in graph.component_map():
+            raise OracleArgumentError(f"route constraint must name a component: {node_id}")
+
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    required_set, excluded_set = set(required), set(excluded)
+    constrained_routes = [
+        (nodes, edges)
+        for nodes, edges in routes
+        if required_set.issubset(nodes) and not excluded_set.intersection(nodes)
+    ]
+    independent_count = _count_constrained_process_routes(
+        graph,
+        {
+            "source_id": source,
+            "target_id": target,
+            "required_ids": list(required),
+            "excluded_ids": list(excluded),
+        },
+    ).answer
+    if independent_count != len(constrained_routes):
+        raise OracleArgumentError("constrained route enumeration and independent count disagree")
+    selected_routes = [(nodes, edges) for nodes, edges in constrained_routes if vessel_id in nodes]
+    if not selected_routes:
+        raise OracleArgumentError(
+            "no directed process route satisfies the constraints and contains vessel_id"
+        )
+
+    measurement_links = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.MEASUREMENT_LINK
+        and graph.endpoint_owner_id(edge.source) == vessel_id
+    ]
+    transmitter_ids = {graph.endpoint_owner_id(edge.target) for edge in measurement_links}
+    if len(transmitter_ids) != 1:
+        raise OracleArgumentError("vessel must have exactly one visible measurement transmitter")
+    transmitter_id = next(iter(transmitter_ids))
+    transmitter = graph.component_map().get(transmitter_id)
+    if transmitter is None or transmitter.type is not ComponentType.PRESSURE_TRANSMITTER:
+        raise OracleArgumentError("measurement relationship does not terminate at a transmitter")
+
+    first_signals = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.CONTROL_SIGNAL
+        and graph.endpoint_owner_id(edge.source) == transmitter_id
+    ]
+    controller_ids = {graph.endpoint_owner_id(edge.target) for edge in first_signals}
+    if len(controller_ids) != 1:
+        raise OracleArgumentError("transmitter must connect to exactly one controller")
+    controller_id = next(iter(controller_ids))
+    controller = graph.component_map().get(controller_id)
+    if controller is None or controller.type is not ComponentType.CONTROLLER:
+        raise OracleArgumentError("signal relationship does not terminate at a controller")
+
+    second_signals = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.CONTROL_SIGNAL
+        and graph.endpoint_owner_id(edge.source) == controller_id
+    ]
+    valve_ids = {graph.endpoint_owner_id(edge.target) for edge in second_signals}
+    if len(valve_ids) != 1:
+        raise OracleArgumentError("controller must signal exactly one control valve")
+    valve_id = next(iter(valve_ids))
+    valve = graph.component_map().get(valve_id)
+    if valve is None or valve.type is not ComponentType.CONTROL_VALVE:
+        raise OracleArgumentError("control signal does not terminate at a control valve")
+
+    if not any(valve_id in nodes for nodes, _ in selected_routes):
+        raise OracleArgumentError(
+            "the instrumented control valve is not on any process route satisfying the constraints"
+        )
+
+    evidence_nodes = {source, target, vessel_id, transmitter_id, controller_id, valve_id}
+    evidence_edges = {edge.id for edge in (*measurement_links, *first_signals, *second_signals)}
+    for nodes, edges in selected_routes:
+        evidence_nodes.update(nodes)
+        evidence_edges.update(edges)
+    return OracleResult(
+        valve.tag,
+        AnswerType.TAG,
+        tuple(sorted(evidence_nodes)),
+        tuple(sorted(evidence_edges)),
+        f"checked {len(selected_routes)} constrained route(s) and a measurement-controller-valve chain",
+    )
+
+
 def _marker_has_junction(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     marker_id = _str_arg(arguments, "marker_id")
     if marker_id in graph.junction_map():
@@ -636,6 +737,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "control_signal_source": OracleImpl(
         QuestionFamily.CONTROL, AnswerType.TAG, _control_signal_source
+    ),
+    "route_instrument_control_valve": OracleImpl(
+        QuestionFamily.INSTRUMENT, AnswerType.TAG, _route_instrument_control_valve
     ),
     "marker_has_junction": OracleImpl(
         QuestionFamily.CROSSING, AnswerType.BOOLEAN, _marker_has_junction

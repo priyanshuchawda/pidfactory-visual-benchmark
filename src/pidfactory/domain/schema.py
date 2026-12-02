@@ -49,6 +49,7 @@ class PatternId(StrEnum):
     SPLIT_MERGE = "split_merge"
     BYPASS = "bypass"
     MEASUREMENT_CONTROL = "measurement_control"
+    COMPETING_INSTRUMENTATION = "competing_instrumentation"
     EXCHANGER_BYPASS = "exchanger_bypass"
     CROSSING = "crossing"
     MULTI_STAGE = "multi_stage"

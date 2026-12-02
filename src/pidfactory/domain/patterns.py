@@ -419,6 +419,129 @@ def build_measurement_control(base: int, _rng: random.Random) -> DiagramGraph:
     )
 
 
+def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGraph:
+    """Build two process alternatives with separate typed instrument chains."""
+    inlet_tag, split_tag, merge_tag, outlet_tag = (
+        f"IN-{base}",
+        f"J-{base + 1}",
+        f"J-{base + 8}",
+        f"OUT-{base + 9}",
+    )
+    pump_tag = f"P-{base + 10}"
+    branch_a = (f"V-{base + 2}", f"CV-{base + 3}", f"PT-{base + 11}", f"PIC-{base + 13}")
+    branch_b = (f"V-{base + 4}", f"CV-{base + 5}", f"PT-{base + 12}", f"PIC-{base + 14}")
+    upper_tags, lower_tags = (branch_a, branch_b) if rng.randrange(2) == 0 else (branch_b, branch_a)
+    upper_vessel_tag, upper_valve_tag, upper_transmitter_tag, upper_controller_tag = upper_tags
+    lower_vessel_tag, lower_valve_tag, lower_transmitter_tag, lower_controller_tag = lower_tags
+
+    inlet = _terminal(inlet_tag, outlet=False)
+    outlet = _terminal(outlet_tag, outlet=True)
+    upper_vessel, lower_vessel = _vessel(upper_vessel_tag), _vessel(lower_vessel_tag)
+    upper_valve, lower_valve = (
+        _valve(upper_valve_tag, control=True),
+        _valve(lower_valve_tag, control=True),
+    )
+    pump = _pump(pump_tag)
+    upper_transmitter, lower_transmitter = (
+        _transmitter(upper_transmitter_tag),
+        _transmitter(lower_transmitter_tag),
+    )
+    upper_controller, lower_controller = (
+        _controller(upper_controller_tag),
+        _controller(lower_controller_tag),
+    )
+    split_id, merge_id = _id(split_tag), _id(merge_tag)
+    junctions = (
+        Junction(id=split_id, tag=split_tag, kind="tee"),
+        Junction(id=merge_id, tag=merge_tag, kind="merge"),
+    )
+    components = (
+        inlet,
+        upper_vessel,
+        upper_valve,
+        lower_vessel,
+        lower_valve,
+        pump,
+        outlet,
+        upper_transmitter,
+        lower_transmitter,
+        upper_controller,
+        lower_controller,
+    )
+    upper_vessel_id, upper_valve_id = _id(upper_vessel_tag), _id(upper_valve_tag)
+    lower_vessel_id, lower_valve_id = _id(lower_vessel_tag), _id(lower_valve_tag)
+    upper_transmitter_id, lower_transmitter_id = (
+        _id(upper_transmitter_tag),
+        _id(lower_transmitter_tag),
+    )
+    upper_controller_id, lower_controller_id = (
+        _id(upper_controller_tag),
+        _id(lower_controller_tag),
+    )
+    connections = (
+        _pipe(1, _port_endpoint(_id(inlet_tag), "out"), _junction_endpoint(split_id)),
+        _pipe(2, _junction_endpoint(split_id), _port_endpoint(upper_vessel_id, "in")),
+        _pipe(3, _port_endpoint(upper_vessel_id, "out"), _port_endpoint(upper_valve_id, "in")),
+        _pipe(4, _port_endpoint(upper_valve_id, "out"), _junction_endpoint(merge_id)),
+        _pipe(5, _junction_endpoint(split_id), _port_endpoint(lower_vessel_id, "in")),
+        _pipe(6, _port_endpoint(lower_vessel_id, "out"), _port_endpoint(lower_valve_id, "in")),
+        _pipe(7, _port_endpoint(lower_valve_id, "out"), _junction_endpoint(merge_id)),
+        _pipe(8, _junction_endpoint(merge_id), _port_endpoint(_id(pump_tag), "suction")),
+        _pipe(9, _port_endpoint(_id(pump_tag), "discharge"), _port_endpoint(_id(outlet_tag), "in")),
+        _link(
+            1, _port_endpoint(upper_vessel_id, "meas"), _port_endpoint(upper_transmitter_id, "meas")
+        ),
+        _link(
+            2, _port_endpoint(lower_vessel_id, "meas"), _port_endpoint(lower_transmitter_id, "meas")
+        ),
+        _signal(
+            1,
+            _port_endpoint(upper_transmitter_id, "out"),
+            _port_endpoint(upper_controller_id, "in"),
+        ),
+        _signal(
+            2, _port_endpoint(lower_controller_id, "out"), _port_endpoint(lower_valve_id, "signal")
+        ),
+        _signal(
+            3,
+            _port_endpoint(lower_transmitter_id, "out"),
+            _port_endpoint(lower_controller_id, "in"),
+        ),
+        _signal(
+            4, _port_endpoint(upper_controller_id, "out"), _port_endpoint(upper_valve_id, "signal")
+        ),
+    )
+    return _finish(
+        pattern=PatternId.COMPETING_INSTRUMENTATION,
+        base=base,
+        components=components,
+        junctions=junctions,
+        connections=connections,
+        hints={
+            _id(inlet_tag): (90, 430),
+            split_id: (320, 430),
+            upper_vessel_id: (500, 285),
+            upper_valve_id: (770, 285),
+            lower_vessel_id: (500, 575),
+            lower_valve_id: (770, 575),
+            merge_id: (1030, 430),
+            _id(pump_tag): (1220, 430),
+            _id(outlet_tag): (1470, 430),
+            upper_transmitter_id: (500, 125),
+            upper_controller_id: (770, 125),
+            lower_transmitter_id: (500, 735),
+            lower_controller_id: (770, 735),
+        },
+        assumptions=(
+            "Two directed process alternatives contain separate measured vessels and control valves.",
+            "Measurement links are green dotted signal associations, not process pipes.",
+            "Blue dashed control signals connect transmitters through controllers to control valves.",
+            "Each process branch has a separate depicted measurement and control chain.",
+            "This is a symbolic diagram relationship, not a claim about controller behavior or plant operation.",
+        ),
+    )
+
+
 def build_exchanger_bypass(base: int, _rng: random.Random) -> DiagramGraph:
     """Simplified exchanger route with a separate depicted bypass route."""
     inlet, j1, ex, j2, out = (
@@ -815,6 +938,7 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.SPLIT_MERGE: build_split_merge,
     PatternId.BYPASS: build_bypass,
     PatternId.MEASUREMENT_CONTROL: build_measurement_control,
+    PatternId.COMPETING_INSTRUMENTATION: build_competing_instrumentation,
     PatternId.EXCHANGER_BYPASS: build_exchanger_bypass,
     PatternId.CROSSING: build_crossing,
     PatternId.MULTI_STAGE: build_multi_stage,
@@ -836,6 +960,7 @@ EXPANDED_PATTERNS: tuple[PatternId, ...] = (
     *LEGACY_PATTERNS,
     PatternId.MULTI_STAGE,
     PatternId.PARALLEL_EQUIPMENT,
+    PatternId.COMPETING_INSTRUMENTATION,
 )
 DIAGNOSTIC_PATTERNS: tuple[PatternId, ...] = (
     *EXPANDED_PATTERNS,
