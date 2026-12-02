@@ -18,6 +18,7 @@ Two profiles share the same graph and layout:
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Literal
 from xml.etree import ElementTree
 
@@ -337,10 +338,14 @@ def render_svg(
         points = geometry.routes.get(connection.id, ())
         if len(points) < 2:
             continue
-        last = points[-1]
-        before = points[-2]
-        if before.distance_to(last) > 24:
-            fraction = 0.62
+        segments = tuple(pairwise(points))
+        before, last = max(segments, key=lambda segment: segment[0].distance_to(segment[1]))
+        segment_length = before.distance_to(last)
+        if segment_length >= 18:
+            # The arrowhead is 11 px long. Center it on short segments so its
+            # base and tip stay clear of both endpoints; longer segments place
+            # it slightly downstream of center for a natural flow cue.
+            fraction = 0.5 if segment_length <= 24 else 0.62
             arrow_tip = Point(
                 before.x + (last.x - before.x) * fraction,
                 before.y + (last.y - before.y) * fraction,

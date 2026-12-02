@@ -24,6 +24,11 @@ dependencies = [
 [project.scripts]
 pidfactory = "pidfactory.cli:main"
 
+[project.optional-dependencies]
+raster = [
+    "opencv-python-headless>=4.11,<5",
+]
+
 [dependency-groups]
 dev = [
   "hypothesis>=6,<8",

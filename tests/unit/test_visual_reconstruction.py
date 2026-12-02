@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageDraw
 
 from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
-from pidfactory.domain.patterns import build_crossing, build_measurement_control
+from pidfactory.domain.patterns import build_crossing, build_measurement_control, build_multi_stage
 from pidfactory.pipeline import render_graph
 from pidfactory.visual_reconstruction import (
     reconstruct_process_graph,
@@ -181,6 +181,23 @@ def test_png_raster_pixels_support_reconstructed_pipes_and_arrows() -> None:
         for element in ET.fromstring(rendered.svg_text)
     )
     assert all(count >= 3 for count in audit.arrow_ink_counts)
+
+
+def test_renderer_places_arrows_on_routes_with_a_short_final_segment() -> None:
+    graph = build_multi_stage(880, random.Random(1))
+    rendered = render_graph(
+        graph,
+        svg_width=1800,
+        svg_height=1000,
+        font_size=24,
+        png_width=1600,
+        png_height=1000,
+    )
+    root = ET.fromstring(rendered.svg_text)
+    arrow_count = sum(element.attrib.get("data-role") == "arrow" for element in root)
+    process_edge_count = sum(connection.kind.value == "process_pipe" for connection in graph.connections)
+
+    assert arrow_count == process_edge_count
 
 
 def test_erased_png_process_line_fails_raster_corroboration() -> None:
