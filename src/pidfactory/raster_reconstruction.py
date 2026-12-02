@@ -169,11 +169,17 @@ def reconstruct_straight_serial_png(
         else:
             tags.append(detected)
     if issues:
-        return RasterReconstruction("ambiguous", (width, height), tuple(tags), (), None, tuple(issues))
+        return RasterReconstruction(
+            "ambiguous", (width, height), tuple(tags), (), None, tuple(issues)
+        )
     centers = [tag.center[0] for tag in tags]
     if any(abs(centers[i] - centers[j]) < 60 for i in range(len(centers)) for j in range(i)):
         return RasterReconstruction(
-            "ambiguous", (width, height), tuple(tags), (), None,
+            "ambiguous",
+            (width, height),
+            tuple(tags),
+            (),
+            None,
             ("two candidate labels have overlapping horizontal positions",),
         )
 
@@ -184,7 +190,11 @@ def reconstruct_straight_serial_png(
     row = row_start + int(np.argmax(row_counts))
     if int(row_counts.max(initial=0)) < int(width * 0.04):
         return RasterReconstruction(
-            "unsupported", (width, height), tuple(order), (), None,
+            "unsupported",
+            (width, height),
+            tuple(order),
+            (),
+            None,
             ("no dominant horizontal process route was found",),
         )
 
@@ -202,11 +212,15 @@ def reconstruct_straight_serial_png(
         runs = np.split(segment_pixels, np.where(np.diff(segment_pixels) > 1)[0] + 1)
         longest_pipe_run = max((len(run) for run in runs), default=0)
         if longest_pipe_run < 30:
-            issues.append(f"no continuous horizontal pipe pixels between {left.tag} and {right.tag}")
+            issues.append(
+                f"no continuous horizontal pipe pixels between {left.tag} and {right.tag}"
+            )
             continue
         score, correlation, arrow_x = _arrow_profile(dark, row, start, end)
         if score < 34 or abs(correlation) < 0.55:
-            issues.append(f"arrow direction is not independently visible between {left.tag} and {right.tag}")
+            issues.append(
+                f"arrow direction is not independently visible between {left.tag} and {right.tag}"
+            )
             continue
         if correlation < 0:
             source_tag, target_tag = left.tag, right.tag
@@ -221,4 +235,6 @@ def reconstruct_straight_serial_png(
             )
         )
     status = "fully_reconstructed" if not issues and len(edges) == len(order) - 1 else "unsupported"
-    return RasterReconstruction(status, (width, height), tuple(order), tuple(edges), row, tuple(issues))
+    return RasterReconstruction(
+        status, (width, height), tuple(order), tuple(edges), row, tuple(issues)
+    )

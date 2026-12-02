@@ -23,13 +23,17 @@ PHASE = "qwen8_full_v6"
 def _input_tree() -> list[str]:
     if not INPUT_ROOT.is_dir():
         return []
-    return sorted(str(path.relative_to(INPUT_ROOT)) for path in INPUT_ROOT.rglob("*") if path.is_file())
+    return sorted(
+        str(path.relative_to(INPUT_ROOT)) for path in INPUT_ROOT.rglob("*") if path.is_file()
+    )
 
 
 def _find_package() -> tuple[Path, Path, str]:
     """Locate the extracted package or extract the exact frozen ZIP bundle."""
     if not INPUT_ROOT.is_dir():
-        raise FileNotFoundError(f"Kaggle input root is missing; visible inputs: {_input_tree()[:40]}")
+        raise FileNotFoundError(
+            f"Kaggle input root is missing; visible inputs: {_input_tree()[:40]}"
+        )
     package_candidates = sorted(
         path
         for path in INPUT_ROOT.rglob("family_inference_inputs_v1")
@@ -137,12 +141,14 @@ def main() -> None:
     summary: dict[str, object] = {"phase": PHASE, "started_unix": time.time(), "models": {}}
     models = summary["models"]
     assert isinstance(models, dict)
-    model_jobs = ((
-        "qwen3vl_8b",
-        runner.with_name("run_qwen3vl_family_eval.py"),
-        "8b",
-        "8b",
-    ),)
+    model_jobs = (
+        (
+            "qwen3vl_8b",
+            runner.with_name("run_qwen3vl_family_eval.py"),
+            "8b",
+            "8b",
+        ),
+    )
     for model_key, model_runner, cli_model, output_key in model_jobs:
         command = [
             sys.executable,
@@ -177,7 +183,8 @@ def main() -> None:
             for condition in ("image_question", "question_only", "graph_question"):
                 path = WORK / output_key / label / f"{condition}.jsonl"
                 conditions[condition] = [
-                    json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+                    json.loads(line)
+                    for line in path.read_text(encoding="utf-8").splitlines()
                     if line.strip()
                 ]
             model_record["conditions"] = conditions

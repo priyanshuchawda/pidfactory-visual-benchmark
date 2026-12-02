@@ -82,6 +82,6 @@ def test_builder_embeds_package_without_owner_key(tmp_path: Path) -> None:
 
     contents = output.read_text()
     assert "owner" not in contents.casefold()
-    assert 'PIDFACTORY_ALLOW_CPU' in contents
-    assert 'PIDFACTORY_MAX_NEW_TOKENS' in contents
+    assert "PIDFACTORY_ALLOW_CPU" in contents
+    assert "PIDFACTORY_MAX_NEW_TOKENS" in contents
     assert "_install_runtime()" in contents

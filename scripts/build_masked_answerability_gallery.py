@@ -62,7 +62,9 @@ def build_gallery(family_dir: Path, output: Path, *, seed: int) -> dict[str, obj
         raise ValueError("saved gallery does not contain the complete dependency family")
     for variant in family.variants:
         if saved_by_state[variant.state]["graph_hash"] != variant.graph_hash:
-            raise ValueError(f"saved graph does not match the deterministic family state {variant.state}")
+            raise ValueError(
+                f"saved graph does not match the deterministic family state {variant.state}"
+            )
 
     questions = output / "review_packages"
     masked_dir = output / "masked_images"
@@ -83,9 +85,7 @@ def build_gallery(family_dir: Path, output: Path, *, seed: int) -> dict[str, obj
     )
     records: list[dict[str, object]] = []
     for case_id, observed, hidden in cases:
-        assessment = assess_family_answerability(
-            family, observed=observed, hidden_variables=hidden
-        )
+        assessment = assess_family_answerability(family, observed=observed, hidden_variables=hidden)
         completions = assessment.completions
         if not completions:
             raise ValueError(f"case {case_id} has no valid graph completions")
@@ -136,7 +136,9 @@ def build_gallery(family_dir: Path, output: Path, *, seed: int) -> dict[str, obj
         image_name = f"{case_id}.png"
         masked_path = masked_dir / image_name
         masked_path.write_bytes(rendered[0][0])
-        package_token = hashlib.sha256(f"blind-answerability:{case_id}:{seed}".encode()).hexdigest()[:12]
+        package_token = hashlib.sha256(
+            f"blind-answerability:{case_id}:{seed}".encode()
+        ).hexdigest()[:12]
         package_path = questions / f"review-{package_token}.zip"
         with zipfile.ZipFile(package_path, "w", compression=zipfile.ZIP_DEFLATED) as package:
             for member, contents in (
@@ -163,7 +165,11 @@ def build_gallery(family_dir: Path, output: Path, *, seed: int) -> dict[str, obj
                 "assessment": assessment.to_dict(),
                 "edge_id_masked": _edge_id(
                     DiagramGraph.model_validate_json(
-                        (family_dir / "graphs" / f"{saved_by_state[completions[0].state]['stem']}.json").read_bytes()
+                        (
+                            family_dir
+                            / "graphs"
+                            / f"{saved_by_state[completions[0].state]['stem']}.json"
+                        ).read_bytes()
                     ),
                     hidden[0],
                 ),

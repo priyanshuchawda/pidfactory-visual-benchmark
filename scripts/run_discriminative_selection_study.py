@@ -124,7 +124,9 @@ def run_study(
                 "budget": budget,
                 "targeted_pair_coverage": selection.pair_coverage,
                 "targeted_selected_task_ids": list(selection.selected_task_ids),
-                "targeted_covered_hypothesis_pairs": [list(pair) for pair in selection.covered_pairs],
+                "targeted_covered_hypothesis_pairs": [
+                    list(pair) for pair in selection.covered_pairs
+                ],
                 "random_pair_coverage_mean": mean(random_coverages),
                 "random_pair_coverage_min": min(random_coverages),
                 "random_pair_coverage_max": max(random_coverages),
@@ -146,7 +148,9 @@ def run_study(
         "advanced_composition_graphs": len(tuple(advanced_graph_dir.glob("network-*.json"))),
         "candidate_expression_classes": [name for name, _ in _expressions()],
         "hypotheses": [hypothesis.value for hypothesis in hypotheses],
-        "distinguishable_hypothesis_pairs": [list(pair) for pair in signatures.distinguishable_pairs],
+        "distinguishable_hypothesis_pairs": [
+            list(pair) for pair in signatures.distinguishable_pairs
+        ],
         "pair_universe_size": len(signatures.distinguishable_pairs),
         "family_cap_per_selection": 1,
         "results": results,

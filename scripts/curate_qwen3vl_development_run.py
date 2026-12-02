@@ -24,7 +24,9 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
     if any(not isinstance(row, dict) for row in rows):
         raise ValueError(f"expected JSON object records in {path}")
     return rows
@@ -38,10 +40,18 @@ def _raw_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             {tuple(row["native_image_size"]) for row in rows if row.get("native_image_size")}
         ),
         "processed_image_sizes": sorted(
-            {tuple(row["processor_image_size_pixels"]) for row in rows if row.get("processor_image_size_pixels")}
+            {
+                tuple(row["processor_image_size_pixels"])
+                for row in rows
+                if row.get("processor_image_size_pixels")
+            }
         ),
         "max_cuda_memory_allocated_bytes": max(
-            (int(row["cuda_peak_memory_allocated_bytes"]) for row in rows if row.get("cuda_peak_memory_allocated_bytes") is not None),
+            (
+                int(row["cuda_peak_memory_allocated_bytes"])
+                for row in rows
+                if row.get("cuda_peak_memory_allocated_bytes") is not None
+            ),
             default=None,
         ),
         "mean_latency_ms": round(
@@ -84,9 +94,7 @@ def curate_run(
         for condition in CONDITIONS:
             source = run_dir / f"{condition}.jsonl"
             rows = _read_jsonl(source)
-            score = score_exported_family_predictions(
-                owner_key, rows, input_condition=condition
-            )
+            score = score_exported_family_predictions(owner_key, rows, input_condition=condition)
             destination = output / "predictions" / model / f"{condition}.jsonl"
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, destination)
@@ -123,8 +131,7 @@ def curate_run(
         "source_run": str(run_root),
         "source_bundle_sha256": full_summary["bundle_sha256"],
         "package_order_hashes": {
-            name: row["request_order_sha256"]
-            for name, row in full_summary["packages"].items()
+            name: row["request_order_sha256"] for name, row in full_summary["packages"].items()
         },
         "models": model_summaries,
         "interpretation": [

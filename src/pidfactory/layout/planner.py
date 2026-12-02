@@ -114,16 +114,11 @@ def _layout_shift(layout_key: str) -> tuple[float, float]:
     return (float((digest[0] % 5) - 2) * 28.0, float((digest[1] % 5) - 2) * 22.0)
 
 
-def _composition_y_shift(
-    graph: DiagramGraph, *, canvas_height: float, layout_key: str
-) -> float:
+def _composition_y_shift(graph: DiagramGraph, *, canvas_height: float, layout_key: str) -> float:
     """Center composition hints in the usable canvas instead of pinning y=1000."""
     if not isinstance(graph.metadata.get("composition_contract"), dict):
         return 0.0
-    values = [
-        transform_y(point[1], canvas_height, layout_key)
-        for point in _hints(graph).values()
-    ]
+    values = [transform_y(point[1], canvas_height, layout_key) for point in _hints(graph).values()]
     if not values:
         return 0.0
     _, layout_shift_y = _layout_shift(layout_key)
@@ -188,12 +183,13 @@ def plan_boxes(
     """
     hints = _hints(graph)
     shift_x, shift_y = _layout_shift(layout_key)
-    shift_y += _composition_y_shift(
-        graph, canvas_height=canvas_height, layout_key=layout_key
-    )
+    shift_y += _composition_y_shift(graph, canvas_height=canvas_height, layout_key=layout_key)
     junction_obstacles = [
-        (item.id, hints[item.id][0] + shift_x,
-         transform_y(hints[item.id][1], canvas_height, layout_key) + shift_y)
+        (
+            item.id,
+            hints[item.id][0] + shift_x,
+            transform_y(hints[item.id][1], canvas_height, layout_key) + shift_y,
+        )
         for item in sorted(graph.junctions, key=lambda value: value.id)
         if item.id in hints
     ]
@@ -242,7 +238,9 @@ def plan_boxes(
             if any(
                 candidate.overlaps(
                     Rect(jx - 1.0, jy - 1.0, 2.0, 2.0),
-                    padding=4.0 if junction_id in attached_junctions.get(component.id, set()) else 48.0,
+                    padding=4.0
+                    if junction_id in attached_junctions.get(component.id, set())
+                    else 48.0,
                 )
                 for junction_id, jx, jy in junction_obstacles
             ):
@@ -268,9 +266,7 @@ def plan_junctions(
     """Return junction points using the same layout transform as components."""
     hints = _hints(graph)
     shift_x, shift_y = _layout_shift(layout_key)
-    shift_y += _composition_y_shift(
-        graph, canvas_height=canvas_height, layout_key=layout_key
-    )
+    shift_y += _composition_y_shift(graph, canvas_height=canvas_height, layout_key=layout_key)
     result: dict[str, Point] = {}
     for junction in sorted(graph.junctions, key=lambda item: item.id):
         center_x, center_y = hints.get(junction.id, (400.0, 330.0))
@@ -290,9 +286,7 @@ def pattern_waypoints(
     """Return route waypoints with the layout transform applied."""
     result: dict[str, tuple[tuple[float, float], ...]] = {}
     shift_x, shift_y = _layout_shift(layout_key)
-    shift_y += _composition_y_shift(
-        graph, canvas_height=canvas_height, layout_key=layout_key
-    )
+    shift_y += _composition_y_shift(graph, canvas_height=canvas_height, layout_key=layout_key)
     for edge_id, points in _waypoints(graph).items():
         result[edge_id] = tuple(
             (x + shift_x, transform_y(y, canvas_height, layout_key) + shift_y) for x, y in points

@@ -15,7 +15,9 @@ def _as_ids(value: object) -> set[str]:
     return {str(item) for item in value} if isinstance(value, list | tuple) else set()
 
 
-def _eligible_routes(graph: DiagramGraph, arguments: Mapping[str, Any], *, ignore_constraints: bool = False):
+def _eligible_routes(
+    graph: DiagramGraph, arguments: Mapping[str, Any], *, ignore_constraints: bool = False
+):
     source, target = str(arguments["source_id"]), str(arguments["target_id"])
     required = set() if ignore_constraints else _as_ids(arguments.get("required_ids", []))
     excluded = set() if ignore_constraints else _as_ids(arguments.get("excluded_ids", []))
@@ -43,8 +45,7 @@ def _ordered_valves_on_routes(graph: DiagramGraph, routes) -> tuple[tuple[str, .
     }
     components = graph.component_map()
     return tuple(
-        tuple(components[node].tag for node in nodes if node in valve_ids)
-        for nodes, _ in routes
+        tuple(components[node].tag for node in nodes if node in valve_ids) for nodes, _ in routes
     )
 
 
@@ -61,7 +62,9 @@ def instrumentation_strategy_predictions(
     valve_ids = _valves_on_routes(graph, routes)
     components = graph.component_map()
     candidates = {components[item].tag for item in valve_ids}
-    process_only: object = next(iter(candidates)) if len(candidates) == 1 else tuple(sorted(candidates))
+    process_only: object = (
+        next(iter(candidates)) if len(candidates) == 1 else tuple(sorted(candidates))
+    )
     ordered_route_valves = _ordered_valves_on_routes(graph, routes)
     ordered = next((items for items in ordered_route_valves if items), ())
     first_valve = ordered[0] if ordered else None
@@ -99,7 +102,9 @@ def instrumentation_strategy_predictions(
             None,
         )
 
-    unconstrained = _valves_on_routes(graph, _eligible_routes(graph, arguments, ignore_constraints=True))
+    unconstrained = _valves_on_routes(
+        graph, _eligible_routes(graph, arguments, ignore_constraints=True)
+    )
     unconstrained_tags = tuple(sorted(components[item].tag for item in unconstrained))
     return {
         "correct_typed_solver": correct,

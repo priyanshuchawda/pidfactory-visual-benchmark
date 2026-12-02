@@ -83,5 +83,7 @@ def validate_model_registry() -> None:
     for key, model in TRANSFORMERS_MODELS.items():
         if key != model.key:
             raise ValueError(f"model registry key mismatch: {key} != {model.key}")
-        if len(model.revision) != 40 or any(char not in "0123456789abcdef" for char in model.revision):
+        if len(model.revision) != 40 or any(
+            char not in "0123456789abcdef" for char in model.revision
+        ):
             raise ValueError(f"model {key} must use an immutable Hugging Face commit SHA")

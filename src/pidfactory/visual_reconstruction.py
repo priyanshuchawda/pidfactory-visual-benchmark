@@ -456,18 +456,14 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
             )
     matching = nx.max_weight_matching(association, maxcardinality=True, weight="weight")
     assigned_nodes = {
-        left[1]: right[1]
-        for left, right in matching
-        if left[0] == "node" and right[0] == "label"
+        left[1]: right[1] for left, right in matching if left[0] == "node" and right[0] == "label"
     }
     assigned_nodes.update(
-        {
-            right[1]: left[1]
-            for left, right in matching
-            if left[0] == "label" and right[0] == "node"
-        }
+        {right[1]: left[1] for left, right in matching if left[0] == "label" and right[0] == "node"}
     )
-    assigned_labels = {label_index: node_index for node_index, label_index in assigned_nodes.items()}
+    assigned_labels = {
+        label_index: node_index for node_index, label_index in assigned_nodes.items()
+    }
 
     issues: list[str] = []
     visual_nodes: list[VisualNode] = []
@@ -653,12 +649,18 @@ def reconstruct_svg_typed_graph(svg_text: str) -> ReconstructedTypedGraph:
 
     return ReconstructedTypedGraph(
         nodes=process.nodes,
-        edges=tuple(sorted(reconstructed, key=lambda edge: (edge.kind, edge.source_label, edge.target_label))),
+        edges=tuple(
+            sorted(
+                reconstructed, key=lambda edge: (edge.kind, edge.source_label, edge.target_label)
+            )
+        ),
         issues=tuple(sorted(set(issues))),
     )
 
 
-def audit_svg_typed_graph(graph: DiagramGraph, svg_text: str) -> tuple[ReconstructedTypedGraph, bool]:
+def audit_svg_typed_graph(
+    graph: DiagramGraph, svg_text: str
+) -> tuple[ReconstructedTypedGraph, bool]:
     """Compare SVG-only typed relationships against a graph after reconstruction."""
     recovered = reconstruct_svg_typed_graph(svg_text)
     labels = {component.id: component.tag for component in graph.components}

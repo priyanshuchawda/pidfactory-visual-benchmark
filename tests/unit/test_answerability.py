@@ -82,9 +82,7 @@ def test_empty_allowed_completion_set_is_certified_infeasible() -> None:
 def test_answerability_rejects_incomplete_or_overlapping_evidence_partition() -> None:
     family = _family()
     try:
-        assess_family_answerability(
-            family, observed={"A": True}, hidden_variables=("B",)
-        )
+        assess_family_answerability(family, observed={"A": True}, hidden_variables=("B",))
     except ValueError as exc:
         assert "partition" in str(exc)
     else:

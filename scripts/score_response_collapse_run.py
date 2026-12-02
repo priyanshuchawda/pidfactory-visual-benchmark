@@ -43,7 +43,11 @@ def _response_classification(
         return "infrastructure_failure"
     text = str(raw.get("raw_response", "")).strip()
     if strict_answer is not None:
-        return "strict_valid_correct" if strict_answer is reference_answer else "strict_valid_incorrect"
+        return (
+            "strict_valid_correct"
+            if strict_answer is reference_answer
+            else "strict_valid_incorrect"
+        )
     labels = {label.upper() for label in re.findall(r"\b(?:YES|NO|TRUE|FALSE)\b", text, re.I)}
     if {"YES", "NO"}.issubset(labels) or {"TRUE", "FALSE"}.issubset(labels):
         return "conflicting_response"
@@ -86,9 +90,7 @@ def score_run(
     owner_key_path: Path,
     metadata_path: Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    requests = [
-        json.loads(line) for line in requests_path.read_text().splitlines() if line.strip()
-    ]
+    requests = [json.loads(line) for line in requests_path.read_text().splitlines() if line.strip()]
     raw_outputs = [
         json.loads(line) for line in raw_outputs_path.read_text().splitlines() if line.strip()
     ]
@@ -151,12 +153,9 @@ def score_run(
                 row["status"] = "invalid_response"
             else:
                 row["status"] = "abstention_or_empty"
-        row["strict_correct_local_score_only"] = (
-            row["strict_answer"] is answers[request_id]
-        )
+        row["strict_correct_local_score_only"] = row["strict_answer"] is answers[request_id]
         row["semantic_correct_local_score_only"] = (
-            row["semantic_answer"] is not None
-            and row["semantic_answer"] is answers[request_id]
+            row["semantic_answer"] is not None and row["semantic_answer"] is answers[request_id]
         )
         row["response_classification"] = _response_classification(
             raw,
@@ -171,6 +170,7 @@ def score_run(
 
     representations = list(dict.fromkeys(row["evidence_representation"] for row in requests))
     levels = list(dict.fromkeys(row["level"] for row in requests))
+
     def metrics(group: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "semantic_correct": sum(row["semantic_correct_local_score_only"] for row in group),
@@ -216,11 +216,7 @@ def score_run(
         by_representation[representation] = metrics(group)
         by_representation_and_format[representation] = {}
         for response_format in response_formats:
-            matched = [
-                row
-                for row in group
-                if row["response_format"] == response_format
-            ]
+            matched = [row for row in group if row["response_format"] == response_format]
             by_representation_and_format[representation][response_format] = metrics(matched)
     for response_format in response_formats:
         by_response_format[response_format] = metrics(
@@ -232,8 +228,7 @@ def score_run(
             group = [
                 row
                 for row in scored
-                if row["level"] == level
-                and row["evidence_representation"] == representation
+                if row["level"] == level and row["evidence_representation"] == representation
             ]
             by_level[level][representation] = {
                 "semantic_correct": sum(row["semantic_correct_local_score_only"] for row in group),
@@ -246,9 +241,7 @@ def score_run(
     for task_id in dict.fromkeys(row["task_id"] for row in requests):
         group = [row for row in scored if row["task_id"] == task_id]
         predictions = {
-            f"{row['evidence_representation']}:{row['response_format']}": row[
-                "semantic_answer"
-            ]
+            f"{row['evidence_representation']}:{row['response_format']}": row["semantic_answer"]
             for row in group
         }
         expected_task_rows = [row for row in requests if row["task_id"] == task_id]
@@ -269,13 +262,7 @@ def score_run(
                 ),
                 "all_representations_agree": (
                     all(
-                        len(
-                            [
-                                row
-                                for row in group
-                                if row["response_format"] == response_format
-                            ]
-                        )
+                        len([row for row in group if row["response_format"] == response_format])
                         == len(representations)
                         and len(
                             {
@@ -343,7 +330,9 @@ def score_run(
             row["all_representations_agree"] for row in task_results
         ),
         "tasks_all_conditions_agree": sum(row["all_conditions_agree"] for row in task_results),
-        "tasks_all_representations_correct": sum(row["all_representations_correct"] for row in task_results),
+        "tasks_all_representations_correct": sum(
+            row["all_representations_correct"] for row in task_results
+        ),
         "task_results": task_results,
         "failure_cases": [
             {
@@ -377,9 +366,7 @@ def main() -> None:
     (args.out / "predictions.jsonl").write_text(
         "".join(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n" for row in scored)
     )
-    (args.out / "summary.json").write_text(
-        json.dumps(summary, indent=2, sort_keys=True) + "\n"
-    )
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     import matplotlib.pyplot as plt
 
     conditions = [
@@ -390,7 +377,9 @@ def main() -> None:
             "assigned"
         ]
     ]
-    labels = [f"{representation}\n{response_format}" for representation, response_format in conditions]
+    labels = [
+        f"{representation}\n{response_format}" for representation, response_format in conditions
+    ]
     strict_values = [
         summary["by_representation_and_response_format"][representation][response_format][
             "strict_accuracy"

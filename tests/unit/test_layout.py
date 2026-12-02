@@ -30,11 +30,11 @@ def test_segment_contact_classifier_preserves_endpoint_and_overlap_classes() -> 
 
     def vertical(x: float, y0: float, y1: float) -> Segment:
         return Segment("b", EdgeKind.PROCESS_PIPE, Point(x, y0), Point(x, y1))
+
     proper = classify_segment_contact(horizontal(0, 10, 5), vertical(5, 0, 10))
     assert proper is not None and proper.kind == "proper_intersection"
     assert (
-        classify_segment_contact(horizontal(0, 5, 5), vertical(5, 5, 10)).kind
-        == "endpoint_touch"
+        classify_segment_contact(horizontal(0, 5, 5), vertical(5, 5, 10)).kind == "endpoint_touch"
     )
     assert (
         classify_segment_contact(horizontal(0, 10, 5), vertical(5, 5, 10)).kind
@@ -46,7 +46,9 @@ def test_segment_contact_classifier_preserves_endpoint_and_overlap_classes() -> 
     )
     near = classify_segment_contact(horizontal(0, 10, 0), horizontal(0, 10, 2), tolerance=3.0)
     assert near is not None and near.kind == "near_contact" and near.distance == 2.0
-    assert classify_segment_contact(horizontal(0, 10, 0), vertical(15, 0, 10), tolerance=3.0) is None
+    assert (
+        classify_segment_contact(horizontal(0, 10, 0), vertical(15, 0, 10), tolerance=3.0) is None
+    )
 
 
 def test_router_rejects_extra_endpoint_contact_between_unrelated_edges() -> None:

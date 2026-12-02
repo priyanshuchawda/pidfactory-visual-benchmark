@@ -395,18 +395,18 @@ def main() -> None:
                         "generated_token_count": generated_token_count,
                         "eos_observed": eos_observed,
                         "generation_limit_reached": limit_reached,
-                        "finish_reason": "eos" if eos_observed else "max_tokens" if limit_reached else "other",
+                        "finish_reason": "eos"
+                        if eos_observed
+                        else "max_tokens"
+                        if limit_reached
+                        else "other",
                         "cuda_peak_memory_allocated_bytes": (
                             torch.cuda.max_memory_allocated() if cuda_available else None
                         ),
                     }
                 )
-                strict = _strict_answer(
-                    raw, row["response_format"], row.get("choice_map")
-                )
-                semantic = _semantic_answer(
-                    raw, row["response_format"], row.get("choice_map")
-                )
+                strict = _strict_answer(raw, row["response_format"], row.get("choice_map"))
+                semantic = _semantic_answer(raw, row["response_format"], row.get("choice_map"))
                 record.update(
                     {
                         "status": "ok" if strict is not None else "invalid_response",

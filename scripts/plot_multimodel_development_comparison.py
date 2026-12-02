@@ -18,7 +18,9 @@ QWEN_RESULTS = ROOT / "docs/evidence/qwen3vl_development_v2/results.json"
 SMOL_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_3/score_summary.json"
 SMOL_SEMANTIC = ROOT / "docs/evidence/multimodel_smoke_attempt_3/semantic_score_summary.json"
 PHI_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_5/strict_scores.json"
-PHI_RUN = ROOT / "docs/evidence/multimodel_smoke_attempt_5/phi35/smoke_v5_qwen8_phi_full/run_summary.json"
+PHI_RUN = (
+    ROOT / "docs/evidence/multimodel_smoke_attempt_5/phi35/smoke_v5_qwen8_phi_full/run_summary.json"
+)
 QWEN8_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_6/strict_scores.json"
 QWEN8_SEMANTIC = ROOT / "docs/evidence/multimodel_smoke_attempt_6/semantic_scores.json"
 QWEN8_RUN = ROOT / "docs/evidence/multimodel_smoke_attempt_6/8b/qwen8_full_v6/run_summary.json"
@@ -50,7 +52,9 @@ def _load_scores() -> dict[str, Any]:
                 "graph_families": result["strict_owner_key_score"]["family_count"],
             }
     strict_by_condition = {
-        result["condition"]: result for result in strict_smol["results"] if result["model"] == "smol2"
+        result["condition"]: result
+        for result in strict_smol["results"]
+        if result["model"] == "smol2"
     }
     semantic_by_condition = {
         result["condition"]: result
@@ -67,8 +71,10 @@ def _load_scores() -> dict[str, Any]:
         for condition in CONDITIONS
     }
     smol_runtime = json.loads(
-        (ROOT / "docs/evidence/multimodel_smoke_attempt_3/smol2/smoke_v3_smol_full/run_summary.json")
-        .read_text(encoding="utf-8")
+        (
+            ROOT
+            / "docs/evidence/multimodel_smoke_attempt_3/smol2/smoke_v3_smol_full/run_summary.json"
+        ).read_text(encoding="utf-8")
     )
     model_metadata["SmolVLM2-2.2B"] = {
         "model_id": smol_runtime["model_id"],
@@ -76,7 +82,9 @@ def _load_scores() -> dict[str, Any]:
     }
     phi_runtime = json.loads(PHI_RUN.read_text(encoding="utf-8"))
     phi_name = "Phi-3.5-Vision"
-    phi_results = {result["condition"]: result for result in phi["results"] if result["model"] == "phi35"}
+    phi_results = {
+        result["condition"]: result for result in phi["results"] if result["model"] == "phi35"
+    }
     scores[phi_name] = {
         condition: {
             "strict": phi_results[condition]["assigned_item_accuracy"],
@@ -93,9 +101,7 @@ def _load_scores() -> dict[str, Any]:
     qwen8_runtime = json.loads(QWEN8_RUN.read_text(encoding="utf-8"))
     qwen8_name = "Qwen3-VL-8B"
     qwen8_strict_results = {
-        result["condition"]: result
-        for result in qwen8_strict["results"]
-        if result["model"] == "8b"
+        result["condition"]: result for result in qwen8_strict["results"] if result["model"] == "8b"
     }
     qwen8_semantic_results = {
         result["condition"]: result
@@ -150,7 +156,9 @@ def main() -> None:
     for axis, condition in zip(axes, CONDITIONS, strict=False):
         for offset, metric in ((-width / 2, "strict"), (width / 2, "semantic")):
             values = [float(scores[name][condition][metric] or 0) for name in model_names]
-            bars = axis.bar(positions + offset, values, width, color=colors[metric], label=metric.title())
+            bars = axis.bar(
+                positions + offset, values, width, color=colors[metric], label=metric.title()
+            )
             for bar, value in zip(bars, values, strict=True):
                 axis.text(
                     bar.get_x() + bar.get_width() / 2,

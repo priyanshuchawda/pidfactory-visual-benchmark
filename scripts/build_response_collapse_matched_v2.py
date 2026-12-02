@@ -61,7 +61,9 @@ def _variant_pairs(family: Any) -> list[tuple[Any, Any, str]]:
     return pairs
 
 
-def _render(graph: Any, question: Any, task_id: str, image_dir: Path) -> tuple[bytes, str, dict[str, bool]]:
+def _render(
+    graph: Any, question: Any, task_id: str, image_dir: Path
+) -> tuple[bytes, str, dict[str, bool]]:
     report = validate_graph(graph)
     if not report.ok:
         raise ValueError(f"semantic graph invalid: {report.failed_codes()}")
@@ -86,7 +88,11 @@ def _render(graph: Any, question: Any, task_id: str, image_dir: Path) -> tuple[b
         raise ValueError(f"render validation failed: {failures}")
     (image_dir / f"{task_id}.png").write_bytes(artifacts.png_bytes)
     (image_dir / f"{task_id}.svg").write_text(artifacts.svg_text, encoding="utf-8")
-    return artifacts.png_bytes, artifacts.svg_text, {name: value.ok for name, value in layers.items()}
+    return (
+        artifacts.png_bytes,
+        artifacts.svg_text,
+        {name: value.ok for name, value in layers.items()},
+    )
 
 
 def _pixel_difference(left_png: bytes, right_png: bytes) -> dict[str, Any]:
@@ -151,9 +157,7 @@ def build(out: Path, owner_out: Path, *, seed: int = 914207) -> dict[str, Any]:
                 )
                 if result.answer is not variant.expected_answer:
                     raise ValueError("intervention reference answer differs from exact oracle")
-                png, svg, validation = _render(
-                    variant.graph, variant.question, task_id, image_dir
-                )
+                png, svg, validation = _render(variant.graph, variant.question, task_id, image_dir)
                 rendered.append(png)
                 svg_texts.append(svg)
                 task = {
@@ -223,8 +227,13 @@ def build(out: Path, owner_out: Path, *, seed: int = 914207) -> dict[str, Any]:
             right_graph = right_variant.graph
             if left_variant.question.prompt != right_variant.question.prompt:
                 raise AssertionError("counterfactual pair question text differs")
-            if left_graph.components != right_graph.components or left_graph.junctions != right_graph.junctions:
-                raise AssertionError("counterfactual pair changed component identities or positions")
+            if (
+                left_graph.components != right_graph.components
+                or left_graph.junctions != right_graph.junctions
+            ):
+                raise AssertionError(
+                    "counterfactual pair changed component identities or positions"
+                )
             changed_edges = [
                 edge_id
                 for edge_id in left_variant.graph.connection_map()
@@ -352,8 +361,7 @@ def build(out: Path, owner_out: Path, *, seed: int = 914207) -> dict[str, Any]:
                 "private": True,
                 "tasks": owner_tasks,
                 "answers": [
-                    {"task_id": row["task_id"], "answer": row["answer"]}
-                    for row in owner_tasks
+                    {"task_id": row["task_id"], "answer": row["answer"]} for row in owner_tasks
                 ],
                 "request_answer_mappings": request_answers,
                 "pairs": pair_audits,
@@ -383,9 +391,15 @@ def build(out: Path, owner_out: Path, *, seed: int = 914207) -> dict[str, Any]:
         "question_templates": dict(template_counts),
         "topology_template_count": len(EXPRESSIONS),
         "pixel_difference_bbox_area_fraction": {
-            "min": min(x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits),
-            "median": sorted(x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits)[len(pair_audits) // 2],
-            "max": max(x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits),
+            "min": min(
+                x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits
+            ),
+            "median": sorted(
+                x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits
+            )[len(pair_audits) // 2],
+            "max": max(
+                x["visual_difference"]["difference_bbox_area_fraction"] for x in pair_audits
+            ),
         },
         "question_only_pair_baseline": 0.5,
         "question_only_pair_baseline_method": "Each exact question is repeated twice within a pair with opposite answers; a deterministic question-only prediction must assign the same answer to both and therefore gets one of two correct.",
@@ -427,7 +441,9 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=ROOT / "docs/evidence/response_collapse_matched_v2")
+    parser.add_argument(
+        "--out", type=Path, default=ROOT / "docs/evidence/response_collapse_matched_v2"
+    )
     parser.add_argument(
         "--owner-key-out",
         type=Path,

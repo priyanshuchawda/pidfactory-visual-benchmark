@@ -27,7 +27,10 @@ def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
     assert validate_graph(graph).ok
     branch_count = len([c for c in graph.components if c.type is ComponentType.VESSEL])
     assert branch_count in {2, 3}
-    assert len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER]) == branch_count
+    assert (
+        len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER])
+        == branch_count
+    )
     assert len([c for c in graph.components if c.type is ComponentType.CONTROLLER]) == branch_count
     assert len([c for c in graph.components if c.type is ComponentType.CONTROL_VALVE]) in {6, 8}
 
@@ -51,9 +54,13 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     assert question.program == "route_instrument_control_valve"
     assert question.answer_type is AnswerType.TAG
     assert len(question.arguments["required_ids"]) == 1
-    assert len(question.arguments["excluded_ids"]) == len(
-        [component for component in graph.components if component.type is ComponentType.VESSEL]
-    ) - 1
+    assert (
+        len(question.arguments["excluded_ids"])
+        == len(
+            [component for component in graph.components if component.type is ComponentType.VESSEL]
+        )
+        - 1
+    )
     assert evaluate_oracle(graph, question.program, question.arguments).answer == question.answer
     assert validate_oracle(graph, question).ok
     assert len(question.edge_ids) >= 5
@@ -101,8 +108,12 @@ def test_signal_assignment_family_changes_only_the_control_signal_endpoint() -> 
     process_edges = [edge for edge in graph.connections if edge.kind.value == "process_pipe"]
     measurements = [edge for edge in graph.connections if edge.kind.value == "measurement_link"]
     for state in family.states:
-        assert [edge for edge in state.graph.connections if edge.kind.value == "process_pipe"] == process_edges
-        assert [edge for edge in state.graph.connections if edge.kind.value == "measurement_link"] == measurements
+        assert [
+            edge for edge in state.graph.connections if edge.kind.value == "process_pipe"
+        ] == process_edges
+        assert [
+            edge for edge in state.graph.connections if edge.kind.value == "measurement_link"
+        ] == measurements
         assert validate_graph(state.graph, spec=state.question).ok
         assert validate_oracle(state.graph, state.question).ok
 
@@ -121,7 +132,9 @@ def test_typed_svg_reconstruction_recovers_instrument_links_without_graph_metada
 
     assert recovered.complete, recovered.issues
     assert matches
-    branch_count = len([component for component in graph.components if component.type is ComponentType.VESSEL])
+    branch_count = len(
+        [component for component in graph.components if component.type is ComponentType.VESSEL]
+    )
     assert sum(edge.kind == "measurement_link" for edge in recovered.edges) == branch_count
     assert sum(edge.kind == "control_signal" for edge in recovered.edges) == branch_count * 2
 

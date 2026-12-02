@@ -45,12 +45,9 @@ def build_report(*, seed: int) -> dict[str, object]:
             }
         )
     current = next(item for item in families if item["family_id"] == "shared_and_alternatives")
-    current_family = make_dependency_intervention_family(
-        _families()[2][1], seed=seed + 202
-    )
+    current_family = make_dependency_intervention_family(_families()[2][1], seed=seed + 202)
     a_only_predictions = {
-        variant.state: FamilyPrediction(variant.state[0])
-        for variant in current_family.variants
+        variant.state: FamilyPrediction(variant.state[0]) for variant in current_family.variants
     }
     one_error_predictions = {
         variant.state: FamilyPrediction(

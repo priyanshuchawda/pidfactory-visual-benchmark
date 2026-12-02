@@ -83,8 +83,8 @@ def load_model(model_key: str, torch: Any, transformers: Any) -> tuple[Any, Any,
         if not hasattr(cache_base, "get_max_length"):
             cache_base.get_max_length = lambda cache: cache.get_max_cache_shape()
         if not hasattr(cache_base, "get_usable_length"):
-            cache_base.get_usable_length = lambda cache, new_seq_length, layer_idx=0: cache.get_seq_length(
-                layer_idx=layer_idx
+            cache_base.get_usable_length = lambda cache, new_seq_length, layer_idx=0: (
+                cache.get_seq_length(layer_idx=layer_idx)
             )
         config = transformers.AutoConfig.from_pretrained(
             model_id,
@@ -219,8 +219,14 @@ def _internvl_tiles(image: Image.Image, torch: Any) -> Any:
 
 
 def _run_internvl_condition(
-    *, model: Any, processor: Any, torch: Any, package_dir: Path,
-    output_path: Path, runtime: dict[str, Any], limit: int | None,
+    *,
+    model: Any,
+    processor: Any,
+    torch: Any,
+    package_dir: Path,
+    output_path: Path,
+    runtime: dict[str, Any],
+    limit: int | None,
 ) -> dict[str, Any]:
     """Run isolated InternVL requests and persist raw answers before continuing."""
     manifest, rows = verify_package(package_dir)
@@ -285,9 +291,7 @@ def _run_internvl_condition(
                     pixel_values, tile_count = _internvl_tiles(image, torch)
                     result["processed_tile_count"] = tile_count
                     result["processed_tile_size"] = [448, 448]
-                    pixel_values = pixel_values.to(
-                        device=model.device, dtype=torch.float16
-                    )
+                    pixel_values = pixel_values.to(device=model.device, dtype=torch.float16)
                 else:
                     pixel_values = None
                 with torch.inference_mode():
@@ -300,8 +304,9 @@ def _run_internvl_condition(
                         return_history=False,
                     ).strip()
                 status, answer, parsed = normalize_response(raw)
-                result.update({"status": status, "answer": answer, "raw_response": raw,
-                               "parsed_json": parsed})
+                result.update(
+                    {"status": status, "answer": answer, "raw_response": raw, "parsed_json": parsed}
+                )
             except Exception as error:
                 result["error"] = f"{type(error).__name__}: {error}"
                 torch.cuda.empty_cache()
@@ -312,12 +317,22 @@ def _run_internvl_condition(
             del pixel_values
             torch.cuda.empty_cache()
             print(f"internvl35_8b {index}/{len(rows)} {request_id} {result['status']}", flush=True)
-    return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
+    return {
+        "condition": manifest["input_condition"],
+        "selected": len(rows),
+        "output": str(output_path),
+    }
 
 
 def _run_llava_condition(
-    *, model: Any, processor: Any, torch: Any, package_dir: Path,
-    output_path: Path, runtime: dict[str, Any], limit: int | None,
+    *,
+    model: Any,
+    processor: Any,
+    torch: Any,
+    package_dir: Path,
+    output_path: Path,
+    runtime: dict[str, Any],
+    limit: int | None,
 ) -> dict[str, Any]:
     """Run LLaVA-NeXT with its checkpoint chat template and native processor."""
     manifest, rows = verify_package(package_dir)
@@ -380,9 +395,7 @@ def _run_llava_condition(
                     content.append({"type": "image"})
                 content.append({"type": "text", "text": _request_text(row)})
                 conversation = [{"role": "user", "content": content}]
-                prompt = processor.apply_chat_template(
-                    conversation, add_generation_prompt=True
-                )
+                prompt = processor.apply_chat_template(conversation, add_generation_prompt=True)
                 inputs = processor(
                     images=image,
                     text=prompt,
@@ -393,18 +406,22 @@ def _run_llava_condition(
                     result["processed_pixel_values_shape"] = list(pixel_values.shape)
                 torch.cuda.reset_peak_memory_stats()
                 with torch.inference_mode():
-                    generated = model.generate(
-                        **inputs, do_sample=False, max_new_tokens=64
-                    )
+                    generated = model.generate(**inputs, do_sample=False, max_new_tokens=64)
                 raw = processor.decode(
                     generated[0, inputs["input_ids"].shape[-1] :],
                     skip_special_tokens=True,
                     clean_up_tokenization_spaces=False,
                 ).strip()
                 status, answer, parsed = normalize_response(raw)
-                result.update({"status": status, "answer": answer, "raw_response": raw,
-                               "parsed_json": parsed,
-                               "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated()})
+                result.update(
+                    {
+                        "status": status,
+                        "answer": answer,
+                        "raw_response": raw,
+                        "parsed_json": parsed,
+                        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
+                    }
+                )
             except Exception as error:
                 result["error"] = f"{type(error).__name__}: {error}"
                 torch.cuda.empty_cache()
@@ -414,13 +431,26 @@ def _run_llava_condition(
             os.fsync(out.fileno())
             del inputs
             torch.cuda.empty_cache()
-            print(f"llava_next_mistral7b {index}/{len(rows)} {request_id} {result['status']}", flush=True)
-    return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
+            print(
+                f"llava_next_mistral7b {index}/{len(rows)} {request_id} {result['status']}",
+                flush=True,
+            )
+    return {
+        "condition": manifest["input_condition"],
+        "selected": len(rows),
+        "output": str(output_path),
+    }
 
 
 def _run_phi_condition(
-    *, model: Any, processor: Any, torch: Any, package_dir: Path,
-    output_path: Path, runtime: dict[str, Any], limit: int | None,
+    *,
+    model: Any,
+    processor: Any,
+    torch: Any,
+    package_dir: Path,
+    output_path: Path,
+    runtime: dict[str, Any],
+    limit: int | None,
 ) -> dict[str, Any]:
     """Run Phi's documented image-placeholder format with durable JSONL output."""
     manifest, rows = verify_package(package_dir)
@@ -452,9 +482,7 @@ def _run_phi_condition(
     else:
         metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
     completed = _load_results(output_path, request_ids)
-    expected_hash = {
-        item["request_id"]: item["request_sha256"] for item in manifest["records"]
-    }
+    expected_hash = {item["request_id"]: item["request_sha256"] for item in manifest["records"]}
     with output_path.open("a" if output_path.exists() else "w", encoding="utf-8") as out:
         for index, row in enumerate(rows, start=1):
             request_id = str(row["request_id"])
@@ -485,9 +513,7 @@ def _run_phi_condition(
                         image = source.convert("RGB")
                     result["native_image_size"] = [image.width, image.height]
                     image_prefix = "<|image_1|>\n"
-                prompt = (
-                    f"<|user|>\n{image_prefix}{_request_text(row)}\n<|end|>\n<|assistant|>\n"
-                )
+                prompt = f"<|user|>\n{image_prefix}{_request_text(row)}\n<|end|>\n<|assistant|>\n"
                 inputs = processor(prompt, image, return_tensors="pt").to(model.device)
                 if "pixel_values" in inputs:
                     result["processor_pixel_values_shape"] = list(inputs["pixel_values"].shape)
@@ -501,17 +527,20 @@ def _run_phi_condition(
                     )
                 token_ids = generated[:, inputs["input_ids"].shape[-1] :]
                 raw = processor.batch_decode(
-                    token_ids, skip_special_tokens=True,
+                    token_ids,
+                    skip_special_tokens=True,
                     clean_up_tokenization_spaces=False,
                 )[0].strip()
                 status, answer, parsed = normalize_response(raw)
-                result.update({
-                    "status": status,
-                    "answer": answer,
-                    "raw_response": raw,
-                    "parsed_json": parsed,
-                    "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
-                })
+                result.update(
+                    {
+                        "status": status,
+                        "answer": answer,
+                        "raw_response": raw,
+                        "parsed_json": parsed,
+                        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
+                    }
+                )
             except Exception as error:  # preserve failed requests; do not substitute answers
                 result["error"] = f"{type(error).__name__}: {error}"
                 torch.cuda.empty_cache()
@@ -522,12 +551,22 @@ def _run_phi_condition(
             del inputs
             torch.cuda.empty_cache()
             print(f"phi35 {index}/{len(rows)} {request_id} {result['status']}", flush=True)
-    return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
+    return {
+        "condition": manifest["input_condition"],
+        "selected": len(rows),
+        "output": str(output_path),
+    }
 
 
 def _run_smol_condition(
-    *, model: Any, processor: Any, torch: Any, package_dir: Path,
-    output_path: Path, runtime: dict[str, Any], limit: int | None,
+    *,
+    model: Any,
+    processor: Any,
+    torch: Any,
+    package_dir: Path,
+    output_path: Path,
+    runtime: dict[str, Any],
+    limit: int | None,
 ) -> dict[str, Any]:
     """Run SmolVLM2's documented chat-template plus separate image-list input."""
     manifest, rows = verify_package(package_dir)
@@ -558,9 +597,7 @@ def _run_smol_condition(
     else:
         metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
     completed = _load_results(output_path, request_ids)
-    expected_hash = {
-        item["request_id"]: item["request_sha256"] for item in manifest["records"]
-    }
+    expected_hash = {item["request_id"]: item["request_sha256"] for item in manifest["records"]}
     with output_path.open("a" if output_path.exists() else "w", encoding="utf-8") as out:
         for index, row in enumerate(rows, start=1):
             request_id = str(row["request_id"])
@@ -605,22 +642,23 @@ def _run_smol_condition(
                     result["processor_pixel_values_shape"] = list(inputs["pixel_values"].shape)
                 torch.cuda.reset_peak_memory_stats()
                 with torch.inference_mode():
-                    generated = model.generate(
-                        **inputs, do_sample=False, max_new_tokens=64
-                    )
+                    generated = model.generate(**inputs, do_sample=False, max_new_tokens=64)
                 tokens = generated[:, inputs["input_ids"].shape[-1] :]
                 raw = processor.batch_decode(
-                    tokens, skip_special_tokens=True,
+                    tokens,
+                    skip_special_tokens=True,
                     clean_up_tokenization_spaces=False,
                 )[0].strip()
                 status, answer, parsed = normalize_response(raw)
-                result.update({
-                    "status": status,
-                    "answer": answer,
-                    "raw_response": raw,
-                    "parsed_json": parsed,
-                    "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
-                })
+                result.update(
+                    {
+                        "status": status,
+                        "answer": answer,
+                        "raw_response": raw,
+                        "parsed_json": parsed,
+                        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
+                    }
+                )
             except Exception as error:  # preserve failures and continue through the frozen list
                 result["error"] = f"{type(error).__name__}: {error}"
                 torch.cuda.empty_cache()
@@ -631,7 +669,11 @@ def _run_smol_condition(
             del inputs
             torch.cuda.empty_cache()
             print(f"smol2 {index}/{len(rows)} {request_id} {result['status']}", flush=True)
-    return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
+    return {
+        "condition": manifest["input_condition"],
+        "selected": len(rows),
+        "output": str(output_path),
+    }
 
 
 def main() -> None:

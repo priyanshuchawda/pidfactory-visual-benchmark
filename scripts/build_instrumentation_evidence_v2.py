@@ -72,7 +72,11 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
             svg_ref=f"diagrams/network-{index:02d}.svg",
         )
         failed = {name: report.failed_codes() for name, report in reports.items() if not report.ok}
-        if failed or not validate_graph(graph, spec=question).ok or not validate_oracle(graph, question).ok:
+        if (
+            failed
+            or not validate_graph(graph, spec=question).ok
+            or not validate_oracle(graph, question).ok
+        ):
             raise RuntimeError(f"seed {seed} failed graph or artifact gates: {failed}")
 
         typed, typed_match = audit_svg_typed_graph(graph, artifacts.svg_text)
@@ -153,4 +157,12 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
 
 if __name__ == "__main__":
     result = build()
-    print(json.dumps({key: result[key] for key in ("example_count", "topology_classes", "topology_class_count")}, indent=2))
+    print(
+        json.dumps(
+            {
+                key: result[key]
+                for key in ("example_count", "topology_classes", "topology_class_count")
+            },
+            indent=2,
+        )
+    )

@@ -209,9 +209,7 @@ def _route_issues(
             if collinear_overlap(segment, other):
                 issues.append("collinear_overlap")
                 continue
-            contact = classify_segment_contact(
-                segment, other, tolerance=_HARD_HIT_TOLERANCE
-            )
+            contact = classify_segment_contact(segment, other, tolerance=_HARD_HIT_TOLERANCE)
             if contact is None or contact.kind == "proper_intersection":
                 continue
             shared_junction = any(
@@ -421,9 +419,7 @@ def _astar_core(
         for other in committed:
             if collinear_overlap(move, other):
                 return False
-            contact = classify_segment_contact(
-                move, other, tolerance=_HARD_HIT_TOLERANCE
-            )
+            contact = classify_segment_contact(move, other, tolerance=_HARD_HIT_TOLERANCE)
             if contact is None or contact.kind == "proper_intersection":
                 continue
             shared_junction = any(

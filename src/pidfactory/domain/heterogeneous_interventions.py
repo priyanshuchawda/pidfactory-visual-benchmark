@@ -133,10 +133,17 @@ def make_control_signal_position_family(
     question wording remain fixed. The only semantic edit is the target port of
     one controller signal; each answer is recomputed by the executable oracle.
     """
-    if question.program != "route_instrument_control_valve" or question.answer_type is not AnswerType.TAG:
+    if (
+        question.program != "route_instrument_control_valve"
+        or question.answer_type is not AnswerType.TAG
+    ):
         raise ValueError("signal-position family requires a tag-valued route/instrument question")
     answer_valve = next(
-        (item for item in graph.components if item.type is ComponentType.CONTROL_VALVE and item.tag == question.answer),
+        (
+            item
+            for item in graph.components
+            if item.type is ComponentType.CONTROL_VALVE and item.tag == question.answer
+        ),
         None,
     )
     if answer_valve is None:
@@ -161,7 +168,8 @@ def make_control_signal_position_family(
     route_valves = [
         component_id
         for component_id in route
-        if component_id in components and components[component_id].type is ComponentType.CONTROL_VALVE
+        if component_id in components
+        and components[component_id].type is ComponentType.CONTROL_VALVE
     ]
     if len(route_valves) < 3:
         raise ValueError("at least three control valves are required for first/middle/last states")
@@ -188,7 +196,11 @@ def make_control_signal_position_family(
     for position in ("first", "middle", "last"):
         valve_id = positions[position]
         target_port = next(
-            (port for port in graph.component_map()[valve_id].ports if port.role.value == "signal_in"),
+            (
+                port
+                for port in graph.component_map()[valve_id].ports
+                if port.role.value == "signal_in"
+            ),
             None,
         )
         if target_port is None:
@@ -196,7 +208,9 @@ def make_control_signal_position_family(
         new_signal = signal.model_copy(update={"target": Endpoint(kind="port", id=target_port.id)})
         changed_graph = graph.model_copy(
             update={
-                "connections": tuple(new_signal if edge.id == signal.id else edge for edge in graph.connections)
+                "connections": tuple(
+                    new_signal if edge.id == signal.id else edge for edge in graph.connections
+                )
             }
         ).with_computed_occupancy()
         result = evaluate_oracle(changed_graph, question.program, question.arguments)
@@ -221,7 +235,9 @@ def make_control_signal_position_family(
             )
         )
     if len({state.answer for state in states}) != 3:
-        raise ValueError("first/middle/last signal interventions must produce three distinct answers")
+        raise ValueError(
+            "first/middle/last signal interventions must produce three distinct answers"
+        )
     if any(state.question.prompt != question.prompt for state in states):
         raise ValueError("signal intervention changed the question wording")
     return SignalAssignmentFamily(tuple(states), signal.id, tuple(route_valves))

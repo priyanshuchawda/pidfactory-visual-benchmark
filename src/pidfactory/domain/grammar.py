@@ -101,9 +101,7 @@ def _randomize_component_tags(
                 "id": component_id,
                 "tag": tag,
                 "ports": tuple(
-                    port.model_copy(
-                        update={"id": port_ids[port.id], "component_id": component_id}
-                    )
+                    port.model_copy(update={"id": port_ids[port.id], "component_id": component_id})
                     for port in component.ports
                 ),
             }

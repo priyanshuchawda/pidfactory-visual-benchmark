@@ -133,7 +133,9 @@ def build_showcase(output: Path, *, seed: int) -> dict[str, object]:
                 rendered.thumbnail((480, 270))
                 tile = Image.new("RGB", (500, 310), "white")
                 tile.paste(rendered, ((500 - rendered.width) // 2, 5))
-                ImageDraw.Draw(tile).text((10, 282), f"{slug} · {state_name} · {variant.expected_answer}", fill="black")
+                ImageDraw.Draw(tile).text(
+                    (10, 282), f"{slug} · {state_name} · {variant.expected_answer}", fill="black"
+                )
                 tiles.append(tile)
 
         family_records.append(
@@ -192,7 +194,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=23)
     args = parser.parse_args()
     report = build_showcase(args.out, seed=args.seed)
-    print(f"Built {report['family_count']} families / {report['variant_count']} variants at {args.out}")
+    print(
+        f"Built {report['family_count']} families / {report['variant_count']} variants at {args.out}"
+    )
 
 
 if __name__ == "__main__":

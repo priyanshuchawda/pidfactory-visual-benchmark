@@ -157,16 +157,12 @@ def _route_adjacency(
             else set()
         )
         if declared:
-            geometry = build_geometry(
-                graph, svg_width=1200, svg_height=800, font_size=18
-            )
+            geometry = build_geometry(graph, svg_width=1200, svg_height=800, font_size=18)
             connections = graph.connection_map()
             for crossing in geometry.crossings:
                 if crossing.id not in declared or len(crossing.edge_ids) != 2:
                     continue
-                first, second = (
-                    connections.get(edge_id) for edge_id in crossing.edge_ids
-                )
+                first, second = (connections.get(edge_id) for edge_id in crossing.edge_ids)
                 if (
                     first is None
                     or second is None

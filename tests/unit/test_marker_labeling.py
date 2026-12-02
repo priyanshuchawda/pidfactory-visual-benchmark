@@ -147,7 +147,9 @@ def test_central_tag_assignment_randomizes_every_generation_profile() -> None:
     for graph in (legacy, expanded):
         suffixes = [int(component.tag.rsplit("-", maxsplit=1)[1]) for component in graph.components]
         assert len(suffixes) == len(set(suffixes))
-        assert graph.metadata["tag_assignment_scheme"] == "type_prefix_random_suffix_all_profiles_v2"
+        assert (
+            graph.metadata["tag_assignment_scheme"] == "type_prefix_random_suffix_all_profiles_v2"
+        )
         assert graph.metadata["marker_label_scheme"] == "neutral_all_profiles_v2"
     assert [component.tag for component in expanded.components] == [
         component.tag for component in legacy.components

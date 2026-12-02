@@ -172,7 +172,10 @@ def visible_pixels_equal(
     """Check exact equality of all visible pixels outside identical mask bounds."""
     if first_mask != second_mask:
         return False
-    with Image.open(BytesIO(first_png)) as first_source, Image.open(BytesIO(second_png)) as second_source:
+    with (
+        Image.open(BytesIO(first_png)) as first_source,
+        Image.open(BytesIO(second_png)) as second_source,
+    ):
         first = first_source.convert("RGB")
         second = second_source.convert("RGB")
     if first.size != second.size:
@@ -203,7 +206,9 @@ def assess_family_answerability(
     ``observed`` and ``hidden_variables`` must partition the family variables.
     The result is exact only within that intervention completion space.
     """
-    names = family.variable_names or tuple(chr(65 + i) for i in range(len(family.variable_edge_ids)))
+    names = family.variable_names or tuple(
+        chr(65 + i) for i in range(len(family.variable_edge_ids))
+    )
     return assess_response_table_answerability(
         {variant.state: variant.expected_answer for variant in family.variants},
         variable_names=names,
@@ -281,7 +286,9 @@ def assess_response_table_answerability(
             or any(type(value) is not bool for value in state)
             for state in allowed_states
         ):
-            raise ValueError("allowed completion states must be Boolean tuples of the declared width")
+            raise ValueError(
+                "allowed completion states must be Boolean tuples of the declared width"
+            )
         if len(set(allowed_states)) != len(allowed_states):
             raise ValueError("allowed completion states must be unique")
     feasible_states = set(allowed_states) if allowed_states is not None else all_states
@@ -357,7 +364,10 @@ def minimal_sufficient_evidence(
             matching = [
                 state
                 for state in all_states
-                if all(state[variable_names.index(name)] is actual_assignment[name] for name in selected)
+                if all(
+                    state[variable_names.index(name)] is actual_assignment[name]
+                    for name in selected
+                )
             ]
             responses = {_response_key(answer_by_state[state]) for state in matching}
             if len(responses) == 1:

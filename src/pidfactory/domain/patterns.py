@@ -494,16 +494,34 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
         controller_id = _id(controller_tags[branch_index])
         connections_list.extend(
             (
-                _link(index + 1, _port_endpoint(vessel_id, "meas"), _port_endpoint(transmitter_id, "meas")),
-                _signal(index * 2 + 1, _port_endpoint(transmitter_id, "out"), _port_endpoint(controller_id, "in")),
-                _signal(index * 2 + 2, _port_endpoint(controller_id, "out"), _port_endpoint(controlled_valve_id, "signal")),
+                _link(
+                    index + 1,
+                    _port_endpoint(vessel_id, "meas"),
+                    _port_endpoint(transmitter_id, "meas"),
+                ),
+                _signal(
+                    index * 2 + 1,
+                    _port_endpoint(transmitter_id, "out"),
+                    _port_endpoint(controller_id, "in"),
+                ),
+                _signal(
+                    index * 2 + 2,
+                    _port_endpoint(controller_id, "out"),
+                    _port_endpoint(controlled_valve_id, "signal"),
+                ),
             )
         )
     pipe_tail = len([edge for edge in connections_list if edge.kind is EdgeKind.PROCESS_PIPE]) + 1
     connections_list.extend(
         (
-            _pipe(pipe_tail, _junction_endpoint(merge_id), _port_endpoint(_id(pump_tag), "suction")),
-            _pipe(pipe_tail + 1, _port_endpoint(_id(pump_tag), "discharge"), _port_endpoint(_id(outlet_tag), "in")),
+            _pipe(
+                pipe_tail, _junction_endpoint(merge_id), _port_endpoint(_id(pump_tag), "suction")
+            ),
+            _pipe(
+                pipe_tail + 1,
+                _port_endpoint(_id(pump_tag), "discharge"),
+                _port_endpoint(_id(outlet_tag), "in"),
+            ),
         )
     )
     connections = tuple(connections_list)

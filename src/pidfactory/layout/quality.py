@@ -521,15 +521,21 @@ def _declared_crossing_contact(
         second_connection = connections.get(second.edge_id)
         if first_connection is None or second_connection is None:
             return False
-        first_endpoints = {(first_connection.source.kind, first_connection.source.id),
-                           (first_connection.target.kind, first_connection.target.id)}
-        second_endpoints = {(second_connection.source.kind, second_connection.source.id),
-                            (second_connection.target.kind, second_connection.target.id)}
+        first_endpoints = {
+            (first_connection.source.kind, first_connection.source.id),
+            (first_connection.target.kind, first_connection.target.id),
+        }
+        second_endpoints = {
+            (second_connection.source.kind, second_connection.source.id),
+            (second_connection.target.kind, second_connection.target.id),
+        }
         return styles_are_distinct and not first_endpoints.intersection(second_endpoints)
     if first.kind is not EdgeKind.PROCESS_PIPE:
         return False
     raw = graph.metadata.get("crossing_ids", [])
-    declared = {value for value in raw if isinstance(value, str)} if isinstance(raw, list) else set()
+    declared = (
+        {value for value in raw if isinstance(value, str)} if isinstance(raw, list) else set()
+    )
     pair = frozenset((first.edge_id, second.edge_id))
     for crossing in geometry.crossings:
         marker = parsed.crossings.get(crossing.id)

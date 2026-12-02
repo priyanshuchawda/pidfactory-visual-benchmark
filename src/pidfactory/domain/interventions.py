@@ -82,9 +82,7 @@ class ReachabilityInterventionFamily:
                     )
             pivotal_contexts[name] = contexts
 
-        def minimal_changes(
-            baseline: tuple[bool, ...], target_answer: bool
-        ) -> list[list[str]]:
+        def minimal_changes(baseline: tuple[bool, ...], target_answer: bool) -> list[list[str]]:
             candidates: list[tuple[str, ...]] = []
             for count in range(1, len(variable_names) + 1):
                 for changed in combinations(variable_names, count):
@@ -196,7 +194,11 @@ def dependency_expression_text(expression: DependencyExpression) -> str:
     if isinstance(expression, VariableGate):
         return expression.name
     operator = " AND " if isinstance(expression, AllOf) else " OR "
-    return "(" + operator.join(dependency_expression_text(child) for child in expression.children) + ")"
+    return (
+        "("
+        + operator.join(dependency_expression_text(child) for child in expression.children)
+        + ")"
+    )
 
 
 def _evaluate_dependency(expression: DependencyExpression, state: dict[str, bool]) -> bool:

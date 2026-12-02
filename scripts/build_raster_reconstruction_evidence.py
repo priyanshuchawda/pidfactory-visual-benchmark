@@ -51,7 +51,9 @@ def main() -> None:
     if not graph_validation.ok:
         raise RuntimeError(f"graph validation failed: {graph_validation.failed_codes()}")
     if not raster.complete or raster_edges != expected_edges:
-        raise RuntimeError(f"PNG reconstruction mismatch: {raster.issues}; {raster_edges ^ expected_edges}")
+        raise RuntimeError(
+            f"PNG reconstruction mismatch: {raster.issues}; {raster_edges ^ expected_edges}"
+        )
     if not svg_validation.reconstruction.complete or not svg_validation.graph_relationships_match:
         raise RuntimeError(f"SVG reconstruction failed: {svg_validation.issues}")
 
@@ -73,7 +75,9 @@ def main() -> None:
     erased_path.write_bytes(erased_bytes.getvalue())
     erased_result = reconstruct_straight_serial_png(erased_bytes.getvalue(), candidate_tags)
     if erased_result.complete:
-        raise RuntimeError("PNG mutation with an erased arrow unexpectedly remained fully reconstructable")
+        raise RuntimeError(
+            "PNG mutation with an erased arrow unexpectedly remained fully reconstructable"
+        )
 
     harmless_image = Image.open(BytesIO(rendered.png_bytes)).convert("RGB")
     ImageDraw.Draw(harmless_image).point((12, 12), fill="#fefefe")
@@ -83,7 +87,9 @@ def main() -> None:
     harmless_path.write_bytes(harmless_bytes.getvalue())
     harmless_result = reconstruct_straight_serial_png(harmless_bytes.getvalue(), candidate_tags)
     if not harmless_result.complete:
-        raise RuntimeError(f"harmless pixel mutation changed reconstruction: {harmless_result.issues}")
+        raise RuntimeError(
+            f"harmless pixel mutation changed reconstruction: {harmless_result.issues}"
+        )
 
     stem = "multi_stage_880"
     png_path = output / f"{stem}.png"
@@ -109,7 +115,11 @@ def main() -> None:
             "recovered_tags": [tag.tag for tag in raster.tags],
             "tag_match_confidence": {tag.tag: tag.confidence for tag in raster.tags},
             "recovered_process_edges": [
-                {"source": edge.source_tag, "target": edge.target_tag, "arrow_score": edge.arrow_score}
+                {
+                    "source": edge.source_tag,
+                    "target": edge.target_tag,
+                    "arrow_score": edge.arrow_score,
+                }
                 for edge in raster.process_edges
             ],
             "route_row": raster.route_row,

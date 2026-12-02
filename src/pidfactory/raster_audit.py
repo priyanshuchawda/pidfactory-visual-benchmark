@@ -145,9 +145,7 @@ def audit_raster_text_routes(
     route_pixels_bytes = _ink_pixels(route_mask)
     arrow_mask = _rasterize(_mask_svg(frame, tuple(arrow_shapes)), png_width, png_height)
     arrow_pixels_bytes = _ink_pixels(arrow_mask)
-    combined_mask = ImageChops.lighter(
-        route_mask.point(_INK_LOOKUP), arrow_mask.point(_INK_LOOKUP)
-    )
+    combined_mask = ImageChops.lighter(route_mask.point(_INK_LOOKUP), arrow_mask.point(_INK_LOOKUP))
     route_pixels = combined_mask.histogram()[1]
 
     scale_x = png_width / frame.width

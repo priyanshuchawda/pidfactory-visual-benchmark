@@ -196,8 +196,7 @@ def test_route_targeted_synthesizer_constructs_multiple_exact_topologies() -> No
     assert 1 <= composition_depth(first) <= 3
 
     shapes = {
-        _composition_shape(synthesize_composition(replace(spec, seed=seed)))
-        for seed in range(16)
+        _composition_shape(synthesize_composition(replace(spec, seed=seed))) for seed in range(16)
     }
     assert len(shapes) >= 2
 
@@ -236,7 +235,10 @@ def test_route_targeted_synthesizer_constructs_multiple_exact_topologies() -> No
     )
     assert selected_count is not None
     assert selected_count.program == "count_constrained_process_routes"
-    assert evaluate_oracle(graph, selected_count.program, selected_count.arguments).answer == selected_count.answer
+    assert (
+        evaluate_oracle(graph, selected_count.program, selected_count.arguments).answer
+        == selected_count.answer
+    )
     assert evaluate_oracle(graph, negative.program, negative.arguments).answer is False
 
 
@@ -329,20 +331,21 @@ def test_multi_constraint_question_requires_combining_independent_exclusions() -
         for item in route_count_ladder
     )
 
-    generated = make_multi_constraint_route(
-        graph, random.Random(81), target_answer=False
-    )
+    generated = make_multi_constraint_route(graph, random.Random(81), target_answer=False)
     assert generated is not None and generated.answer is False
     generated_args = generated.arguments
     assert len(generated_args["excluded_ids"]) == 2
     for omitted in range(2):
         exclusions = list(generated_args["excluded_ids"])
         del exclusions[omitted]
-        assert evaluate_oracle(
-            graph,
-            generated.program,
-            {**generated_args, "excluded_ids": exclusions},
-        ).answer is True
+        assert (
+            evaluate_oracle(
+                graph,
+                generated.program,
+                {**generated_args, "excluded_ids": exclusions},
+            ).answer
+            is True
+        )
 
     with pytest.raises(ValueError, match="at least one required"):
         make_multi_constraint_route_question(
@@ -365,9 +368,7 @@ def test_multi_constraint_question_requires_combining_independent_exclusions() -
 
 
 def test_composition_compiler_rejects_oversized_trees_before_rendering() -> None:
-    oversized = Serial(
-        tuple(Equipment(f"pump_{index}", ComponentType.PUMP) for index in range(39))
-    )
+    oversized = Serial(tuple(Equipment(f"pump_{index}", ComponentType.PUMP) for index in range(39)))
     with pytest.raises(ValueError, match="40-component bound"):
         compile_process_network(oversized, 1900, production="oversized_test")
 
@@ -399,8 +400,7 @@ def test_nested_composition_contract_supports_both_answers_after_tagging() -> No
             graph, spec.arguments["source_id"], spec.arguments["target_id"]
         )
         independently_checked = any(
-            spec.arguments["required_id"] in nodes
-            and spec.arguments["avoid_id"] not in nodes
+            spec.arguments["required_id"] in nodes and spec.arguments["avoid_id"] not in nodes
             for nodes, _edges in routes
         )
         assert independently_checked is spec.answer

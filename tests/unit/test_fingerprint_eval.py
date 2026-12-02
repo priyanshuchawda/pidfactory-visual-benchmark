@@ -13,10 +13,7 @@ from pidfactory.fingerprint_eval import (
 
 
 def _oracle_predictions(family) -> dict[tuple[bool, ...], FamilyPrediction]:
-    return {
-        variant.state: FamilyPrediction(variant.expected_answer)
-        for variant in family.variants
-    }
+    return {variant.state: FamilyPrediction(variant.expected_answer) for variant in family.variants}
 
 
 def test_exact_graph_predictions_get_full_family_and_intervention_credit() -> None:
@@ -35,9 +32,7 @@ def test_exact_graph_predictions_get_full_family_and_intervention_credit() -> No
 
 def test_single_variable_shortcut_gets_high_item_accuracy_but_fails_family() -> None:
     family = make_reachability_intervention_family(23)
-    predictions = {
-        variant.state: FamilyPrediction(variant.state[0]) for variant in family.variants
-    }
+    predictions = {variant.state: FamilyPrediction(variant.state[0]) for variant in family.variants}
     report = score_intervention_family(family, predictions)
     baselines = heuristic_baselines(family)
 
@@ -54,9 +49,7 @@ def test_single_variable_shortcut_gets_high_item_accuracy_but_fails_family() -> 
 def test_same_accuracy_can_have_different_answer_preserving_behavior() -> None:
     family = make_reachability_intervention_family(23)
     oracle = _oracle_predictions(family)
-    a_only = {
-        variant.state: FamilyPrediction(variant.state[0]) for variant in family.variants
-    }
+    a_only = {variant.state: FamilyPrediction(variant.state[0]) for variant in family.variants}
     one_item_error = dict(oracle)
     one_item_error[(True, True, True)] = FamilyPrediction(False)
 

@@ -35,9 +35,12 @@ def test_reachability_intervention_family_is_complete_and_graph_valid() -> None:
     baseline = family.variants[-1].graph
     for variant in family.variants:
         assert validate_graph(variant.graph).ok
-        assert evaluate_oracle(
-            variant.graph, variant.question.program, variant.question.arguments
-        ).answer is variant.expected_answer
+        assert (
+            evaluate_oracle(
+                variant.graph, variant.question.program, variant.question.arguments
+            ).answer
+            is variant.expected_answer
+        )
         assert tuple(component.id for component in variant.graph.components) == tuple(
             component.id for component in baseline.components
         )
@@ -102,9 +105,12 @@ def test_compositional_dependency_families_match_graph_oracle(
     assert family.dependency_certificate()["pivotal_contexts"]
     for variant in family.variants:
         assert validate_graph(variant.graph).ok
-        assert evaluate_oracle(
-            variant.graph, variant.question.program, variant.question.arguments
-        ).answer is variant.expected_answer
+        assert (
+            evaluate_oracle(
+                variant.graph, variant.question.program, variant.question.arguments
+            ).answer
+            is variant.expected_answer
+        )
 
 
 def test_dependency_family_seed_varies_equipment_composition_deterministically() -> None:

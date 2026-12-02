@@ -195,7 +195,9 @@ def test_renderer_places_arrows_on_routes_with_a_short_final_segment() -> None:
     )
     root = ET.fromstring(rendered.svg_text)
     arrow_count = sum(element.attrib.get("data-role") == "arrow" for element in root)
-    process_edge_count = sum(connection.kind.value == "process_pipe" for connection in graph.connections)
+    process_edge_count = sum(
+        connection.kind.value == "process_pipe" for connection in graph.connections
+    )
 
     assert arrow_count == process_edge_count
 

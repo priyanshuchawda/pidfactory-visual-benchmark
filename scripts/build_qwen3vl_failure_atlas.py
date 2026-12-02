@@ -14,7 +14,9 @@ MODELS = ("2b", "4b")
 
 
 def _jsonl(path: Path) -> list[dict[str, Any]]:
-    values = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    values = [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
     if any(not isinstance(value, dict) for value in values):
         raise ValueError(f"non-object record in {path}")
     return values
@@ -36,7 +38,9 @@ def _display(record: dict[str, Any] | None) -> str:
     )
 
 
-def build_atlas(*, package_root: Path, owner_key_path: Path, run_root: Path, out: Path) -> dict[str, Any]:
+def build_atlas(
+    *, package_root: Path, owner_key_path: Path, run_root: Path, out: Path
+) -> dict[str, Any]:
     owner_key = json.loads(owner_key_path.read_text(encoding="utf-8"))
     owner_by_condition = {
         condition: {
@@ -56,18 +60,14 @@ def build_atlas(*, package_root: Path, owner_key_path: Path, run_root: Path, out
         prediction_by_condition[model] = {}
         for condition in CONDITIONS:
             rows = _jsonl(run_root / model / "development_v2" / f"{condition}.jsonl")
-            prediction_by_condition[model][condition] = {
-                row["request_id"]: row for row in rows
-            }
+            prediction_by_condition[model][condition] = {row["request_id"]: row for row in rows}
 
     joined: dict[tuple[str, str], dict[str, Any]] = {}
     for condition in CONDITIONS:
         for request_id, owner in owner_by_condition[condition].items():
             state_key = json.dumps(owner["state"], sort_keys=True, separators=(",", ":"))
             key = (str(owner["family_id"]), state_key)
-            item = joined.setdefault(
-                key, {"owner": owner, "records": {}, "request_ids": {}}
-            )
+            item = joined.setdefault(key, {"owner": owner, "records": {}, "request_ids": {}})
             request = request_by_condition[condition].get(request_id)
             if request is None:
                 raise ValueError(f"owner key request {request_id} is missing from {condition}")
@@ -82,7 +82,10 @@ def build_atlas(*, package_root: Path, owner_key_path: Path, run_root: Path, out
         image_file = image_request.get("image_file")
         if not isinstance(image_file, str):
             raise ValueError("image request is missing its image_file")
-        image_src = "../diagnostic_v3_2026-12-01/family_inference_inputs_v1/image_question/" + html.escape(image_file)
+        image_src = (
+            "../diagnostic_v3_2026-12-01/family_inference_inputs_v1/image_question/"
+            + html.escape(image_file)
+        )
         prompt = html.escape(str(image_request["question"]))
         expected = bool(item["owner"]["answer"])
         status_cells: list[str] = []
@@ -91,15 +94,21 @@ def build_atlas(*, package_root: Path, owner_key_path: Path, run_root: Path, out
             for condition in CONDITIONS:
                 request_id = item["request_ids"][condition]
                 prediction = prediction_by_condition[model][condition].get(request_id)
-                counts[f"{model}:{condition}:{prediction.get('status') if prediction else 'not_run'}"] += 1
-                if prediction is None or prediction.get("status") != "ok" or prediction.get("answer") is not expected:
+                counts[
+                    f"{model}:{condition}:{prediction.get('status') if prediction else 'not_run'}"
+                ] += 1
+                if (
+                    prediction is None
+                    or prediction.get("status") != "ok"
+                    or prediction.get("answer") is not expected
+                ):
                     failure_count += 1
                 status_cells.append(f"<td>{_display(prediction)}</td>")
         case_id = html.escape(image_request_id)
         row = (
             "<tr>"
-            f"<td><a href=\"{image_src}\" target=\"_blank\" rel=\"noreferrer\">"
-            f"<img loading=\"lazy\" src=\"{image_src}\" alt=\"P&amp;ID {case_id}\"></a>"
+            f'<td><a href="{image_src}" target="_blank" rel="noreferrer">'
+            f'<img loading="lazy" src="{image_src}" alt="P&amp;ID {case_id}"></a>'
             f"<small>{case_id}</small></td>"
             f"<td>{prompt}<br><b>Reference: {str(expected).upper()}</b></td>"
             + "".join(status_cells)
@@ -130,7 +139,7 @@ small,.muted{{color:#617080}} pre{{white-space:pre-wrap;overflow-wrap:anywhere;m
 <p>Rows: {len(rows_html)}. One row represents a matched intervention state. The six response columns are separate evidence conditions and models.</p>
 <h2>Observed record statuses</h2><ul>{summary_rows}</ul>
 <table><thead><tr><th>Image and opaque case ID</th><th>Question and reference</th>{table_header}</tr></thead>
-<tbody>{''.join(row for _, row in rows_html)}</tbody></table>
+<tbody>{"".join(row for _, row in rows_html)}</tbody></table>
 <p>These outputs support behavioral descriptions only. A wrong answer does not identify its internal cause. Independent review is pending.</p>
 </html>
 """

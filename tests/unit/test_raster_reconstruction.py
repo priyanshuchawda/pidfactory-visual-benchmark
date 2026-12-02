@@ -35,7 +35,10 @@ def test_png_only_reconstruction_recovers_supported_serial_process_chain() -> No
     tags_by_id = {component.id: component.tag for component in graph.components}
     ports = graph.port_map()
     expected = {
-        (tags_by_id[ports[connection.source.id].component_id], tags_by_id[ports[connection.target.id].component_id])
+        (
+            tags_by_id[ports[connection.source.id].component_id],
+            tags_by_id[ports[connection.target.id].component_id],
+        )
         for connection in graph.connections
         if connection.kind.value == "process_pipe"
     }
@@ -58,4 +61,6 @@ def test_png_only_reconstruction_rejects_an_erased_arrow() -> None:
     )
 
     assert not reconstruction.complete
-    assert any("arrow direction is not independently visible" in issue for issue in reconstruction.issues)
+    assert any(
+        "arrow direction is not independently visible" in issue for issue in reconstruction.issues
+    )

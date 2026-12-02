@@ -118,9 +118,9 @@ def main() -> None:
             {
                 "output_script": str(args.out),
                 "script_bytes": args.out.stat().st_size,
-                "package_requests_sha256": json.loads(
-                    (args.package / "manifest.json").read_text()
-                )["requests_sha256"],
+                "package_requests_sha256": json.loads((args.package / "manifest.json").read_text())[
+                    "requests_sha256"
+                ],
             },
             sort_keys=True,
         )

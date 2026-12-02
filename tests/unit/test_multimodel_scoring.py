@@ -5,8 +5,18 @@ from scripts.score_multimodel_family_run import _relaxed_records
 
 def test_relaxed_semantic_normalization_is_anchored_and_separate() -> None:
     records = [
-        {"request_id": "plain_yes", "status": "invalid_response", "answer": None, "raw_response": "YES"},
-        {"request_id": "plain_no", "status": "invalid_response", "answer": None, "raw_response": "no"},
+        {
+            "request_id": "plain_yes",
+            "status": "invalid_response",
+            "answer": None,
+            "raw_response": "YES",
+        },
+        {
+            "request_id": "plain_no",
+            "status": "invalid_response",
+            "answer": None,
+            "raw_response": "no",
+        },
         {
             "request_id": "bare_key",
             "status": "invalid_response",

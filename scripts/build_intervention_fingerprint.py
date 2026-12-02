@@ -61,7 +61,9 @@ def build_gallery(output: Path, *, seed: int) -> dict[str, object]:
             font_size=18,
             svg_ref=f"diagrams/{name}.svg",
         )
-        failed = {layer: report.failed_codes() for layer, report in reports.items() if not report.ok}
+        failed = {
+            layer: report.failed_codes() for layer, report in reports.items() if not report.ok
+        }
         quality = audit_artifact_quality(
             artifacts,
             png_width=2500,
@@ -151,7 +153,12 @@ def build_gallery(output: Path, *, seed: int) -> dict[str, object]:
             "C": "directed connection L008",
         },
         "answer_vector": [
-            {"A": item["state"][0], "B": item["state"][1], "C": item["state"][2], "answer": item["expected_answer"]}
+            {
+                "A": item["state"][0],
+                "B": item["state"][1],
+                "C": item["state"][2],
+                "answer": item["expected_answer"],
+            }
             for item in records
         ],
         "question": prompt,
