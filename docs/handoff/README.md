@@ -1,5 +1,9 @@
 # PIDFactory contributor handoff — M19.3 checkpoint
 
+The current release-phase status is tracked in
+[FINAL_IMPLEMENTATION_TRACKER.md](FINAL_IMPLEMENTATION_TRACKER.md). This tracker
+does not replace this historical checkpoint or its evidence rules.
+
 Snapshot: 2026-11-30; implementation baseline `f66edd601aa9956780ed23d1a6c7d3616e449832`, branch `feature/m18-compositional-grammar`. This is a documentation checkpoint, not a release or a claim that pending tests have passed. Resolve the current branch HEAD and read subsequent commits before working. The owner has paused implementation; follow the next task explicitly authorized by the owner.
 
 ## Read in this order

@@ -12,6 +12,7 @@ from pidfactory.domain.graph import (
     count_components,
     direct_connection,
     enumerate_process_paths,
+    enumerate_process_paths_bounded,
     process_projection,
     reachable,
     reachable_by_enumeration,
@@ -24,6 +25,7 @@ from pidfactory.domain.schema import (
     DiagramGraph,
     EdgeKind,
     Endpoint,
+    Junction,
     PatternId,
     Port,
     PortMedium,
@@ -169,6 +171,151 @@ def test_signal_edges_never_create_process_reachability() -> None:
     assert not reachable(graph, "IN", "OUT")
     assert not reachable_by_enumeration(graph, "IN", "OUT")
     assert enumerate_process_paths(graph, "IN", "OUT") == []
+
+
+def test_excluded_source_and_destination_are_never_enumerated() -> None:
+    graph = compose_graph(PatternId.SPLIT_MERGE, seed=42, attempt_index=0)
+    route = enumerate_process_paths(
+        graph,
+        next(item.id for item in graph.components if item.type is ComponentType.INLET),
+        next(item.id for item in graph.components if item.type is ComponentType.OUTLET),
+    )[0][0]
+    source, target = route[0], route[-1]
+    middle = route[1]
+
+    assert enumerate_process_paths(graph, source, target, avoid={source}) == []
+    assert enumerate_process_paths(graph, source, target, avoid={target}) == []
+    assert enumerate_process_paths(graph, source, target, avoid={middle}) == []
+    assert reachable(graph, source, target, avoid={source}) is False
+    assert reachable(graph, source, target, avoid={target}) is False
+    assert reachable(graph, source, target, avoid={middle}) is False
+
+
+def test_zero_length_route_requires_an_existing_unexcluded_node() -> None:
+    graph = compose_graph(PatternId.SPLIT_MERGE, seed=42, attempt_index=0)
+    node = graph.components[0].id
+
+    assert enumerate_process_paths(graph, node, node) == [([node], [])]
+    assert enumerate_process_paths(graph, node, node, avoid={node}) == []
+    assert enumerate_process_paths(graph, "missing", "missing") == []
+    assert reachable(graph, "missing", "missing") is False
+
+
+def _layered_binary_route_graph(layer_count: int) -> DiagramGraph:
+    """Build a simple layered diamond network with exactly 2**layer_count routes."""
+    components: list[Component] = []
+
+    def make_component(identifier: str, component_type: ComponentType) -> Component:
+        port_defs = (
+            Port(
+                id=f"{identifier}.in",
+                component_id=identifier,
+                role=PortRole.PROCESS_IN,
+                medium=PortMedium.PROCESS,
+                side="left",
+            ),
+            Port(
+                id=f"{identifier}.out",
+                component_id=identifier,
+                role=PortRole.PROCESS_OUT,
+                medium=PortMedium.PROCESS,
+                side="right",
+            ),
+        )
+        component = Component(
+            id=identifier,
+            type=component_type,
+            tag=f"{component_type.value}-{identifier}",
+            ports=port_defs,
+        )
+        components.append(component)
+        return component
+
+    source = make_component("SOURCE", ComponentType.INLET)
+    target = make_component("TARGET", ComponentType.OUTLET)
+    junctions: list[Junction] = []
+    connections: list[Connection] = []
+
+    def connect(index: int, left: Endpoint, right: Endpoint) -> None:
+        connections.append(
+            Connection(
+                id=f"E{index:03d}",
+                kind=EdgeKind.PROCESS_PIPE,
+                source=left,
+                target=right,
+            )
+        )
+
+    previous: Endpoint = Endpoint(kind="port", id=f"{source.id}.out")
+    edge_index = 0
+    for stage in range(layer_count):
+        split_id, merge_id = f"SPLIT{stage}", f"MERGE{stage}"
+        junctions.extend(
+            (
+                Junction(id=split_id, tag=f"J-{split_id}"),
+                Junction(id=merge_id, tag=f"J-{merge_id}", kind="merge"),
+            )
+        )
+        connect(edge_index, previous, Endpoint(kind="junction", id=split_id))
+        edge_index += 1
+        for branch in range(2):
+            component = make_component(f"C{stage}_{branch}", ComponentType.VESSEL)
+            connect(
+                edge_index,
+                Endpoint(kind="junction", id=split_id),
+                Endpoint(kind="port", id=f"{component.id}.in"),
+            )
+            edge_index += 1
+            connect(
+                edge_index,
+                Endpoint(kind="port", id=f"{component.id}.out"),
+                Endpoint(kind="junction", id=merge_id),
+            )
+            edge_index += 1
+        previous = Endpoint(kind="junction", id=merge_id)
+    connect(edge_index, previous, Endpoint(kind="port", id=f"{target.id}.in"))
+
+    return DiagramGraph(
+        id="layered-binary-test",
+        pattern_id=PatternId.SPLIT_MERGE,
+        components=tuple(components),
+        junctions=tuple(junctions),
+        connections=tuple(connections),
+        assumptions=("Unit-test graph with binary route layers.",),
+        profile="unit-test",
+        legend_version="pidfactory-legend-1.0",
+    )
+
+
+def test_bounded_path_enumeration_discloses_truncation_and_full_api_is_exact() -> None:
+    graph = _layered_binary_route_graph(layer_count=7)
+    result = enumerate_process_paths_bounded(graph, "SOURCE", "TARGET", max_paths=64)
+    exact_limit_result = enumerate_process_paths_bounded(graph, "SOURCE", "TARGET", max_paths=128)
+
+    assert len(result.routes) == 64
+    assert result.complete is False
+    assert result.termination_reason == "path_limit"
+    assert len(exact_limit_result.routes) == 128
+    assert exact_limit_result.complete is True
+    assert enumerate_process_paths(graph, "SOURCE", "TARGET") == list(exact_limit_result.routes)
+    with pytest.raises(ValueError, match="exceeded max_paths=64"):
+        enumerate_process_paths(graph, "SOURCE", "TARGET", max_paths=64)
+
+
+def test_simple_route_enumeration_terminates_on_cycles_without_reusing_nodes() -> None:
+    graph = _layered_binary_route_graph(layer_count=3)
+    cycle = Connection(
+        id="BACKEDGE",
+        kind=EdgeKind.PROCESS_PIPE,
+        source=Endpoint(kind="junction", id="MERGE0"),
+        target=Endpoint(kind="junction", id="SPLIT0"),
+    )
+    cyclic_graph = graph.model_copy(update={"connections": (*graph.connections, cycle)})
+
+    routes = enumerate_process_paths(cyclic_graph, "SOURCE", "TARGET")
+
+    assert len(routes) == 8
+    assert all(len(nodes) == len(set(nodes)) for nodes, _ in routes)
 
 
 def test_direct_connection_is_not_confused_with_indirect_route() -> None:

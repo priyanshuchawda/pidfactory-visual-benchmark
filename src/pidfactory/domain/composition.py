@@ -722,12 +722,13 @@ def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) 
     alternative_depth_max = spec.max_parallel_depth - 1
     if alternative_depth_min > alternative_depth_max:
         raise ValueError("witness route depth is infeasible under the requested parallel bound")
+    alternatives: Network | None
     if alternative_routes == 0:
-        alternatives: Network | None = None
+        alternatives = None
     elif alternative_routes == 1:
         if alternative_depth_min > 0 and spec.min_parallel_depth > 2:
             raise ValueError("a single alternative route cannot satisfy the requested nested depth")
-        alternatives: Network = Equipment(
+        alternatives = Equipment(
             "witness_alternative", ComponentType.PUMP, "route omitting required equipment"
         )
     else:

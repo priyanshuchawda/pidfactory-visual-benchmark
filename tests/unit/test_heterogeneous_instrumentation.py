@@ -54,6 +54,10 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     assert question.program == "route_instrument_control_valve"
     assert question.answer_type is AnswerType.TAG
     assert len(question.arguments["required_ids"]) == 1
+    marker = graph.component_map()[question.arguments["required_ids"][0]]
+    selected_vessel = graph.component_map()[question.arguments["vessel_id"]]
+    assert marker.tag in question.prompt
+    assert selected_vessel.tag not in question.prompt
     assert (
         len(question.arguments["excluded_ids"])
         == len(
@@ -67,11 +71,8 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     contract = instrumentation_evidence_contract(graph, question.arguments)
     assert contract["accepted"]
     assert contract["process_only_is_ambiguous"]
-    assert contract["nearest_disagrees"]
-    assert contract["first_valve_disagrees"]
-    assert contract["last_valve_disagrees"]
-    assert contract["middle_valve_agrees"]
-    assert contract["tag_arithmetic_disagrees"]
+    assert contract["route_conditions_select_one_vessel"]
+    assert contract["typed_instrument_chain_complete"]
 
 
 def test_signal_assignment_family_changes_only_the_control_signal_endpoint() -> None:
@@ -98,6 +99,9 @@ def test_signal_assignment_family_changes_only_the_control_signal_endpoint() -> 
     assert all(state.graph.metadata == graph.metadata for state in family.states)
     for state in family.states:
         predictions = instrumentation_strategy_predictions(state.graph, state.question.arguments)
+        contract = instrumentation_evidence_contract(state.graph, state.question.arguments)
+        assert contract["accepted"]
+        assert contract["typed_instrument_chain_complete"]
         assert isinstance(predictions["process_only"], tuple)
         if state.position == "first":
             assert predictions["first_valve_on_route"] == state.answer

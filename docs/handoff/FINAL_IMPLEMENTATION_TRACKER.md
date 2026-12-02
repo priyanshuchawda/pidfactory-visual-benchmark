@@ -1,0 +1,83 @@
+# Final implementation tracker
+
+Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
+claim that the repository is release-ready. Use `git log` for the commit that
+contains each completed change. Historical evaluation outputs remain immutable.
+
+## Phase 0 — Repository health
+
+- [x] Reproduced the repository-wide formatter failure: 49 files needed formatting.
+- [x] Formatted maintained Python and notebook code; formatting check reports
+  278 files already formatted.
+- [x] Fixed notebook lint issues and moved the Kaggle notebook's future import
+  to a valid position. Ruff passes repository-wide.
+- [x] Mypy passes for all 55 source modules.
+- [x] Fast regression tier: 325 passed, 34 deselected in 107.66 seconds.
+- [x] Offline CLI integration: `tests/integration/test_cli.py::test_demo_is_offline_and_complete`
+  passed (1 test, 11.91 seconds).
+- [x] `uv build` created source and wheel distributions.
+- [ ] Verify the latest pushed commit's GitHub Actions run.
+- [ ] Run the full release suite with durations and investigate any failures.
+- [ ] Run `pidfactory doctor`, `pidfactory self-test`, saved-artifact validation,
+  and clean-environment studio checks.
+- [ ] Reproduce and profile the balanced family-quota integration test. A prior
+  120-second attempt did not complete; it must not be described as passed.
+
+## Phase 1 — Graph and oracle correctness
+
+- [x] Excluded source, destination and intermediate nodes are rejected by route
+  enumeration and reachability.
+- [x] A zero-length route requires an existing, permitted node.
+- [x] Bounded enumeration reports completeness and termination reason; explicit
+  truncation in the compatibility API raises instead of returning a misleading
+  exact-looking list.
+- [x] Regression coverage exercises 128 directed routes, exact-limit completion,
+  overflow and simple-path behavior on cyclic graphs.
+- [ ] Audit every registered oracle operation's argument types, supported graph
+  class, tie rules, empty-result behavior and independent cross-check.
+- [ ] Add exact DAG route-count dynamic programming where route-count callers
+  need counts beyond their declared enumeration limits.
+
+## Phase 2 — Scientific validity and shortcuts
+
+- [x] Instrumentation acceptance no longer requires the middle valve to be the
+  answer. Typed evidence IDs include the oracle's measurement and signal chain.
+- [x] New instrumentation question wording uses route conditions to select the
+  vessel and does not name that vessel in the question.
+- [x] Generator contract checks route-selected-vessel uniqueness, process-only
+  ambiguity and a complete typed instrument chain.
+- [ ] Keep common label positions fixed across signal-assignment states and
+  retest the label-position baseline discovered in the older family artifacts.
+- [ ] Integrate text, visual and packaging shortcut baselines into dataset
+  acceptance, including held-out family splits.
+- [ ] Add positive/negative matched families for crossings, signal assignment,
+  missing evidence and answer-preserving changes.
+
+## Remaining release phases
+
+- [ ] Integrate research generation profiles with existing builders, or freeze a
+  clearly documented set of supported workflows.
+- [ ] Reproduce outstanding rendering rejections and compact supported layouts.
+- [ ] Run typed SVG reconstruction from the standard acceptance pipeline and
+  establish honest pixel-only reconstruction coverage.
+- [ ] Unify structured task, response, family scoring and answer-free export
+  contracts without changing historical scores.
+- [ ] Freeze a broad, diverse, shortcut-audited benchmark with family-separated
+  development and holdout sets.
+- [ ] Evaluate available models on the frozen benchmark; archive raw outputs and
+  exact preprocessing. Compute access and authorized human review remain
+  external dependencies when unavailable.
+- [ ] Evaluate targeted diagnostic selection on held-out model responses.
+- [ ] Build the lightweight research studio from actual generation and archived
+  evaluation artifacts.
+- [ ] Update active documentation and produce the consolidated research report.
+- [ ] Complete security, licensing, reproducibility and final release checks.
+
+## Current external constraints
+
+- Last checked Colab balance: 0 compute units and 0 active assignments.
+- Kaggle CLI and local NVIDIA GPU were unavailable in the checked environment.
+- The blinded human review package is prepared, but independent responses are
+  not present.
+- No new model inference is claimed by this tracker.
+

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import pairwise
 
-from pidfactory.domain.graph import enumerate_process_paths, process_projection
+from pidfactory.domain.graph import enumerate_process_paths_bounded, process_projection
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind
 from pidfactory.layout.geometry import GeometryIR
 
@@ -103,12 +103,12 @@ def compute_complexity(
                 if remaining <= 0:
                     path_multiplicity_truncated = True
                     break
-                pair_paths = enumerate_process_paths(
-                    graph, source.id, target.id, max_paths=remaining + 1
+                path_result = enumerate_process_paths_bounded(
+                    graph, source.id, target.id, max_paths=remaining
                 )
-                if len(pair_paths) > remaining:
+                pair_paths = list(path_result.routes)
+                if not path_result.complete:
                     path_multiplicity_truncated = True
-                    pair_paths = pair_paths[:remaining]
                 paths.extend(pair_paths)
             if path_multiplicity_truncated:
                 break

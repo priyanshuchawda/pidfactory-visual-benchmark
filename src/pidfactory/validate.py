@@ -584,7 +584,7 @@ def validate_image(
 
 def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport:
     """Layer C: recompute every reference answer; unknown programs fail closed."""
-    from pidfactory.domain.graph import enumerate_process_paths
+    from pidfactory.domain.graph import enumerate_process_paths_bounded
 
     checks: list[CheckResult] = []
     try:
@@ -690,11 +690,12 @@ def validate_oracle(graph: DiagramGraph, spec: QuestionSpec) -> ValidationReport
         arguments = spec.arguments
         source = str(arguments.get("source_id", ""))
         target = str(arguments.get("target_id", ""))
-        paths = enumerate_process_paths(graph, source, target, max_paths=2)
+        path_result = enumerate_process_paths_bounded(graph, source, target, max_paths=2)
+        paths = path_result.routes
         checks.append(
             _check(
                 "path_question_unambiguous",
-                len(paths) <= 1 or spec.answer_type.value == "boolean",
+                (len(paths) <= 1 and path_result.complete) or spec.answer_type.value == "boolean",
                 "ambiguous_question",
                 f"bounded_paths={len(paths)}",
             )

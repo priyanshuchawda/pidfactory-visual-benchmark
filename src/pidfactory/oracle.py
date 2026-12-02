@@ -12,6 +12,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from functools import partial
 from itertools import combinations
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,7 @@ from pidfactory.domain.graph import (
     count_components,
     direct_connection,
     enumerate_process_paths,
+    enumerate_process_paths_bounded,
     find_process_path,
     outgoing_process_degree,
     process_predecessors,
@@ -380,9 +382,9 @@ def _route_pairs(
     routes: list[tuple[Component, Component, list[tuple[list[str], list[str]]]]] = []
     for source in _components_of(graph, ComponentType.INLET):
         for target in _components_of(graph, ComponentType.OUTLET):
-            candidates = enumerate_process_paths(graph, source.id, target.id, max_paths=65)
-            if candidates and len(candidates) < 65:
-                routes.append((source, target, candidates))
+            enumeration = enumerate_process_paths_bounded(graph, source.id, target.id, max_paths=64)
+            if enumeration.routes and enumeration.complete:
+                routes.append((source, target, list(enumeration.routes)))
     return routes
 
 
@@ -500,9 +502,10 @@ def make_multi_constraint_route_question(
         "excluded_ids": list(excluded_ids),
     }
     result = evaluate_oracle(graph, "multi_constraint_route_exists", arguments)
-    routes = enumerate_process_paths(graph, source_id, target_id, max_paths=4097)
-    if len(routes) > 4096:
+    route_enumeration = enumerate_process_paths_bounded(graph, source_id, target_id, max_paths=4096)
+    if not route_enumeration.complete:
         raise ValueError("route set exceeds the supported question-construction bound")
+    routes = list(route_enumeration.routes)
     constrained_tags = [item.tag for item in required if item is not None]
     excluded_tags = [item.tag for item in excluded if item is not None]
 
@@ -596,9 +599,10 @@ def make_constrained_route_count_question(
         "excluded_ids": list(excluded_ids),
     }
     result = evaluate_oracle(graph, "count_constrained_process_routes", arguments)
-    routes = enumerate_process_paths(graph, source_id, target_id, max_paths=4097)
-    if len(routes) > 4096:
+    route_enumeration = enumerate_process_paths_bounded(graph, source_id, target_id, max_paths=4096)
+    if not route_enumeration.complete:
         raise ValueError("route set exceeds the supported question-construction bound")
+    routes = list(route_enumeration.routes)
     required_tags = [item.tag for item in required if item is not None]
     excluded_tags = [item.tag for item in excluded if item is not None]
     prompt = f"How many directed process-piping routes connect {source.tag} to {target.tag}"
@@ -964,8 +968,9 @@ def make_branch_route_comparison(
         if merge.kind == "merge"
     ]
     for split, merge in split_merge_pairs:
-        routes = enumerate_process_paths(graph, split.id, merge.id, max_paths=65)
-        if len(routes) != 2:
+        enumeration = enumerate_process_paths_bounded(graph, split.id, merge.id, max_paths=2)
+        routes = enumeration.routes
+        if not enumeration.complete or len(routes) != 2:
             continue
         branch_components: list[set[str]] = []
         for nodes, _ in routes:
@@ -1037,42 +1042,79 @@ def make_route_instrument_control_valve(
     if len(sources) != 1 or len(targets) != 1 or len(vessels) < 2:
         return None
 
-    candidates: list[tuple[Component, Component, tuple[Component, ...], object]] = []
+    candidates: list[tuple[Component, Component, Component, tuple[Component, ...], Any]] = []
+    process_routes = enumerate_process_paths(graph, sources[0].id, targets[0].id, max_paths=4096)
+    component_map = graph.component_map()
     for vessel in vessels:
         excluded = tuple(item for item in vessels if item.id != vessel.id)
-        arguments = {
+        base_arguments: dict[str, Any] = {
             "source_id": sources[0].id,
             "target_id": targets[0].id,
             "vessel_id": vessel.id,
-            "required_ids": [vessel.id],
+            "required_ids": [],
             "excluded_ids": [item.id for item in excluded],
         }
         try:
-            result = evaluate_oracle(graph, "route_instrument_control_valve", arguments)
+            base_result = evaluate_oracle(graph, "route_instrument_control_valve", base_arguments)
         except OracleArgumentError:
             continue
-        contract = instrumentation_evidence_contract(graph, arguments)
-        if not contract["accepted"]:
+        selected_routes = [
+            nodes
+            for nodes, _ in process_routes
+            if not set(base_arguments["excluded_ids"]).intersection(nodes) and vessel.id in nodes
+        ]
+        route_valves = {
+            node
+            for nodes in selected_routes
+            for node in nodes
+            if node in component_map and component_map[node].type is ComponentType.CONTROL_VALVE
+        }
+        answer_valve = next(
+            (item for item in graph.components if item.tag == base_result.answer), None
+        )
+        if answer_valve is None:
             continue
-        candidates.append((vessel, sources[0], excluded, (arguments, result)))
+        for marker_id in sorted(route_valves - {answer_valve.id}):
+            arguments = {
+                **base_arguments,
+                "required_ids": [marker_id],
+            }
+            try:
+                result = evaluate_oracle(graph, "route_instrument_control_valve", arguments)
+            except OracleArgumentError:
+                continue
+            if result.answer != base_result.answer:
+                continue
+            contract = instrumentation_evidence_contract(graph, arguments)
+            if contract["accepted"]:
+                marker = component_map[marker_id]
+                candidates.append((vessel, sources[0], marker, excluded, result))
     if not candidates:
         return None
 
-    vessel, source, excluded, payload = rng.choice(candidates)
-    arguments, result = payload
+    vessel, source, route_marker, excluded, result = rng.choice(candidates)
+    arguments = {
+        "source_id": source.id,
+        "target_id": targets[0].id,
+        "vessel_id": vessel.id,
+        "required_ids": [route_marker.id],
+        "excluded_ids": [item.id for item in excluded],
+    }
     target = targets[0]
     excluded_text = ", ".join(item.tag for item in excluded)
     return _spec(
         family=QuestionFamily.INSTRUMENT,
         prompt=(
             f"On a directed process route from {source.tag} to {target.tag} that passes "
-            f"through vessel {vessel.tag} and avoids {excluded_text}, which control valve "
-            "is associated through the measurement and control-signal lines?"
+            f"through {route_marker.tag} and avoids {excluded_text}, which control valve "
+            "is connected through the measurement and control-signal lines to the vessel "
+            "on that route?"
         ),
         answer=result.answer,
         answer_type=AnswerType.TAG,
         solution=(
-            f"The route contains multiple control valves, so process location alone leaves "
+            f"The route constraint selects the process branch containing {vessel.tag}. "
+            f"Several control valves lie on that route, so process location alone leaves "
             f"more than one candidate. The measurement line associates {vessel.tag} with its "
             "transmitter; follow the typed signal links through the controller to identify "
             "the associated valve."

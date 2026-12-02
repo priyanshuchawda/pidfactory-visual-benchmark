@@ -61,7 +61,11 @@ packages = ["pidfactory"]
 show_error_codes = true
 
 [[tool.mypy.overrides]]
-module = ["networkx.*", "yaml.*", "cairosvg.*", "svgwrite.*"]
+module = ["networkx.*", "yaml.*", "cairosvg.*", "svgwrite.*", "cv2.*", "numpy.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["cv2", "numpy"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

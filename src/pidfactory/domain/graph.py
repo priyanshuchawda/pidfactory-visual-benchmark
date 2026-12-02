@@ -8,11 +8,36 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 import networkx as nx
 
 from pidfactory.canonical import canonical_hash
 from pidfactory.domain.schema import ComponentType, DiagramGraph, EdgeKind
+
+ProcessPath = tuple[list[str], list[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class RouteEnumerationResult:
+    """A route listing whose completeness and termination reason are explicit."""
+
+    routes: tuple[ProcessPath, ...]
+    complete: bool
+    explored_states: int
+    termination_reason: str
+
+
+class RouteEnumerationLimitExceeded(ValueError):
+    """Raised by the compatibility list API when its explicit cap truncates."""
+
+    def __init__(self, result: RouteEnumerationResult, max_paths: int) -> None:
+        self.result = result
+        self.max_paths = max_paths
+        super().__init__(
+            f"route enumeration exceeded max_paths={max_paths}; "
+            f"at least {len(result.routes) + 1} routes exist"
+        )
 
 
 def build_multigraph(graph: DiagramGraph) -> nx.MultiDiGraph:
@@ -91,12 +116,14 @@ def reachable(
     ``avoid`` removes nodes from the route. This is structural reachability under
     the declared design direction; it is not a claim about operating flow.
     """
-    if source_id == target_id:
-        return _allowed(source_id, frozenset(avoid))
     blocked = frozenset(avoid)
     projection = process_projection(graph)
     if source_id not in projection or target_id not in projection:
         return False
+    if source_id in blocked or target_id in blocked:
+        return False
+    if source_id == target_id:
+        return True
     seen = {source_id}
     queue = deque([source_id])
     while queue:
@@ -120,11 +147,13 @@ def find_process_path(
 ) -> tuple[list[str], list[str]] | None:
     """Return one process route as ``(node_ids, connection_ids)`` or ``None``."""
     blocked = frozenset(avoid)
-    if source_id == target_id:
-        return ([source_id], []) if _allowed(source_id, blocked) else None
     projection = process_projection(graph)
     if source_id not in projection or target_id not in projection:
         return None
+    if source_id in blocked or target_id in blocked:
+        return None
+    if source_id == target_id:
+        return [source_id], []
     queue: deque[str] = deque([source_id])
     previous: dict[str, tuple[str, str]] = {}
     seen = {source_id}
@@ -152,18 +181,32 @@ def find_process_path(
     return None
 
 
-def enumerate_process_paths(
+def enumerate_process_paths_bounded(
     graph: DiagramGraph,
     source_id: str,
     target_id: str,
     *,
     avoid: Iterable[str] = (),
-    max_paths: int = 64,
-) -> list[tuple[list[str], list[str]]]:
-    """Independently enumerate bounded simple paths for oracle cross-checks."""
+    max_paths: int | None = None,
+) -> RouteEnumerationResult:
+    """Enumerate simple routes and report whether the result is complete.
+
+    When ``max_paths`` is set, a further route is searched for before
+    ``complete`` is set false, so a
+    graph with exactly ``max_paths`` routes is not mistaken for a truncated
+    result. Excluded endpoints invalidate the query, including the source and
+    destination themselves. Cyclic graphs use simple-path semantics.
+    """
+    if max_paths is not None and max_paths < 1:
+        raise ValueError("max_paths must be a positive integer")
     blocked = frozenset(avoid)
+    projection = process_projection(graph)
+    if source_id not in projection or target_id not in projection:
+        return RouteEnumerationResult((), True, 0, "endpoint_missing")
+    if source_id in blocked or target_id in blocked:
+        return RouteEnumerationResult((), True, 0, "endpoint_excluded")
     if source_id == target_id:
-        return [([source_id], [])] if _allowed(source_id, blocked) else []
+        return RouteEnumerationResult((([source_id], []),), True, 0, "exhausted")
     adjacency: dict[str, list[tuple[str, str]]] = {}
     for connection in graph.connections:
         if connection.kind is not EdgeKind.PROCESS_PIPE:
@@ -171,18 +214,24 @@ def enumerate_process_paths(
         source = graph.endpoint_owner_id(connection.source)
         target = graph.endpoint_owner_id(connection.target)
         adjacency.setdefault(source, []).append((target, connection.id))
-    results: list[tuple[list[str], list[str]]] = []
+    results: list[ProcessPath] = []
+    explored_states = 0
+    overflow = False
     stack: list[tuple[str, list[str], list[str], frozenset[str]]] = [
         (source_id, [source_id], [], frozenset({source_id}))
     ]
-    while stack and len(results) < max_paths:
+    while stack and not overflow:
         current, nodes, edges, visited = stack.pop()
+        explored_states += 1
         for neighbor, connection_id in adjacency.get(current, []):
+            if neighbor in blocked:
+                continue
             if neighbor == target_id:
                 results.append(([*nodes, neighbor], [*edges, connection_id]))
-                if len(results) >= max_paths:
+                if max_paths is not None and len(results) > max_paths:
+                    overflow = True
                     break
-            elif neighbor not in visited and _allowed(neighbor, blocked):
+            elif neighbor not in visited:
                 stack.append(
                     (
                         neighbor,
@@ -191,7 +240,43 @@ def enumerate_process_paths(
                         visited | {neighbor},
                     )
                 )
-    return sorted(results)
+    ordered = tuple(sorted(results if max_paths is None else results[:max_paths]))
+    return RouteEnumerationResult(
+        ordered,
+        not overflow and not stack,
+        explored_states,
+        "path_limit" if overflow else "exhausted",
+    )
+
+
+def enumerate_process_paths(
+    graph: DiagramGraph,
+    source_id: str,
+    target_id: str,
+    *,
+    avoid: Iterable[str] = (),
+    max_paths: int | None = None,
+) -> list[ProcessPath]:
+    """Enumerate simple process routes, failing closed if an explicit cap truncates.
+
+    With no ``max_paths`` the result is complete. Call
+    :func:`enumerate_process_paths_bounded` when a caller can use an explicit
+    incomplete result (for example, to establish that at least two routes
+    exist).
+    """
+    if max_paths is None:
+        # Finite on a finite graph under simple-path semantics, though callers
+        # with large graphs should prefer a bounded query or DAG dynamic
+        # programming when they need only a count.
+        result = enumerate_process_paths_bounded(graph, source_id, target_id, avoid=avoid)
+    else:
+        result = enumerate_process_paths_bounded(
+            graph, source_id, target_id, avoid=avoid, max_paths=max_paths
+        )
+    if not result.complete:
+        assert max_paths is not None
+        raise RouteEnumerationLimitExceeded(result, max_paths)
+    return list(result.routes)
 
 
 def reachable_by_enumeration(
@@ -202,7 +287,11 @@ def reachable_by_enumeration(
     avoid: Iterable[str] = (),
 ) -> bool:
     """Second, implementation-independent reachability check."""
-    return bool(enumerate_process_paths(graph, source_id, target_id, avoid=avoid, max_paths=1))
+    return bool(
+        enumerate_process_paths_bounded(
+            graph, source_id, target_id, avoid=avoid, max_paths=1
+        ).routes
+    )
 
 
 def direct_connection(graph: DiagramGraph, node_a: str, node_b: str) -> list[str]:

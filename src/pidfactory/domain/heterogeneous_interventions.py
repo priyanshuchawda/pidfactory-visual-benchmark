@@ -11,6 +11,12 @@ from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle
 
 
+def _argument_ids(value: object) -> set[str]:
+    if not isinstance(value, list | tuple):
+        return set()
+    return {str(item) for item in value}
+
+
 @dataclass(frozen=True)
 class TagReassignmentState:
     """One valid state of a control-valve tag reassignment intervention."""
@@ -78,9 +84,9 @@ def make_control_valve_tag_reassignment_pair(
     route_components = set()
     from pidfactory.domain.graph import enumerate_process_paths
 
-    required = set(question.arguments.get("required_ids", []))
-    excluded = set(question.arguments.get("excluded_ids", []))
-    for nodes, _edges in enumerate_process_paths(graph, source_id, target_id):
+    required = _argument_ids(question.arguments.get("required_ids", []))
+    excluded = _argument_ids(question.arguments.get("excluded_ids", []))
+    for nodes, _edges in enumerate_process_paths(graph, source_id, target_id, max_paths=4096):
         if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes:
             route_components.update(nodes)
     alternatives = [
@@ -154,11 +160,11 @@ def make_control_signal_position_family(
         str(arguments["target_id"]),
         str(arguments["vessel_id"]),
     )
-    required = set(arguments.get("required_ids", []))
-    excluded = set(arguments.get("excluded_ids", []))
+    required = _argument_ids(arguments.get("required_ids", []))
+    excluded = _argument_ids(arguments.get("excluded_ids", []))
     selected_routes = [
         nodes
-        for nodes, _edges in enumerate_process_paths(graph, source_id, target_id)
+        for nodes, _edges in enumerate_process_paths(graph, source_id, target_id, max_paths=4096)
         if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes
     ]
     if len(selected_routes) != 1:

@@ -11,7 +11,7 @@ from pidfactory.domain.composition import (
     WitnessFirstSpec,
     synthesize_witness_first_process_network,
 )
-from pidfactory.domain.graph import enumerate_process_paths
+from pidfactory.domain.graph import enumerate_process_paths_bounded
 from pidfactory.domain.schema import ComponentType, DiagramGraph
 from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle, oracle_family
@@ -56,10 +56,11 @@ def synthesize_interacting_route_constraints(
     if len(sources) != 1 or len(targets) != 1:
         raise ValueError("interacting route synthesis requires exactly one inlet and one outlet")
     source, target = sources[0], targets[0]
-    routes = enumerate_process_paths(graph, source.id, target.id, max_paths=max_paths)
+    enumeration = enumerate_process_paths_bounded(graph, source.id, target.id, max_paths=max_paths)
+    routes = list(enumeration.routes)
     if not routes:
         raise ValueError("interacting route synthesis requires at least one unrestricted route")
-    if len(routes) >= max_paths:
+    if not enumeration.complete or len(routes) >= max_paths:
         raise ValueError(f"route set reached the enumeration limit ({max_paths})")
 
     equipment = sorted(

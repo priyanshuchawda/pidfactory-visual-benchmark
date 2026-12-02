@@ -67,7 +67,7 @@ def _font_path(explicit: str | Path | None) -> Path | None:
 def _tag_template(tag: str, font_path: Path, size: int) -> np.ndarray:
     font = ImageFont.truetype(str(font_path), size)
     left, top, right, bottom = font.getbbox(tag)
-    image = Image.new("L", (right - left + 4, bottom - top + 4), 255)
+    image = Image.new("L", (round(right - left + 4), round(bottom - top + 4)), 255)
     ImageDraw.Draw(image).text((2 - left, 2 - top), tag, font=font, fill=15)
     return np.asarray(image)
 
@@ -100,7 +100,7 @@ def _locate_tag(
     )
 
 
-def _arrow_profile(binary: np.ndarray, row: int, start: int, end: int) -> tuple[float, int, int]:
+def _arrow_profile(binary: np.ndarray, row: int, start: int, end: int) -> tuple[float, float, int]:
     top = max(0, row - 5)
     bottom = min(binary.shape[0], row + 6)
     profile = binary[top:bottom, start:end].copy()

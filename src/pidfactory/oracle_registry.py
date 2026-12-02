@@ -14,7 +14,7 @@ from typing import Any
 
 from pidfactory.domain.graph import (
     direct_connection,
-    enumerate_process_paths,
+    enumerate_process_paths_bounded,
     find_process_path,
     outgoing_process_degree,
     process_predecessors,
@@ -210,10 +210,10 @@ def _bounded_inlet_outlet_routes(
     graph: DiagramGraph, source: str, target: str, *, limit: int = 4096
 ) -> list[tuple[list[str], list[str]]]:
     """Enumerate a bounded route set; fail closed rather than truncate answers."""
-    routes = enumerate_process_paths(graph, source, target, max_paths=limit + 1)
-    if len(routes) > limit:
+    enumeration = enumerate_process_paths_bounded(graph, source, target, max_paths=limit)
+    if not enumeration.complete:
         raise OracleArgumentError(f"route set exceeds the supported bound of {limit}")
-    return routes
+    return list(enumeration.routes)
 
 
 def _reachable_requiring_avoiding(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
@@ -458,9 +458,10 @@ def _count_type_on_unique_route(graph: DiagramGraph, arguments: dict[str, Any]) 
         if node_id in graph.component_map()
         and graph.component_map()[node_id].type is component_type
     )
-    independent_nodes, independent_edges = enumerate_process_paths(
-        graph, source, target, max_paths=2
-    )[0]
+    independent = enumerate_process_paths_bounded(graph, source, target, max_paths=1)
+    if not independent.routes or not independent.complete:
+        raise OracleArgumentError("unique route cannot be independently verified")
+    independent_nodes, independent_edges = independent.routes[0]
     independent_count = sum(
         1
         for node_id in independent_nodes
@@ -485,14 +486,17 @@ def _ordered_equipment_on_unique_route(
     if not tags:
         raise OracleArgumentError("unique route contains no equipment tags to list")
     answer = " > ".join(tags)
-    independent_nodes, _ = enumerate_process_paths(graph, source, target, max_paths=2)[0]
-    independent = " > ".join(
+    independent = enumerate_process_paths_bounded(graph, source, target, max_paths=1)
+    if not independent.routes or not independent.complete:
+        raise OracleArgumentError("unique route cannot be independently verified")
+    independent_nodes, _ = independent.routes[0]
+    independent_text = " > ".join(
         graph.component_map()[node_id].tag
         for node_id in independent_nodes
         if node_id in graph.component_map()
         and graph.component_map()[node_id].type not in {ComponentType.INLET, ComponentType.OUTLET}
     )
-    if answer != independent:
+    if answer != independent_text:
         raise OracleArgumentError("ordered-route sequence independent check disagrees")
     return OracleResult(answer, AnswerType.TAG_SEQUENCE, tuple(node_ids), tuple(edge_ids))
 
@@ -517,8 +521,9 @@ def _compare_branch_route_lengths(graph: DiagramGraph, arguments: dict[str, Any]
         raise OracleArgumentError("branch markers must name components")
     if branch_a == branch_b:
         raise OracleArgumentError("branch markers must identify different components")
-    routes = enumerate_process_paths(graph, split_id, merge_id, max_paths=65)
-    if len(routes) != 2:
+    enumeration = enumerate_process_paths_bounded(graph, split_id, merge_id, max_paths=2)
+    routes = enumeration.routes
+    if not enumeration.complete or len(routes) != 2:
         raise OracleArgumentError("branch comparison requires exactly two unambiguous routes")
     route_a = [route for route in routes if branch_a in route[0]]
     route_b = [route for route in routes if branch_b in route[0]]

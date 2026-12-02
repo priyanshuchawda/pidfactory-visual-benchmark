@@ -312,3 +312,19 @@
 - **Decision:** Preserve the primary 1 MP setting and add a distinct paired image-only sweep with 0.5, 1, 2, and 4 MP processor ceilings. Record native and processor-derived dimensions, grid cells, estimated visual tokens where exposed, area ratio, peak allocated GPU memory, and request latency. A separate owner-side analyzer projects SVG label font em sizes through the observed resize without exporting tags or answers. Because current images are 1800×1100, 4 MP is a ceiling beyond native source area, not added detail.
 - **Consequence:** The resolution experiment is reproducible and isolated in its own outputs and metadata. Pixel-grid and nominal em-height measurements do not certify post-resize human readability. The current 24 inputs are variants of a small number of related graphs, not a replicated complexity sample; real model runs and native/processed visual review remain pending.
 
+## ADR-040 - Make route enumeration exclusions and completeness explicit
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** The prior path enumerator could accept an excluded destination, could start from an excluded source, and returned at most 64 routes without telling callers whether that list was complete. Exact route-set questions and reasoning baselines could therefore rely on incomplete evidence.
+- **Decision:** Excluded sources and destinations produce no route; the zero-length source-equals-target route exists only for an existing, permitted node. Simple paths are the supported semantics on cyclic graphs. Add `RouteEnumerationResult` and `enumerate_process_paths_bounded` to report completeness, explored states and termination reason. The list-returning compatibility function is complete when uncapped and raises `RouteEnumerationLimitExceeded` if an explicit cap truncates results. Exact callers with practical limits now fail closed; callers needing only an existence witness use bounded search.
+- **Consequence:** Regression coverage includes excluded endpoints/intermediates, missing and zero-length endpoints, a 128-route layered DAG, exact-cap versus overflow behavior, and cyclic simple-path termination. This does not make exponential route enumeration scalable; larger exact counting should use DAG dynamic programming or a specifically bounded operation.
+
+## ADR-041 - Require process conditions to select the instrumented vessel
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** The heterogeneous question named the vessel directly, so a respondent could ignore the process-route constraints while tracing instrumentation. The evidence contract also required the middle-valve positional baseline to match, introducing a predictable answer preference.
+- **Decision:** Generate the question around a visible route marker and competing-vessel exclusions, while asking for the control valve linked to the vessel on that constrained route. The hidden oracle argument identifies that vessel, but its tag is omitted from the question. Accept only when route conditions select one vessel, process-only valve candidates remain ambiguous, and the oracle evidence includes the measurement and control-signal chain. Positional strategies remain reported diagnostics and do not define acceptance.
+- **Consequence:** The question construction now requires process-route selection and typed instrumentation together within this supported two-branch profile. This is a generator-level evidence contract; it does not by itself establish that a vision model uses those relationships. The older matched signal-family artifacts remain immutable and were created before this wording change.
+
