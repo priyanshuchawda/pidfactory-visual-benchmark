@@ -35,6 +35,7 @@ from pidfactory.domain.rewrites import RULE_PROFILE
 from pidfactory.domain.schema import Connection, DiagramGraph, PatternId, QuestionFamily
 from pidfactory.errors import GenerationError
 from pidfactory.layout.quality import VisualQualityReport
+from pidfactory.marker_labels import neutralize_marker_labels as _neutralize_diagnostic_marker_tags
 from pidfactory.oracle import QuestionSpec, generate_question
 from pidfactory.pairs import (
     COUNTERFACTUAL_PATTERNS,
@@ -123,60 +124,6 @@ class RunResult:
     tasks: list[BenchmarkTask]
     pair_tasks: list[BenchmarkTask]
     run_dir: Path
-
-
-def _neutralize_diagnostic_marker_tags(graph: DiagramGraph, seed: int) -> DiagramGraph:
-    """Give junctions and declared crossings one answer-neutral visible tag space."""
-    raw_crossings = graph.metadata.get("crossing_ids", [])
-    crossing_ids = (
-        [value for value in raw_crossings if isinstance(value, str)]
-        if isinstance(raw_crossings, list)
-        else []
-    )
-    already_neutral = graph.metadata.get("marker_label_scheme") == "diagnostic_neutral_v1"
-    marker_ids = [
-        *([] if already_neutral else (junction.id for junction in graph.junctions)),
-        *crossing_ids,
-    ]
-    if not marker_ids:
-        return graph
-
-    assigned: dict[str, str] = {}
-    used_suffixes: set[int] = {
-        int(junction.tag.split("-")[1])
-        for junction in graph.junctions
-        if already_neutral and junction.tag.startswith("M-") and junction.tag[2:].isdigit()
-    }
-    ordered_ids = sorted(
-        marker_ids,
-        key=lambda marker_id: canonical_hash(
-            {"seed": seed, "graph": graph.id, "marker": marker_id}
-        ),
-    )
-    for marker_id in ordered_ids:
-        digest = canonical_hash(
-            {"seed": seed, "graph": graph.id, "marker": marker_id, "purpose": "neutral-tag"}
-        )
-        suffix = 1000 + int(digest[:12], 16) % 9000
-        while suffix in used_suffixes:
-            suffix = 1000 + (suffix - 999) % 9000
-        used_suffixes.add(suffix)
-        assigned[marker_id] = f"M-{suffix}"
-
-    metadata = {**graph.metadata, "marker_label_scheme": "diagnostic_neutral_v1"}
-    if crossing_ids:
-        metadata["crossing_ids"] = [assigned[marker_id] for marker_id in crossing_ids]
-    return graph.model_copy(
-        update={
-            "junctions": graph.junctions
-            if already_neutral
-            else tuple(
-                junction.model_copy(update={"tag": assigned[junction.id]})
-                for junction in graph.junctions
-            ),
-            "metadata": metadata,
-        }
-    )
 
 
 def _reject(stats: GenerationStats, reason: str, *, detail: str = "") -> dict[str, str]:

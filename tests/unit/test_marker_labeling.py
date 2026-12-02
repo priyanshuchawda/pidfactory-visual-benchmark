@@ -72,6 +72,7 @@ def test_geometry_discovered_crossing_ids_are_neutralized() -> None:
     marker = neutral.metadata["crossing_ids"][0]
     assert re.fullmatch(r"M-\d{4}", marker)
     assert "X@" not in marker
+    assert _neutralize_diagnostic_marker_tags(neutral, 12) == neutral
 
 
 def test_diagnostic_rewrite_junctions_are_neutral_before_hashing() -> None:

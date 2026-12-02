@@ -11,12 +11,20 @@ from typing import Any, cast
 
 from PIL import Image, ImageDraw
 
-from pidfactory.advanced_synthesis import synthesize_interacting_route_constraints
+from pidfactory.advanced_synthesis import (
+    synthesize_interacting_route_constraints,
+    synthesize_witness_first_route_family,
+)
 from pidfactory.canonical import canonical_hash
 from pidfactory.diversity import topology_classes
-from pidfactory.domain.composition import CompositionSpec, synthesize_process_network
+from pidfactory.domain.composition import (
+    CompositionSpec,
+    WitnessFirstSpec,
+    synthesize_process_network,
+)
 from pidfactory.layout.planner import adaptive_canvas_size
 from pidfactory.layout.routing import build_geometry
+from pidfactory.marker_labels import neutralize_marker_labels
 from pidfactory.pipeline import (
     audit_artifact_quality,
     prepare_graph_geometry,
@@ -55,17 +63,18 @@ def build_showcase(
     *,
     seeds: tuple[int, ...] = SEEDS,
     requests: tuple[tuple[int, int, int, int], ...] | None = None,
+    construction: str = "graph_first",
 ) -> dict[str, Any]:
     """Generate, serialize, and independently audit advanced route tasks."""
     if requests is None and not seeds:
         raise ValueError("at least one deterministic seed is required")
     specifications = (
-        requests
-        if requests is not None
-        else tuple((seed, 6, 18, 24) for seed in seeds)
+        requests if requests is not None else tuple((seed, 6, 18, 24) for seed in seeds)
     )
     if not specifications:
         raise ValueError("at least one composition request is required")
+    if construction not in {"graph_first", "witness_first"}:
+        raise ValueError("construction must be graph_first or witness_first")
     directories = {name: output / name for name in ("diagrams", "graphs", "questions")}
     for directory in directories.values():
         directory.mkdir(parents=True, exist_ok=True)
@@ -116,17 +125,39 @@ def build_showcase(
         stem = f"network-{index:02d}"
         try:
             base = 5000 + seed
-            graph = synthesize_process_network(
-                base,
-                CompositionSpec(
-                    route_count=route_count,
-                    min_equipment_count=min_equipment,
-                    max_equipment_count=max_equipment,
-                    min_parallel_depth=2,
-                    max_parallel_depth=4,
-                    seed=seed,
-                ),
+            if construction == "witness_first":
+                example = synthesize_witness_first_route_family(
+                    base,
+                    WitnessFirstSpec(
+                        route_count=route_count,
+                        min_equipment_count=min_equipment,
+                        max_equipment_count=max_equipment,
+                        min_parallel_depth=2,
+                        max_parallel_depth=4,
+                        seed=seed,
+                    ),
+                )
+                graph, family = example.graph, example.family
+            else:
+                graph = synthesize_process_network(
+                    base,
+                    CompositionSpec(
+                        route_count=route_count,
+                        min_equipment_count=min_equipment,
+                        max_equipment_count=max_equipment,
+                        min_parallel_depth=2,
+                        max_parallel_depth=4,
+                        seed=seed,
+                    ),
+                )
+                family = None
+            graph, crossing_status = prepare_graph_geometry(
+                graph,
+                svg_width=SVG_WIDTH,
+                svg_height=SVG_HEIGHT,
+                font_size=FONT_SIZE,
             )
+            graph = neutralize_marker_labels(graph, seed)
             graph, crossing_status = prepare_graph_geometry(
                 graph,
                 svg_width=SVG_WIDTH,
@@ -137,7 +168,8 @@ def build_showcase(
                 graph, canvas_width=SVG_WIDTH, canvas_height=SVG_HEIGHT
             )
             png_width, png_height = raster_dimensions(logical_width, logical_height)
-            family = synthesize_interacting_route_constraints(graph)
+            if family is None:
+                family = synthesize_interacting_route_constraints(graph)
             graph_report = validate_graph(graph)
             if not graph_report.ok:
                 raise RuntimeError(
@@ -167,7 +199,9 @@ def build_showcase(
                 svg_ref=f"diagrams/{stem}.svg",
                 quality=quality,
             )
-            failed = {name: result.failed_codes() for name, result in reports.items() if not result.ok}
+            failed = {
+                name: result.failed_codes() for name, result in reports.items() if not result.ok
+            }
             if failed or not quality.ok:
                 raise RuntimeError(
                     f"{stem} failed artifact validation: {failed}; "
@@ -205,7 +239,9 @@ def build_showcase(
                         f"{visual.issues}; raster={raster.issues}"
                     )
                 question_path = directories["questions"] / f"{stem}-q{question_index}.json"
-                question_path.write_text(question.model_dump_json(indent=2) + "\n", encoding="utf-8")
+                question_path.write_text(
+                    question.model_dump_json(indent=2) + "\n", encoding="utf-8"
+                )
                 question_records.append(
                     {
                         "question_file": f"questions/{question_path.name}",
@@ -218,12 +254,18 @@ def build_showcase(
                     }
                 )
 
-            contract = cast(dict[str, object], graph.metadata["composition_contract"])
+            contract_key = (
+                "witness_first_contract"
+                if construction == "witness_first"
+                else "composition_contract"
+            )
+            contract = cast(dict[str, object], graph.metadata[contract_key])
             crossing_ids = graph.metadata.get("crossing_ids", [])
             declared_crossing_count = len(crossing_ids) if isinstance(crossing_ids, list) else 0
             record = {
                 "stem": stem,
                 "seed": seed,
+                "construction": construction,
                 "requested": {
                     "route_count": route_count,
                     "equipment_count": [min_equipment, max_equipment],
@@ -305,7 +347,7 @@ def build_showcase(
             else "accepted"
         ),
         "description": (
-            "Seeded contract-driven process networks with exact route counts, randomized "
+            f"Seeded {construction} process networks with exact route counts, randomized "
             "equipment identifiers, a negative constrained-route question and same-image "
             "single-exclusion positive controls."
         ),
@@ -359,9 +401,15 @@ def main() -> int:
             "(defaults to the historical four-network request set)"
         ),
     )
+    parser.add_argument(
+        "--construction",
+        choices=("graph_first", "witness_first"),
+        default="graph_first",
+        help="construct a graph first or build the route witnesses before graph expansion",
+    )
     args = parser.parse_args()
     requests = tuple(tuple(values) for values in args.request) if args.request else None
-    report = build_showcase(args.output, requests=requests)
+    report = build_showcase(args.output, requests=requests, construction=args.construction)
     print(
         json.dumps(
             {
@@ -370,9 +418,8 @@ def main() -> int:
                 "rejected_requests": report["rejected_request_count"],
                 "status": report["status"],
                 "untyped_topology_classes": report["topology_class_count"],
-                "all_valid": bool(report["records"]) and all(
-                    all(record["validation"].values()) for record in report["records"]
-                ),
+                "all_valid": bool(report["records"])
+                and all(all(record["validation"].values()) for record in report["records"]),
             },
             sort_keys=True,
         )

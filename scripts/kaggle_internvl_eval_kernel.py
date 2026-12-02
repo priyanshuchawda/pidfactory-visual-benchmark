@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -12,14 +13,36 @@ import time
 from pathlib import Path
 from zipfile import ZipFile
 
-BUNDLE_SHA256 = "d00583b6a194419a9d4b02726c1d8d58fceef2c9d175a1029cea90678cf60848"
+BUNDLE_SHA256 = "d50131e31f54219fbcff7ac0fed0ad183aaa9b980444f1754d1036ceb6ae8b9f"
 INPUT_ROOT = Path("/kaggle/input")
-WORK = Path("/kaggle/working/pidfactory_internvl35")
-EXTRACT = Path("/kaggle/working/pidfactory_internvl_bundle")
-PHASE = "internvl35_smoke_v1"
+WORK = Path("/kaggle/working/pidfactory_internvl35_v2")
+EXTRACT = Path("/kaggle/working/pidfactory_internvl_bundle_v2")
+PHASE = os.environ.get("PIDFACTORY_PHASE", "internvl35_smoke_v2")
+_LIMIT = int(os.environ.get("PIDFACTORY_REQUEST_LIMIT", "2"))
+REQUEST_LIMIT = _LIMIT if _LIMIT > 0 else None
 
 
 def _find_input() -> tuple[Path, Path]:
+    if INPUT_ROOT.is_dir():
+        packages = sorted(
+            path
+            for path in INPUT_ROOT.rglob("family_inference_inputs_v1")
+            if path.is_dir()
+            and all(
+                (path / condition / "package_manifest.json").is_file()
+                for condition in ("image_question", "question_only", "graph_question")
+            )
+        )
+        runners = sorted(INPUT_ROOT.rglob("run_multimodel_family_eval.py"))
+        helpers = sorted(INPUT_ROOT.rglob("image_tiling.py"))
+        if packages and runners and helpers:
+            runner = runners[0]
+            # The runner imports pidfactory.image_tiling relative to src/.
+            helper = helpers[0]
+            src_root = helper.parents[1]
+            sys.path.insert(0, str(src_root))
+            return packages[0], runner
+
     bundles = sorted(INPUT_ROOT.rglob("family_eval_colab_bundle_v1.zip"))
     for bundle in bundles:
         actual = hashlib.sha256(bundle.read_bytes()).hexdigest()
@@ -34,7 +57,16 @@ def _find_input() -> tuple[Path, Path]:
         runner = EXTRACT / "scripts" / "run_multimodel_family_eval.py"
         if package.is_dir() and runner.is_file():
             return package, runner
-    raise FileNotFoundError("verified frozen inference bundle was not attached to the kernel")
+    visible = (
+        sorted(
+            str(path.relative_to(INPUT_ROOT)) for path in INPUT_ROOT.rglob("*") if path.is_file()
+        )[:80]
+        if INPUT_ROOT.is_dir()
+        else []
+    )
+    raise FileNotFoundError(
+        f"verified frozen inference bundle was not attached to the kernel; visible files={visible}"
+    )
 
 
 def main() -> None:
@@ -91,7 +123,7 @@ def main() -> None:
         "device_map": "auto",
         "attention_implementation": "eager",
         "remote_code_revision_pinned": True,
-        "request_limit_per_condition": 2,
+        "request_limit_per_condition": REQUEST_LIMIT,
     }
     (WORK / "runtime.json").write_text(json.dumps(runtime, indent=2) + "\n")
     sys.path.insert(0, str(runner.parent))
@@ -108,11 +140,13 @@ def main() -> None:
         PHASE,
         "--condition",
         "all",
-        "--limit",
-        "2",
     ]
+    if REQUEST_LIMIT is not None:
+        command.extend(("--limit", str(REQUEST_LIMIT)))
     started = time.time()
-    run = subprocess.run(command, check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = subprocess.run(
+        command, check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
     (WORK / "inference.log").write_text(run.stdout, encoding="utf-8")
     summary = {
         "phase": PHASE,

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
+from pidfactory.domain.composition import (
+    WitnessFirstSpec,
+    synthesize_witness_first_process_network,
+)
 from pidfactory.domain.graph import enumerate_process_paths
 from pidfactory.domain.schema import ComponentType, DiagramGraph
 from pidfactory.oracle import AnswerType, QuestionSpec
@@ -24,10 +29,19 @@ class ConstraintRouteFamily:
         return self.questions[0]
 
 
+@dataclass(frozen=True)
+class WitnessFirstExample:
+    """A graph and executable question family synthesized from route witnesses."""
+
+    graph: DiagramGraph
+    family: ConstraintRouteFamily
+
+
 def synthesize_interacting_route_constraints(
     graph: DiagramGraph,
     *,
     max_paths: int = 128,
+    witness_roles: Mapping[str, str] | None = None,
 ) -> ConstraintRouteFamily:
     """Find one required component and two separately consequential exclusions.
 
@@ -58,46 +72,65 @@ def synthesize_interacting_route_constraints(
     )
     route_nodes = tuple(frozenset(nodes) for nodes, _ in routes)
     selected: tuple[str, str, str] | None = None
-    for required in equipment:
-        required_routes = [index for index, nodes in enumerate(route_nodes) if required.id in nodes]
-        if not required_routes:
-            continue
-        remaining = [item for item in equipment if item.id != required.id]
-        for first, second in combinations(remaining, 2):
-            excluded = {first.id, second.id}
-            if any(
-                required.id in nodes and not excluded.intersection(nodes) for nodes in route_nodes
-            ):
+    if witness_roles is not None:
+        try:
+            selected = (
+                witness_roles["witness_required"],
+                witness_roles["witness_exclusion_x"],
+                witness_roles["witness_exclusion_y"],
+            )
+        except KeyError as error:
+            raise ValueError(f"witness role mapping is missing {error.args[0]}") from error
+        if len(set(selected)) != 3 or any(
+            item not in {part.id for part in equipment} for item in selected
+        ):
+            raise ValueError(
+                "witness role mapping must name three distinct process equipment nodes"
+            )
+    else:
+        for required in equipment:
+            required_routes = [
+                index for index, nodes in enumerate(route_nodes) if required.id in nodes
+            ]
+            if not required_routes:
                 continue
-            violates_first_only = any(
-                required.id in nodes and first.id in nodes and second.id not in nodes
-                for nodes in route_nodes
-            )
-            violates_second_only = any(
-                required.id in nodes and second.id in nodes and first.id not in nodes
-                for nodes in route_nodes
-            )
-            avoids_both_without_required = any(
-                required.id not in nodes and not excluded.intersection(nodes)
-                for nodes in route_nodes
-            )
-            positive_without_first = any(
-                required.id in nodes and second.id not in nodes for nodes in route_nodes
-            )
-            positive_without_second = any(
-                required.id in nodes and first.id not in nodes for nodes in route_nodes
-            )
-            if (
-                violates_first_only
-                and violates_second_only
-                and avoids_both_without_required
-                and positive_without_first
-                and positive_without_second
-            ):
-                selected = (required.id, first.id, second.id)
+            remaining = [item for item in equipment if item.id != required.id]
+            for first, second in combinations(remaining, 2):
+                excluded = {first.id, second.id}
+                if any(
+                    required.id in nodes and not excluded.intersection(nodes)
+                    for nodes in route_nodes
+                ):
+                    continue
+                violates_first_only = any(
+                    required.id in nodes and first.id in nodes and second.id not in nodes
+                    for nodes in route_nodes
+                )
+                violates_second_only = any(
+                    required.id in nodes and second.id in nodes and first.id not in nodes
+                    for nodes in route_nodes
+                )
+                avoids_both_without_required = any(
+                    required.id not in nodes and not excluded.intersection(nodes)
+                    for nodes in route_nodes
+                )
+                positive_without_first = any(
+                    required.id in nodes and second.id not in nodes for nodes in route_nodes
+                )
+                positive_without_second = any(
+                    required.id in nodes and first.id not in nodes for nodes in route_nodes
+                )
+                if (
+                    violates_first_only
+                    and violates_second_only
+                    and avoids_both_without_required
+                    and positive_without_first
+                    and positive_without_second
+                ):
+                    selected = (required.id, first.id, second.id)
+                    break
+            if selected is not None:
                 break
-        if selected is not None:
-            break
     if selected is None:
         raise ValueError(
             "no route set satisfies the interacting-constraint contract: need distinct "
@@ -190,3 +223,19 @@ def synthesize_interacting_route_constraints(
     if specs[0].answer is not False or specs[1].answer is not True or specs[2].answer is not True:
         raise AssertionError("constructed constraint family failed its required answer vector")
     return ConstraintRouteFamily(tuple(specs), certificate)
+
+
+def synthesize_witness_first_route_family(
+    base: int,
+    spec: WitnessFirstSpec,
+) -> WitnessFirstExample:
+    """Construct the route-dependency witness graph, then compile its question."""
+    graph = synthesize_witness_first_process_network(base, spec)
+    contract = graph.metadata.get("witness_first_contract")
+    if not isinstance(contract, dict) or not isinstance(contract.get("role_ids"), dict):
+        raise AssertionError("witness-first graph is missing its named semantic roles")
+    family = synthesize_interacting_route_constraints(
+        graph,
+        witness_roles=contract["role_ids"],
+    )
+    return WitnessFirstExample(graph=graph, family=family)

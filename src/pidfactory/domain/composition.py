@@ -133,6 +133,28 @@ class CompositionSpec:
             raise ValueError("seed must be non-negative")
 
 
+@dataclass(frozen=True)
+class WitnessFirstSpec:
+    """Bounds for a route network whose constraint witnesses are constructed first."""
+
+    route_count: int
+    min_equipment_count: int
+    max_equipment_count: int
+    min_parallel_depth: int = 2
+    max_parallel_depth: int = 4
+    seed: int = 0
+
+    def __post_init__(self) -> None:
+        if not 3 <= self.route_count <= 64:
+            raise ValueError("witness-first route_count must be between 3 and 64")
+        if not 6 <= self.min_equipment_count <= self.max_equipment_count <= 38:
+            raise ValueError("witness-first equipment bounds must satisfy 6 <= min <= max <= 38")
+        if not 2 <= self.min_parallel_depth <= self.max_parallel_depth <= 8:
+            raise ValueError("witness-first parallel depth must satisfy 2 <= min <= max <= 8")
+        if self.seed < 0:
+            raise ValueError("seed must be non-negative")
+
+
 def composition_depth(network: Network) -> int:
     """Return maximum nested parallel depth; serial nodes add no depth."""
     if isinstance(network, (Equipment, InterventionLink)):
@@ -182,8 +204,7 @@ def _build_route_shape(
     if max_depth > 0:
         for branch_count in range(2, max_branches + 1):
             options.extend(
-                ("parallel", parts)
-                for parts in _integer_partitions(route_count, branch_count)
+                ("parallel", parts) for parts in _integer_partitions(route_count, branch_count)
             )
     for factor in range(2, int(route_count**0.5) + 1):
         if route_count % factor == 0:
@@ -200,9 +221,7 @@ def _build_route_shape(
         except ValueError:
             continue
         return Parallel(children) if composition == "parallel" else Serial(children)
-    raise ValueError(
-        f"route count {route_count} is infeasible at parallel-depth limit {max_depth}"
-    )
+    raise ValueError(f"route count {route_count} is infeasible at parallel-depth limit {max_depth}")
 
 
 def _equipment_leaves(network: Network) -> tuple[Equipment, ...]:
@@ -233,13 +252,17 @@ def _insert_after_leaf(network: Network, target_key: str, inserted: Equipment) -
     if isinstance(network, InterventionLink):
         return network
     if isinstance(network, Serial):
-        return Serial(tuple(_insert_after_leaf(part, target_key, inserted) for part in network.parts))
+        return Serial(
+            tuple(_insert_after_leaf(part, target_key, inserted) for part in network.parts)
+        )
     return Parallel(
         tuple(_insert_after_leaf(branch, target_key, inserted) for branch in network.branches)
     )
 
 
-def _replace_equipment_types(network: Network, rng: random.Random, types: tuple[ComponentType, ...]) -> Network:
+def _replace_equipment_types(
+    network: Network, rng: random.Random, types: tuple[ComponentType, ...]
+) -> Network:
     if isinstance(network, Equipment):
         return Equipment(network.key, rng.choice(types), network.role)
     if isinstance(network, InterventionLink):
@@ -325,7 +348,10 @@ def synthesize_composition(spec: CompositionSpec) -> Network:
         if leaf_count + padding_count > spec.max_equipment_count:
             continue
         padding_to_distribute = padding_count
-        if not _common_equipment_keys(tree) and leaf_count + padding_count < spec.max_equipment_count:
+        if (
+            not _common_equipment_keys(tree)
+            and leaf_count + padding_count < spec.max_equipment_count
+        ):
             tree = Serial(
                 (tree, Equipment("padding_shared", ComponentType.PUMP, "shared route stage"))
             )
@@ -349,7 +375,9 @@ def synthesize_composition(spec: CompositionSpec) -> Network:
         if (
             directed_route_count(typed) == spec.route_count
             and spec.min_parallel_depth <= composition_depth(typed) <= spec.max_parallel_depth
-            and spec.min_equipment_count <= len(_equipment_leaves(typed)) <= spec.max_equipment_count
+            and spec.min_equipment_count
+            <= len(_equipment_leaves(typed))
+            <= spec.max_equipment_count
         ):
             return typed
     raise ValueError(
@@ -378,7 +406,9 @@ def nested_diagnostic_tree() -> Network:
             Serial(
                 (
                     branch_exclusion,
-                    Equipment("nested_b_exchanger", ComponentType.EXCHANGER, "nested alternative B"),
+                    Equipment(
+                        "nested_b_exchanger", ComponentType.EXCHANGER, "nested alternative B"
+                    ),
                 )
             ),
         )
@@ -513,7 +543,9 @@ class _Compiler:
             self.intervention_edges[network.key] = self.connections[-1].id
             return source, target
         if isinstance(network, Serial):
-            boundaries = [self.emit(part, f"{path}/s{index}") for index, part in enumerate(network.parts)]
+            boundaries = [
+                self.emit(part, f"{path}/s{index}") for index, part in enumerate(network.parts)
+            ]
             for (_, previous_out), (next_in, _) in pairwise(boundaries):
                 self._edge(previous_out, next_in)
             return boundaries[0][0], boundaries[-1][1]
@@ -539,7 +571,12 @@ class _Compiler:
         return tee, merge
 
     def layout(
-        self, network: Network, x: float, center_y: float, hints: dict[str, tuple[float, float]], path: str = "root"
+        self,
+        network: Network,
+        x: float,
+        center_y: float,
+        hints: dict[str, tuple[float, float]],
+        path: str = "root",
     ) -> None:
         if isinstance(network, Equipment):
             component = self.equipment[network.key]
@@ -547,8 +584,7 @@ class _Compiler:
             return
         if isinstance(network, InterventionLink):
             source_id, target_id = (
-                endpoint.id
-                for endpoint in self._intervention_endpoints(network.key)
+                endpoint.id for endpoint in self._intervention_endpoints(network.key)
             )
             hints[source_id] = (x + 30.0, center_y)
             hints[target_id] = (x + 150.0, center_y)
@@ -565,11 +601,11 @@ class _Compiler:
         max_branch_width = max(width for width, _ in branch_sizes)
         hints[tee_id] = (x + 70.0, center_y)
         hints[merge_id] = (x + max_branch_width + 210.0, center_y)
-        total_height = sum(height for _, height in branch_sizes) + 130.0 * (
-            len(branch_sizes) - 1
-        )
+        total_height = sum(height for _, height in branch_sizes) + 130.0 * (len(branch_sizes) - 1)
         cursor_y = center_y - total_height / 2.0
-        for index, (branch, (_, height)) in enumerate(zip(network.branches, branch_sizes, strict=True)):
+        for index, (branch, (_, height)) in enumerate(
+            zip(network.branches, branch_sizes, strict=True)
+        ):
             branch_center = cursor_y + height / 2.0
             self.layout(branch, x + 140.0, branch_center, hints, f"{path}/p{index}")
             cursor_y += height + 130.0
@@ -666,8 +702,159 @@ def synthesize_process_network(base: int, spec: CompositionSpec) -> DiagramGraph
     return _randomize_composition_tags(graph, spec.seed)
 
 
+def synthesize_witness_first_process_network(base: int, spec: WitnessFirstSpec) -> DiagramGraph:
+    """Build the required/excluded route witnesses before expanding the graph.
+
+    Two candidate routes share the required exchanger and then split through
+    separate exclusion valves. Remaining routes occupy a separate alternative
+    subnetwork that contains neither the required exchanger nor either
+    exclusion. Equipment padding is inserted after construction and cannot
+    alter the witness predicates or route count.
+    """
+    alternative_routes = spec.route_count - 2
+    # The fixed witness itself contains two nested parallel regions. The
+    # remaining alternative subtree only needs to add depth when the requested
+    # minimum exceeds that fixed depth.
+    alternative_depth_min = max(0, spec.min_parallel_depth - 1)
+    alternative_depth_max = spec.max_parallel_depth - 1
+    if alternative_depth_min > alternative_depth_max:
+        raise ValueError("witness route depth is infeasible under the requested parallel bound")
+    if alternative_routes == 1:
+        if alternative_depth_min > 0 and spec.min_parallel_depth > 2:
+            raise ValueError("a single alternative route cannot satisfy the requested nested depth")
+        alternatives: Network = Equipment(
+            "witness_alternative", ComponentType.PUMP, "route omitting required equipment"
+        )
+    else:
+        alternatives = synthesize_composition(
+            CompositionSpec(
+                route_count=alternative_routes,
+                min_equipment_count=1,
+                max_equipment_count=spec.max_equipment_count - 5,
+                min_parallel_depth=(alternative_depth_min if spec.min_parallel_depth > 2 else 0),
+                max_parallel_depth=alternative_depth_max,
+                seed=spec.seed ^ 0x51A7E,
+            )
+        )
+
+    network: Network = Serial(
+        (
+            Equipment("witness_shared_upstream", ComponentType.VESSEL, "shared upstream"),
+            Parallel(
+                (
+                    Serial(
+                        (
+                            Equipment(
+                                "witness_required",
+                                ComponentType.EXCHANGER,
+                                "required by the question",
+                            ),
+                            Parallel(
+                                (
+                                    Equipment(
+                                        "witness_exclusion_x",
+                                        ComponentType.VALVE,
+                                        "first excluded component",
+                                    ),
+                                    Equipment(
+                                        "witness_exclusion_y",
+                                        ComponentType.VALVE,
+                                        "second excluded component",
+                                    ),
+                                )
+                            ),
+                        )
+                    ),
+                    alternatives,
+                )
+            ),
+            Equipment("witness_shared_downstream", ComponentType.VESSEL, "shared downstream"),
+        )
+    )
+    rng = random.Random(spec.seed ^ 0xD15EA5E)
+    leaf_count = len(_equipment_leaves(network))
+    if leaf_count > spec.max_equipment_count:
+        raise ValueError(
+            f"witness core needs {leaf_count} equipment, above requested maximum "
+            f"{spec.max_equipment_count}"
+        )
+    for index in range(spec.min_equipment_count - leaf_count):
+        leaves = tuple(
+            leaf
+            for leaf in _equipment_leaves(network)
+            if not leaf.key.startswith("witness_padding_")
+        )
+        if not leaves:
+            raise ValueError("witness-first expansion has no route leaf for equipment padding")
+        target_leaf = rng.choice(leaves)
+        filler = _random_equipment(
+            rng,
+            f"witness_padding_{index + 1:03d}",
+            "answer-neutral equipment expansion",
+        )
+        network = _insert_after_leaf(network, target_leaf.key, filler)
+
+    achieved_equipment = len(_equipment_leaves(network))
+    achieved_depth = composition_depth(network)
+    if achieved_equipment > spec.max_equipment_count:
+        raise ValueError("witness-first equipment expansion exceeded the requested maximum")
+    if not spec.min_parallel_depth <= achieved_depth <= spec.max_parallel_depth:
+        raise ValueError(
+            f"witness-first achieved nesting depth {achieved_depth}, outside "
+            f"{spec.min_parallel_depth}..{spec.max_parallel_depth}"
+        )
+    if directed_route_count(network) != spec.route_count:
+        raise AssertionError("witness-first composition did not preserve its requested route count")
+
+    graph = compile_process_network(network, base, production="witness_first_constraints_v1")
+    graph = _randomize_composition_tags(graph, spec.seed)
+    contract = graph.metadata.get("composition_contract")
+    if not isinstance(contract, dict):
+        raise AssertionError("witness-first compiler omitted composition role identifiers")
+    role_ids = contract.get("role_ids")
+    if not isinstance(role_ids, dict):
+        raise AssertionError("witness-first compiler omitted named equipment roles")
+    graph = graph.model_copy(
+        update={
+            "metadata": {
+                **graph.metadata,
+                "witness_first_contract": {
+                    "schema_version": "witness-first-v1",
+                    "requested_route_count": spec.route_count,
+                    "achieved_route_count": directed_route_count(network),
+                    "requested_equipment_count": [
+                        spec.min_equipment_count,
+                        spec.max_equipment_count,
+                    ],
+                    "achieved_equipment_count": achieved_equipment,
+                    "requested_parallel_depth": [
+                        spec.min_parallel_depth,
+                        spec.max_parallel_depth,
+                    ],
+                    "achieved_parallel_depth": achieved_depth,
+                    "seed": spec.seed,
+                    "role_ids": {
+                        name: role_ids[name]
+                        for name in (
+                            "witness_required",
+                            "witness_exclusion_x",
+                            "witness_exclusion_y",
+                        )
+                    },
+                    "construction": "required-route pair and exclusion-free alternative, then serial equipment padding",
+                },
+            }
+        }
+    )
+    return graph
+
+
 def _append_equipment(network: Network, equipment: Equipment) -> Network:
-    return Serial((*network.parts, equipment)) if isinstance(network, Serial) else Serial((network, equipment))
+    return (
+        Serial((*network.parts, equipment))
+        if isinstance(network, Serial)
+        else Serial((network, equipment))
+    )
 
 
 def _random_equipment(rng: random.Random, key: str, role: str) -> Equipment:

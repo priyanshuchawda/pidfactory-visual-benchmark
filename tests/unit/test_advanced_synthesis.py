@@ -8,6 +8,7 @@ from scripts import build_advanced_composition_showcase as showcase
 from pidfactory.advanced_synthesis import synthesize_interacting_route_constraints
 from pidfactory.domain.composition import (
     CompositionSpec,
+    WitnessFirstSpec,
     synthesize_composition,
     synthesize_process_network,
 )
@@ -28,9 +29,10 @@ def test_raster_canvas_preserves_expanded_logical_aspect_ratio() -> None:
 def test_showcase_cli_forwards_multiple_exact_synthesis_requests(monkeypatch, tmp_path) -> None:
     received: dict[str, object] = {}
 
-    def fake_build(output, *, requests=None):
+    def fake_build(output, *, requests=None, construction="graph_first"):
         received["output"] = output
         received["requests"] = requests
+        received["construction"] = construction
         return {
             "records": [{"validation": {"stub": True}}],
             "rejected_layout_candidates": [],
@@ -63,7 +65,44 @@ def test_showcase_cli_forwards_multiple_exact_synthesis_requests(monkeypatch, tm
     assert received == {
         "output": tmp_path,
         "requests": ((517, 6, 18, 24), (701, 8, 20, 32)),
+        "construction": "graph_first",
     }
+
+
+@pytest.mark.parametrize("route_count", (3, 4, 5, 6, 8, 9, 12))
+def test_witness_first_constructor_builds_exact_route_interactions(route_count: int) -> None:
+    from pidfactory.advanced_synthesis import synthesize_witness_first_route_family
+
+    example = synthesize_witness_first_route_family(
+        8000 + route_count,
+        WitnessFirstSpec(
+            route_count=route_count,
+            min_equipment_count=20,
+            max_equipment_count=32,
+            min_parallel_depth=2,
+            max_parallel_depth=4,
+            seed=700 + route_count,
+        ),
+    )
+    graph, family = example.graph, example.family
+    assert graph.metadata["witness_first_contract"]["achieved_route_count"] == route_count
+    assert [question.answer for question in family.questions] == [False, True, True, True]
+    assert family.certificate["unrestricted_route_count"] == route_count
+    assert any(
+        route["violations"] == ["contains_first_exclusion"]
+        for route in family.certificate["routes"]
+    )
+    assert any(
+        route["violations"] == ["contains_second_exclusion"]
+        for route in family.certificate["routes"]
+    )
+    assert any(
+        route["violations"] == ["missing_required"] for route in family.certificate["routes"]
+    )
+    for question in family.questions:
+        assert (
+            evaluate_oracle(graph, question.program, question.arguments).answer is question.answer
+        )
 
 
 def _six_route_graph(seed: int = 512):
@@ -111,9 +150,21 @@ def test_composition_tags_are_seeded_but_not_traversal_sequences() -> None:
     first = _six_route_graph(512)
     replay = _six_route_graph(512)
     alternate = _six_route_graph(513)
-    first_tags = [item.tag for item in first.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
-    replay_tags = [item.tag for item in replay.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
-    alternate_tags = [item.tag for item in alternate.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
+    first_tags = [
+        item.tag
+        for item in first.components
+        if item.type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    replay_tags = [
+        item.tag
+        for item in replay.components
+        if item.type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    alternate_tags = [
+        item.tag
+        for item in alternate.components
+        if item.type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
     suffixes = [int(tag.rsplit("-", 1)[1]) for tag in first_tags]
 
     assert first_tags == replay_tags
