@@ -3,6 +3,9 @@ from __future__ import annotations
 import random
 
 from pidfactory.domain.graph import enumerate_process_paths
+from pidfactory.domain.heterogeneous_interventions import (
+    make_control_valve_tag_reassignment_pair,
+)
 from pidfactory.domain.patterns import build_competing_instrumentation
 from pidfactory.domain.schema import ComponentType, QuestionFamily
 from pidfactory.oracle import AnswerType, generate_question
@@ -54,3 +57,28 @@ def test_branch_position_is_randomized_independently_of_tag_order() -> None:
         upper_vessels.append(min(vessels, key=lambda c: hints[c.id][1]).tag)
 
     assert len(set(upper_vessels)) > 1
+
+
+def test_control_valve_tag_swap_is_pivotal_and_preserves_question_and_topology() -> None:
+    graph = build_competing_instrumentation(1800, random.Random(13))
+    question = generate_question(
+        graph,
+        (QuestionFamily.INSTRUMENT,),
+        seed=21,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        allowed_programs=("route_instrument_control_valve",),
+    )
+    assert question is not None
+
+    family = make_control_valve_tag_reassignment_pair(graph, question)
+
+    assert family.first.question.prompt == family.second.question.prompt
+    assert family.first.question.arguments == family.second.question.arguments
+    assert family.first.answer != family.second.answer
+    assert family.first.graph.connections == family.second.graph.connections
+    assert family.first.graph.junctions == family.second.graph.junctions
+    assert family.first.graph.metadata == family.second.graph.metadata
+    assert validate_graph(family.second.graph, spec=family.second.question).ok
+    assert validate_oracle(family.first.graph, family.first.question).ok
+    assert validate_oracle(family.second.graph, family.second.question).ok
