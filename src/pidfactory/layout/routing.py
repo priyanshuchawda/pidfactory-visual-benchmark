@@ -11,7 +11,7 @@ from __future__ import annotations
 import heapq
 from itertools import pairwise
 
-from pidfactory.domain.schema import DiagramGraph, EdgeKind, Endpoint
+from pidfactory.domain.schema import Connection, DiagramGraph, EdgeKind, Endpoint
 from pidfactory.layout.geometry import (
     CrossingPoint,
     GeometryIR,
@@ -19,6 +19,7 @@ from pidfactory.layout.geometry import (
     Point,
     Rect,
     Segment,
+    classify_segment_contact,
     collinear_overlap,
     compute_crossings,
     estimate_text_width,
@@ -176,22 +177,12 @@ def _segment_hits_box(segment: Segment, box: Rect) -> bool:
     return False
 
 
-def _point_in_segment_interior(point: Point, segment: Segment, tolerance: float) -> bool:
-    x0, x1 = sorted((segment.start.x, segment.end.x))
-    y0, y1 = sorted((segment.start.y, segment.end.y))
-    if abs(y0 - y1) < 1e-6:
-        return abs(point.y - y0) <= tolerance and x0 + tolerance < point.x < x1 - tolerance
-    if abs(x0 - x1) < 1e-6:
-        return abs(point.x - x0) <= tolerance and y0 + tolerance < point.y < y1 - tolerance
-    return False
-
-
 def _route_issues(
     points: tuple[Point, ...],
     edge_id: str,
     kind: EdgeKind,
     committed: tuple[Segment, ...],
-    junctions: dict[str, Point],
+    edge_junctions: dict[str, frozenset[Point]],
     boxes: dict[str, Rect],
     canvas: Rect,
 ) -> tuple[str, ...]:
@@ -213,22 +204,31 @@ def _route_issues(
     if any(_segment_hits_box(segment, box) for segment in segments for box in boxes.values()):
         issues.append("component_hit")
 
-    junction_points = tuple(junctions.values())
     for segment in segments:
         for other in committed:
             if collinear_overlap(segment, other):
                 issues.append("collinear_overlap")
                 continue
-            for point in (segment.start, segment.end):
-                if any(point.distance_to(junction) < 1e-6 for junction in junction_points):
-                    continue
-                if _point_in_segment_interior(point, other, _HARD_HIT_TOLERANCE):
-                    issues.append("false_junction")
-            for point in (other.start, other.end):
-                if any(point.distance_to(junction) < 1e-6 for junction in junction_points):
-                    continue
-                if _point_in_segment_interior(point, segment, _HARD_HIT_TOLERANCE):
-                    issues.append("false_junction")
+            contact = classify_segment_contact(
+                segment, other, tolerance=_HARD_HIT_TOLERANCE
+            )
+            if contact is None or contact.kind == "proper_intersection":
+                continue
+            shared_junction = any(
+                contact.point.distance_to(point) < 1e-6
+                for point in (
+                    edge_junctions.get(edge_id, frozenset())
+                    & edge_junctions.get(other.edge_id, frozenset())
+                )
+            )
+            if shared_junction:
+                continue
+            if contact.kind == "endpoint_touch":
+                issues.append("unauthorized_endpoint_contact")
+            elif contact.kind == "endpoint_to_interior_touch":
+                issues.append("false_junction")
+            elif contact.kind == "near_contact":
+                issues.append("near_contact")
     return tuple(sorted(set(issues)))
 
 
@@ -363,8 +363,12 @@ def _grid_values(
             )
         )
     for segment in committed:
-        xs.extend((segment.start.x, segment.end.x))
-        ys.extend((segment.start.y, segment.end.y))
+        # Offset tracks let fallback routes pass around an existing endpoint
+        # instead of reusing its coordinate and creating an accidental join.
+        for value in (segment.start.x, segment.end.x):
+            xs.extend((value, value - _ROUTE_CLEARANCE * 1.5, value + _ROUTE_CLEARANCE * 1.5))
+        for value in (segment.start.y, segment.end.y):
+            ys.extend((value, value - _ROUTE_CLEARANCE * 1.5, value + _ROUTE_CLEARANCE * 1.5))
     x_values = tuple(
         sorted(
             {
@@ -392,7 +396,8 @@ def _astar_core(
     kind: EdgeKind,
     boxes: dict[str, Rect],
     committed: tuple[Segment, ...],
-    junctions: dict[str, Point],
+    edge_id: str,
+    edge_junctions: dict[str, frozenset[Point]],
     canvas: Rect,
 ) -> tuple[tuple[Point, ...] | None, int]:
     """Bounded A* fallback; returns the core path and number of expanded nodes."""
@@ -405,7 +410,6 @@ def _astar_core(
     y_index = {value: index for index, value in enumerate(ys)}
     start_node = (x_index[round(start.x, 3)], y_index[round(start.y, 3)])
     goal_node = (x_index[round(end.x, 3)], y_index[round(end.y, 3)])
-    junction_points = tuple(junctions.values())
 
     def point_of(node: tuple[int, int]) -> Point:
         return Point(xs[node[0]], ys[node[1]])
@@ -417,24 +421,35 @@ def _astar_core(
         for other in committed:
             if collinear_overlap(move, other):
                 return False
-            for point in (move.start, move.end):
-                if any(point.distance_to(junction) < 1e-6 for junction in junction_points):
-                    continue
-                if _point_in_segment_interior(point, other, _HARD_HIT_TOLERANCE):
-                    return False
-            for point in (other.start, other.end):
-                if any(point.distance_to(junction) < 1e-6 for junction in junction_points):
-                    continue
-                if _point_in_segment_interior(point, move, _HARD_HIT_TOLERANCE):
-                    return False
+            contact = classify_segment_contact(
+                move, other, tolerance=_HARD_HIT_TOLERANCE
+            )
+            if contact is None or contact.kind == "proper_intersection":
+                continue
+            shared_junction = any(
+                contact.point.distance_to(point) < 1e-6
+                for point in (
+                    edge_junctions.get(edge_id, frozenset())
+                    & edge_junctions.get(other.edge_id, frozenset())
+                )
+            )
+            if not shared_junction:
+                return False
         return True
 
-    frontier: list[tuple[float, int, int, int]] = [(0.0, 0, *start_node)]
+    def heuristic(node: tuple[int, int]) -> float:
+        point = point_of(node)
+        goal = point_of(goal_node)
+        return abs(point.x - goal.x) + abs(point.y - goal.y)
+
+    frontier: list[tuple[float, float, float, int, int, int]] = [
+        (heuristic(start_node), heuristic(start_node), 0.0, 0, *start_node)
+    ]
     best: dict[tuple[int, int], float] = {start_node: 0.0}
     parents: dict[tuple[int, int], tuple[int, int]] = {}
     expanded = 0
     while frontier and expanded < _MAX_ASTAR_EXPANSIONS:
-        cost, _, x, y = heapq.heappop(frontier)
+        _, _, cost, _, x, y = heapq.heappop(frontier)
         node = (x, y)
         if cost > best.get(node, float("inf")):
             continue
@@ -448,27 +463,51 @@ def _astar_core(
             path.reverse()
             return _dedupe(path), expanded
         expanded += 1
-        for neighbor in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-            nx, ny = neighbor
-            if not (0 <= nx < len(xs) and 0 <= ny < len(ys)):
-                continue
-            if not move_allowed(node, neighbor):
-                continue
-            move = Segment("probe", kind, point_of(node), point_of(neighbor))
-            intersections = sum(
-                1 for other in committed if segment_intersection(move, other) is not None
-            )
-            new_cost = cost + point_of(node).distance_to(point_of(neighbor)) + 45 * intersections
-            if new_cost < best.get(neighbor, float("inf")):
-                best[neighbor] = new_cost
-                parents[neighbor] = node
-                heapq.heappush(frontier, (new_cost, len(parents), nx, ny))
+        directions = (
+            ((index, y) for index in range(x - 1, -1, -1)),
+            ((index, y) for index in range(x + 1, len(xs))),
+            ((x, index) for index in range(y - 1, -1, -1)),
+            ((x, index) for index in range(y + 1, len(ys))),
+        )
+        for ray in directions:
+            admitted = 0
+            for neighbor in ray:
+                if not move_allowed(node, neighbor):
+                    continue
+                move = Segment("probe", kind, point_of(node), point_of(neighbor))
+                intersections = sum(
+                    1 for other in committed if segment_intersection(move, other) is not None
+                )
+                new_cost = (
+                    cost + point_of(node).distance_to(point_of(neighbor)) + 45 * intersections
+                )
+                if new_cost < best.get(neighbor, float("inf")):
+                    best[neighbor] = new_cost
+                    parents[neighbor] = node
+                    heuristic_cost = heuristic(neighbor)
+                    heapq.heappush(
+                        frontier,
+                        (
+                            new_cost + heuristic_cost,
+                            heuristic_cost,
+                            new_cost,
+                            len(parents),
+                            neighbor[0],
+                            neighbor[1],
+                        ),
+                    )
+                admitted += 1
+                # Keep a second visible lane in reserve so A* can route around
+                # a later dead end without expanding every Cartesian grid node.
+                if admitted == 2:
+                    break
     return None, expanded
 
 
 def _label_candidates(box: Rect, width: float, height: float, canvas: Rect) -> tuple[Rect, ...]:
     candidates: list[Rect] = []
-    for distance in (24.0, 40.0, 58.0, 78.0, 100.0, 130.0):
+    maximum_association_distance = 220.0
+    for distance in (24.0, 40.0, 58.0, 78.0, 100.0, 130.0, 165.0, 205.0):
         candidates.extend(
             (
                 Rect(box.center.x - width / 2, box.y - distance - height, width, height),
@@ -479,7 +518,7 @@ def _label_candidates(box: Rect, width: float, height: float, canvas: Rect) -> t
         )
         # Nearby horizontal offsets let labels clear a neighbor at the same
         # vertical level without forcing a large global layout expansion.
-        for dx in (-56.0, -32.0, 32.0, 56.0):
+        for dx in (-112.0, -80.0, -56.0, -32.0, 32.0, 56.0, 80.0, 112.0):
             candidates.extend(
                 (
                     Rect(box.center.x + dx - width / 2, box.y - distance - height, width, height),
@@ -492,7 +531,7 @@ def _label_candidates(box: Rect, width: float, height: float, canvas: Rect) -> t
                 )
             )
     for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-        for distance in (58.0, 92.0):
+        for distance in (58.0, 92.0, 138.0):
             candidates.append(
                 Rect(
                     box.center.x + dx * distance - width / 2,
@@ -508,6 +547,7 @@ def _label_candidates(box: Rect, width: float, height: float, canvas: Rect) -> t
         and rect.y >= 4.0
         and rect.x + rect.width <= canvas.width - 4.0
         and rect.y + rect.height <= canvas.height - 4.0
+        and rect.center.distance_to(box.center) <= maximum_association_distance
     )
 
 
@@ -719,7 +759,24 @@ def build_geometry(
         )
     )
 
-    for connection in sorted(graph.connections, key=lambda item: item.id):
+    edge_junctions = {
+        connection.id: frozenset(
+            junctions[endpoint.id]
+            for endpoint in (connection.source, connection.target)
+            if endpoint.kind == "junction" and endpoint.id in junctions
+        )
+        for connection in graph.connections
+    }
+
+    def route_priority(connection: Connection) -> tuple[float, str]:
+        # Short local connections have fewer routing choices. Lay them first so
+        # long shared-junction branches must route around the already reserved
+        # local geometry instead of consuming its only clear approach corridor.
+        source = endpoint_point(graph, boxes, junctions, connection.source)
+        target = endpoint_point(graph, boxes, junctions, connection.target)
+        return source.distance_to(target), connection.id
+
+    for connection in sorted(graph.connections, key=route_priority):
         start = endpoint_point(graph, boxes, junctions, connection.source)
         end = endpoint_point(graph, boxes, junctions, connection.target)
         pair_distance = start.distance_to(end)
@@ -735,7 +792,7 @@ def build_geometry(
             core = _waypoint_candidate(start_anchor, end_anchor, custom, connection.kind)
             hinted = _with_stubs(core, start, end, start_anchor, end_anchor)
             if not _route_issues(
-                hinted, connection.id, connection.kind, committed, junctions, boxes, canvas
+                hinted, connection.id, connection.kind, committed, edge_junctions, boxes, canvas
             ):
                 candidates.append(hinted)
             else:
@@ -751,7 +808,7 @@ def build_geometry(
         scored: list[tuple[int, int, tuple[str, ...], tuple[Point, ...]]] = []
         for index, candidate in enumerate(candidates):
             issues = _route_issues(
-                candidate, connection.id, connection.kind, committed, junctions, boxes, canvas
+                candidate, connection.id, connection.kind, committed, edge_junctions, boxes, canvas
             )
             score = _route_score(
                 candidate,
@@ -774,7 +831,8 @@ def build_geometry(
                 connection.kind,
                 boxes,
                 committed,
-                junctions,
+                connection.id,
+                edge_junctions,
                 canvas,
             )
         else:
@@ -785,7 +843,13 @@ def build_geometry(
         if fallback is not None:
             fallback_route = _with_stubs(fallback, start, end, start_anchor, end_anchor)
             fallback_issues = _route_issues(
-                fallback_route, connection.id, connection.kind, committed, junctions, boxes, canvas
+                fallback_route,
+                connection.id,
+                connection.kind,
+                committed,
+                edge_junctions,
+                boxes,
+                canvas,
             )
             if len(fallback_issues) < best_issues:
                 points = fallback_route

@@ -14,6 +14,7 @@ from pidfactory.layout.geometry import (
 )
 from pidfactory.layout.routing import (
     _route_candidates,
+    _route_issues,
     _route_score,
     _segment_hits_box,
     _segments,
@@ -46,6 +47,35 @@ def test_segment_contact_classifier_preserves_endpoint_and_overlap_classes() -> 
     near = classify_segment_contact(horizontal(0, 10, 0), horizontal(0, 10, 2), tolerance=3.0)
     assert near is not None and near.kind == "near_contact" and near.distance == 2.0
     assert classify_segment_contact(horizontal(0, 10, 0), vertical(15, 0, 10), tolerance=3.0) is None
+
+
+def test_router_rejects_extra_endpoint_contact_between_unrelated_edges() -> None:
+    point = Point(20.0, 20.0)
+    candidate = (Point(10.0, 20.0), point)
+    committed = (Segment("edge-b", EdgeKind.PROCESS_PIPE, point, Point(20.0, 30.0)),)
+    canvas = Rect(0.0, 0.0, 100.0, 100.0)
+
+    issues = _route_issues(
+        candidate,
+        "edge-a",
+        EdgeKind.PROCESS_PIPE,
+        committed,
+        {"edge-a": frozenset(), "edge-b": frozenset()},
+        {},
+        canvas,
+    )
+    assert "unauthorized_endpoint_contact" in issues
+
+    authorized = _route_issues(
+        candidate,
+        "edge-a",
+        EdgeKind.PROCESS_PIPE,
+        committed,
+        {"edge-a": frozenset({point}), "edge-b": frozenset({point})},
+        {},
+        canvas,
+    )
+    assert "unauthorized_endpoint_contact" not in authorized
 
 
 def test_rewritten_layouts_have_no_component_overlaps() -> None:

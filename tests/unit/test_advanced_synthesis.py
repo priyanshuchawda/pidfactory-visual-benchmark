@@ -217,7 +217,7 @@ def test_synthesis_rejects_a_graph_without_interacting_route_structure() -> None
         synthesize_interacting_route_constraints(graph)
 
 
-def test_known_layout_collision_is_not_mistaken_for_a_declared_crossing() -> None:
+def test_route_order_avoids_previous_seeded_contact_without_mutating_graph() -> None:
     graph = _six_route_graph(516)
     prepared, status = prepare_graph_geometry(
         graph,
@@ -225,12 +225,7 @@ def test_known_layout_collision_is_not_mistaken_for_a_declared_crossing() -> Non
         svg_height=1000,
         font_size=26,
     )
-    crossing_ids = prepared.metadata.get("crossing_ids")
     assert status in {"crossings_added", "unchanged"}
-    assert isinstance(crossing_ids, list) and crossing_ids
-    assert len(crossing_ids) == len(set(crossing_ids))
     assert graph.canonical_dict() == prepared.canonical_dict()
     geometry = build_geometry(prepared, svg_width=5000, svg_height=1000, font_size=26)
-    # Crossing reconciliation may declare a genuine crossing elsewhere in the
-    # image, but it must not erase this independent T-contact defect.
-    assert geometry.diagnostics["hard_conflict_edges"]
+    assert not geometry.diagnostics["hard_conflict_edges"]

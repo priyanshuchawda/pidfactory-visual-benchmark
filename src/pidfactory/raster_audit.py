@@ -19,7 +19,7 @@ from math import ceil
 from xml.etree import ElementTree
 
 import cairosvg
-from PIL import Image
+from PIL import Image, ImageChops
 from pydantic import BaseModel, ConfigDict
 
 from pidfactory.domain.schema import DiagramGraph
@@ -31,6 +31,7 @@ from pidfactory.render import parse_view_box
 
 _OWNER_CONTACT_RADIUS = 18.0
 _DARK_PIXEL = 128
+_INK_LOOKUP = tuple(1 if value < _DARK_PIXEL else 0 for value in range(256))
 
 
 class RasterCollision(BaseModel):
@@ -87,31 +88,7 @@ def _rasterize(svg: bytes, width: int, height: int) -> Image.Image:
 
 
 def _ink_pixels(mask: Image.Image) -> bytearray:
-    return bytearray(1 if value < _DARK_PIXEL else 0 for value in mask.tobytes())
-
-
-def _blank_owner_zone(
-    ink: bytearray,
-    anchors: tuple[Point, ...],
-    *,
-    frame: ViewBox,
-    scale_x: float,
-    scale_y: float,
-    width: int,
-    height: int,
-) -> None:
-    radius_x = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_x))
-    radius_y = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_y))
-    for anchor in anchors:
-        cx = int((anchor.x - frame.x) * scale_x)
-        cy = int((anchor.y - frame.y) * scale_y)
-        for y in range(max(0, cy - radius_y), min(height, cy + radius_y + 1)):
-            dy = (y - cy) / radius_y
-            row = y * width
-            for x in range(max(0, cx - radius_x), min(width, cx + radius_x + 1)):
-                dx = (x - cx) / radius_x
-                if dx * dx + dy * dy <= 1.0:
-                    ink[row + x] = 0
+    return bytearray(mask.point(_INK_LOOKUP).tobytes())
 
 
 def audit_raster_text_routes(
@@ -168,10 +145,10 @@ def audit_raster_text_routes(
     route_pixels_bytes = _ink_pixels(route_mask)
     arrow_mask = _rasterize(_mask_svg(frame, tuple(arrow_shapes)), png_width, png_height)
     arrow_pixels_bytes = _ink_pixels(arrow_mask)
-    route_pixels = sum(
-        1 if route_pixels_bytes[index] or arrow_pixels_bytes[index] else 0
-        for index in range(len(route_pixels_bytes))
+    combined_mask = ImageChops.lighter(
+        route_mask.point(_INK_LOOKUP), arrow_mask.point(_INK_LOOKUP)
     )
+    route_pixels = combined_mask.histogram()[1]
 
     scale_x = png_width / frame.width
     scale_y = png_height / frame.height
@@ -195,21 +172,13 @@ def audit_raster_text_routes(
             png_height,
         )
         label_ink = _ink_pixels(label_mask)
-        local_route = bytearray(route_pixels_bytes)
-        _blank_owner_zone(
-            local_route,
-            _owner_anchors(graph, geometry, owner),
-            frame=frame,
-            scale_x=scale_x,
-            scale_y=scale_y,
-            width=png_width,
-            height=png_height,
+        anchors = _owner_anchors(graph, geometry, owner)
+        radius_x = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_x))
+        radius_y = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_y))
+        anchor_pixels = tuple(
+            (int((anchor.x - frame.x) * scale_x), int((anchor.y - frame.y) * scale_y))
+            for anchor in anchors
         )
-        # The owner-zone exemption applies to an authorized pipe attachment,
-        # never to a directional arrow glyph drawn over that pipe.
-        for index, arrow_ink in enumerate(arrow_pixels_bytes):
-            if arrow_ink:
-                local_route[index] = 1
         left = max(0, int((rect.x - frame.x) * scale_x))
         right = min(png_width, int((rect.x + rect.width - frame.x) * scale_x) + 1)
         top = max(0, int((rect.y - 4 - frame.y) * scale_y))
@@ -221,7 +190,17 @@ def audit_raster_text_routes(
             for x in range(left, right):
                 if label_ink[row + x]:
                     label_pixels += 1
-                    if local_route[row + x]:
+                    index = row + x
+                    # Exempt only the owner's nearby line attachment. Arrowhead
+                    # ink remains collision evidence even inside that zone.
+                    in_owner_zone = any(
+                        ((x - cx) / radius_x) ** 2 + ((y - cy) / radius_y) ** 2 <= 1.0
+                        for cx, cy in anchor_pixels
+                    )
+                    route_occupied = bool(arrow_pixels_bytes[index]) or (
+                        bool(route_pixels_bytes[index]) and not in_owner_zone
+                    )
+                    if route_occupied:
                         overlap += 1
                         if sample == (0, 0):
                             sample = (x, y)

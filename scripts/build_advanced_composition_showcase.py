@@ -183,6 +183,15 @@ def build_showcase(
                 png_width=png_width,
                 png_height=png_height,
             )
+            # Save each rendered candidate before auditing it. Rejected images
+            # remain inspectable alongside the rejection record so a visual
+            # failure can be diagnosed and reproduced.
+            png_path = directories["diagrams"] / f"{stem}.png"
+            svg_path = directories["diagrams"] / f"{stem}.svg"
+            graph_path = directories["graphs"] / f"{stem}.json"
+            png_path.write_bytes(artifacts.png_bytes)
+            svg_path.write_text(artifacts.svg_text, encoding="utf-8")
+            graph_path.write_text(graph.model_dump_json(indent=2) + "\n", encoding="utf-8")
             quality = audit_artifact_quality(
                 artifacts,
                 png_width=png_width,
@@ -208,12 +217,6 @@ def build_showcase(
                     f"quality_violations={[item.model_dump(mode='json') for item in quality.violations]}"
                 )
 
-            png_path = directories["diagrams"] / f"{stem}.png"
-            svg_path = directories["diagrams"] / f"{stem}.svg"
-            graph_path = directories["graphs"] / f"{stem}.json"
-            png_path.write_bytes(artifacts.png_bytes)
-            svg_path.write_text(artifacts.svg_text, encoding="utf-8")
-            graph_path.write_text(graph.model_dump_json(indent=2) + "\n", encoding="utf-8")
             saved_svg_errors = validate_saved_svg(
                 svg_path.read_text(encoding="utf-8"),
                 graph,
@@ -302,6 +305,12 @@ def build_showcase(
             records.append(record)
             graphs.append(graph)
         except (RuntimeError, ValueError, AssertionError) as error:
+            preserved = sorted(
+                str(path.relative_to(output))
+                for directory in directories.values()
+                for path in directory.glob(f"{stem}*")
+                if path.is_file()
+            )
             rejected_layout_candidates.append(
                 {
                     "seed": seed,
@@ -311,12 +320,9 @@ def build_showcase(
                     },
                     "status": "rejected",
                     "reason": f"{type(error).__name__}: {error}",
+                    "preserved_partial_artifacts": preserved,
                 }
             )
-            for directory in directories.values():
-                for partial in directory.glob(f"{stem}*"):
-                    if partial.is_file():
-                        partial.unlink()
 
     classes = topology_classes(graphs)
     class_for_index = {

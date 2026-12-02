@@ -19,6 +19,7 @@ from itertools import pairwise
 from typing import cast
 from xml.etree import ElementTree as ET
 
+import networkx as nx
 from PIL import Image
 
 from pidfactory.domain.schema import DiagramGraph, EdgeKind
@@ -364,7 +365,6 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
             # open crossing marker. It is annotation, not an equipment tag.
             crossing_centers.append((_number(element, "cx"), _number(element, "cy")))
     visible_crossing_annotations = {f"X@{center[0]:g},{center[1]:g}" for center in crossing_centers}
-
     nodes_unlabeled: list[tuple[_CandidateNode, tuple[float, float]]] = [
         (candidate, candidate.center) for candidate in candidates
     ]
@@ -380,24 +380,60 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         )
         for center in junction_centers
     )
-
-    # Greedy minimum-distance label association is deterministic. If symbols
-    # compete for labels at effectively equal distances, fail closed below.
-    all_pairs = sorted(
-        (
-            math.dist(center, label_center),
-            node_index,
-            label_index,
+    crossing_annotation_indices = {
+        label_index
+        for label_index, (label, label_center) in enumerate(raw_labels)
+        if label in visible_crossing_annotations
+        or (
+            label.startswith("X-")
+            and any(math.dist(label_center, center) <= 180 for center in crossing_centers)
         )
-        for node_index, (_, center) in enumerate(nodes_unlabeled)
-        for label_index, (_, label_center) in enumerate(raw_labels)
+        or (
+            bool(crossing_centers)
+            and min(math.dist(label_center, center) for center in crossing_centers) <= 180
+            and min(math.dist(label_center, center) for _, center in nodes_unlabeled)
+            > min(math.dist(label_center, center) for center in crossing_centers) + 20
+        )
+    }
+
+    # Solve the full one-to-one association jointly. Greedy nearest-pair
+    # matching can consume a marker's nearby label for a neighboring symbol,
+    # leaving later labels unmatched even when a globally consistent mapping
+    # exists.
+    association = nx.Graph()
+    node_keys = [("node", index) for index in range(len(nodes_unlabeled))]
+    label_keys = [
+        ("label", index)
+        for index in range(len(raw_labels))
+        if index not in crossing_annotation_indices
+    ]
+    association.add_nodes_from(node_keys, bipartite=0)
+    association.add_nodes_from(label_keys, bipartite=1)
+    for node_index, (_, center) in enumerate(nodes_unlabeled):
+        for label_index in range(len(raw_labels)):
+            if label_index in crossing_annotation_indices:
+                continue
+            _, label_center = raw_labels[label_index]
+            distance = math.dist(center, label_center)
+            association.add_edge(
+                node_keys[node_index],
+                ("label", label_index),
+                weight=-round(distance * 1000),
+            )
+    matching = nx.max_weight_matching(association, maxcardinality=True, weight="weight")
+    assigned_nodes = {
+        left[1]: right[1]
+        for left, right in matching
+        if left[0] == "node" and right[0] == "label"
+    }
+    assigned_nodes.update(
+        {
+            right[1]: left[1]
+            for left, right in matching
+            if left[0] == "label" and right[0] == "node"
+        }
     )
-    assigned_nodes: dict[int, int] = {}
-    assigned_labels: dict[int, int] = {}
-    for _, node_index, label_index in all_pairs:
-        if node_index not in assigned_nodes and label_index not in assigned_labels:
-            assigned_nodes[node_index] = label_index
-            assigned_labels[label_index] = node_index
+    assigned_labels = {label_index: node_index for node_index, label_index in assigned_nodes.items()}
 
     issues: list[str] = []
     visual_nodes: list[VisualNode] = []
@@ -434,6 +470,7 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         label
         for index, (label, label_point) in enumerate(raw_labels)
         if index not in assigned_labels
+        and index not in crossing_annotation_indices
         and not any(math.dist(label_point, center) <= 90 for center in crossing_centers)
         and label not in visible_crossing_annotations
     ]
