@@ -35,7 +35,11 @@ contains each completed change. Historical evaluation outputs remain immutable.
   224.26s and remote CI on `4067931af3e173237cd9b703d57c21d22c8a9a4f`
   (run [46986001151](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46986001151)).
   The subsequent exact-question score correction passed 15 focused tests in
-  103.02s; its CI run for `17b32813c1ddd90bac6e0bf34a41d40154ad7738` is pending.
+  103.02s; GitHub Actions passed for `17b32813c1ddd90bac6e0bf34a41d40154ad7738`
+  (run [46987362653](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46987362653)).
+- [x] GitHub Actions passed for the archived pilot at
+  `aec7f94e759d668b74d554f56cf02de896e77f07`
+  (run [46987598848](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46987598848)).
 - [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
   passes the six built-in patterns.
 - [x] Reproduced and profiled the balanced family-quota integration test; it
