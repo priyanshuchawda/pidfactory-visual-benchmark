@@ -15,6 +15,7 @@ from pidfactory.advanced_synthesis import synthesize_interacting_route_constrain
 from pidfactory.canonical import canonical_hash
 from pidfactory.diversity import topology_classes
 from pidfactory.domain.composition import CompositionSpec, synthesize_process_network
+from pidfactory.layout.planner import adaptive_canvas_size
 from pidfactory.layout.routing import build_geometry
 from pidfactory.pipeline import (
     audit_artifact_quality,
@@ -35,7 +36,18 @@ SVG_WIDTH = 5000
 SVG_HEIGHT = 1000
 FONT_SIZE = 26
 PNG_WIDTH = 5000
-PNG_HEIGHT = 1200
+
+
+def raster_dimensions(
+    logical_width: float,
+    logical_height: float,
+    *,
+    raster_width: int = PNG_WIDTH,
+) -> tuple[int, int]:
+    """Fit the raster to the expanded logical canvas without clipping its aspect ratio."""
+    if logical_width <= 0 or logical_height <= 0 or raster_width <= 0:
+        raise ValueError("logical canvas and raster width must be positive")
+    return raster_width, max(1, round(raster_width * logical_height / logical_width))
 
 
 def build_showcase(
@@ -121,6 +133,10 @@ def build_showcase(
                 svg_height=SVG_HEIGHT,
                 font_size=FONT_SIZE,
             )
+            logical_width, logical_height = adaptive_canvas_size(
+                graph, canvas_width=SVG_WIDTH, canvas_height=SVG_HEIGHT
+            )
+            png_width, png_height = raster_dimensions(logical_width, logical_height)
             family = synthesize_interacting_route_constraints(graph)
             graph_report = validate_graph(graph)
             if not graph_report.ok:
@@ -132,21 +148,21 @@ def build_showcase(
                 svg_width=SVG_WIDTH,
                 svg_height=SVG_HEIGHT,
                 font_size=FONT_SIZE,
-                png_width=PNG_WIDTH,
-                png_height=PNG_HEIGHT,
+                png_width=png_width,
+                png_height=png_height,
             )
             quality = audit_artifact_quality(
                 artifacts,
-                png_width=PNG_WIDTH,
-                png_height=PNG_HEIGHT,
+                png_width=png_width,
+                png_height=png_height,
                 font_size=FONT_SIZE,
                 svg_ref=f"diagrams/{stem}.svg",
             )
             reports = validate_artifacts(
                 artifacts,
                 family.primary,
-                png_width=PNG_WIDTH,
-                png_height=PNG_HEIGHT,
+                png_width=png_width,
+                png_height=png_height,
                 font_size=FONT_SIZE,
                 svg_ref=f"diagrams/{stem}.svg",
                 quality=quality,
@@ -222,6 +238,8 @@ def build_showcase(
                     "junction_count": len(graph.junctions),
                     "connection_count": len(graph.connections),
                     "declared_unconnected_crossings": declared_crossing_count,
+                    "logical_canvas": [logical_width, logical_height],
+                    "png_dimensions": [png_width, png_height],
                 },
                 "graph_hash": canonical_hash(graph.canonical_dict()),
                 "png_sha256": hashlib.sha256(png_path.read_bytes()).hexdigest(),
@@ -293,7 +311,8 @@ def build_showcase(
         ),
         "render": {
             "svg_canvas": [SVG_WIDTH, SVG_HEIGHT],
-            "png_dimensions": [PNG_WIDTH, PNG_HEIGHT],
+            "png_width": PNG_WIDTH,
+            "png_height_policy": "preserve expanded logical canvas aspect ratio",
             "font_size": FONT_SIZE,
         },
         "topology_class_count": len(classes),

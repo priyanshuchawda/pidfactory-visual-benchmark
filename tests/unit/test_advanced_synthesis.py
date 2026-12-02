@@ -18,6 +18,13 @@ from pidfactory.oracle_registry import evaluate_oracle
 from pidfactory.pipeline import prepare_graph_geometry
 
 
+def test_raster_canvas_preserves_expanded_logical_aspect_ratio() -> None:
+    assert showcase.raster_dimensions(5000, 1897) == (5000, 1897)
+    assert showcase.raster_dimensions(2500, 2000, raster_width=5000) == (5000, 4000)
+    with pytest.raises(ValueError, match="must be positive"):
+        showcase.raster_dimensions(0, 100)
+
+
 def test_showcase_cli_forwards_multiple_exact_synthesis_requests(monkeypatch, tmp_path) -> None:
     received: dict[str, object] = {}
 

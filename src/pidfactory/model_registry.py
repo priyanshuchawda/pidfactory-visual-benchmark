@@ -58,6 +58,15 @@ TRANSFORMERS_MODELS: dict[str, TransformersModel] = {
         "phi3_vision",
         trust_remote_code=True,
     ),
+    "internvl35_8b": TransformersModel(
+        "internvl35_8b",
+        "OpenGVLab/InternVL3_5-8B-Instruct",
+        "27506812aa9914804018996329e895977ee2d0c8",
+        "InternVL3.5",
+        "apache-2.0",
+        "internvl35",
+        trust_remote_code=True,
+    ),
 }
 
 
