@@ -125,14 +125,18 @@ def screen_shortcuts(tasks: Sequence[BenchmarkTask]) -> dict[str, Any]:
                 )
             )
 
-    question_only_hits = 0
-    question_only_total = 0
+    repeated_question_hits = 0
+    repeated_question_tasks = 0
+    repeated_question_groups = 0
     conflicting_question_groups = 0
     for question_tasks in question_groups.values():
+        if len(question_tasks) < 2:
+            continue
         answers = Counter(_answer_key(task.answer) for task in question_tasks)
         _, hits = answers.most_common(1)[0]
-        question_only_hits += hits
-        question_only_total += len(question_tasks)
+        repeated_question_hits += hits
+        repeated_question_tasks += len(question_tasks)
+        repeated_question_groups += 1
         if len(answers) > 1:
             conflicting_question_groups += 1
 
@@ -177,15 +181,21 @@ def screen_shortcuts(tasks: Sequence[BenchmarkTask]) -> dict[str, Any]:
         "flags_by_code": dict(sorted(flags.items())),
         "majority_baseline": baseline,
         "exact_question_only_baseline": {
-            "accuracy": round(question_only_hits / question_only_total, 6)
-            if question_only_total
+            "accuracy_on_repeated_question_groups": round(
+                repeated_question_hits / repeated_question_tasks, 6
+            )
+            if repeated_question_tasks
             else None,
-            "tasks": question_only_total,
+            "repeated_question_groups": repeated_question_groups,
+            "tasks_in_repeated_question_groups": repeated_question_tasks,
+            "coverage": round(repeated_question_tasks / len(tasks), 6) if tasks else 0.0,
             "unique_questions": len(question_groups),
             "answer_conflict_groups": conflicting_question_groups,
             "interpretation": (
-                "Exact identical questions with different answers cannot be uniquely "
-                "classified from question text alone; this is not a model result."
+                "Accuracy is only a resubstitution lookup score over repeated exact "
+                "question strings; singleton strings are unscored. Distinct-answer "
+                "groups are the direct test of deterministic question-only ambiguity. "
+                "This is not a held-out classifier or a model result."
             ),
         },
         "matched_family_contracts": matched_families,

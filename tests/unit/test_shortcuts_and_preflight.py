@@ -148,7 +148,7 @@ def test_identical_question_counterfactuals_bound_question_only_accuracy() -> No
     ]
     result = screen_shortcuts(tasks)
     assert result["ok"] is True
-    assert result["exact_question_only_baseline"]["accuracy"] == 0.5
+    assert result["exact_question_only_baseline"]["accuracy_on_repeated_question_groups"] == 0.5
     assert result["exact_question_only_baseline"]["answer_conflict_groups"] == 1
     assert result["matched_family_contracts"][0]["identical_question"] is True
 
