@@ -16,6 +16,8 @@ Across the 18 answer-preserving matched contexts per condition, the image condit
 
 The image condition is two correct items above the all-false baseline on this 24-item set; question-only and graph match that baseline. That small image-condition difference is not a stable estimate of visual benefit. Every condition still had zero fully correct families and zero fully correct pivotal pairs.
 
+Two representative image-condition errors, one false negative and one false positive, are available in [`failure_examples/index.html`](failure_examples/index.html). The author visually inspected these native-resolution images. Their visible direction cues make the errors consistent with a direction-related failure pattern, but this is not independent visual reconstruction and does not establish the model's internal reasoning.
+
 ## Qwen3-VL-8B-Instruct smoke only
 
 `Qwen/Qwen3-VL-8B-Instruct`, revision `0c351dd01ed87e9c1b53cbc748cba10e6187ff3b`, loaded successfully on the same worker and completed one request per evidence condition. This verifies model loading and request handling only. These three smoke requests are not scored as a benchmark sample and do not support accuracy claims. The run recorded a 1,280 × 800 processed image from the 1,800 × 1,100 source for the image condition, using about 1,024,000 image pixels; peak allocated GPU memory for the one image request was about 8.42 GB.
