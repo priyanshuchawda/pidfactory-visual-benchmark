@@ -70,9 +70,13 @@ contains each completed change. Historical evaluation outputs remain immutable.
 - [x] Removed the constructor's forced middle-valve target. Over 256 independent
   seeds, the 3-valve position counts were 101/79/86 and 4-valve counts were
   70/61/51/64.
-- [ ] Regenerate the four-family, 12-state signal-assignment evidence after the
-  implementation commit so its manifest records the exact source SHA. The
-  working-tree preview is retained locally but is not release evidence.
+- [x] Regenerated source-locked evidence in
+  `docs/evidence/instrument_signal_families_v4/` from source commit
+  `cfe2b085bb9ce1487e773fe9a76b4113687846fe`: 4 validated families, 12 states
+  and 2 topology classes. All family states have identical label geometry;
+  SVG/PNG changes are confined to the intended signal paths. This verifier uses
+  typed SVG reconstruction plus SVG-guided raster corroboration, not independent
+  PNG typed-edge reconstruction.
 - [x] First/middle/last baselines each score 4/12; nearest valve scores 4/12;
   vessel-suffix-plus-one scores 0/12. Process-only outputs are ambiguous in all
   12 states. These are executable heuristics, not model results.
