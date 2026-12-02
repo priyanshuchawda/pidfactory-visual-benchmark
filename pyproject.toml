@@ -28,6 +28,9 @@ pidfactory = "pidfactory.cli:main"
 raster = [
     "opencv-python-headless>=4.11,<5",
 ]
+analysis = [
+    "matplotlib>=3.9,<4",
+]
 
 [dependency-groups]
 dev = [
