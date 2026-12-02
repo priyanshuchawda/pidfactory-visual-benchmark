@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageDraw
 
 from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
-from pidfactory.domain.patterns import build_crossing
+from pidfactory.domain.patterns import build_crossing, build_measurement_control
 from pidfactory.pipeline import render_graph
 from pidfactory.visual_reconstruction import (
     verify_png_raster_support,
@@ -114,6 +114,26 @@ def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:
         ("IN-822", "P-823"),
         ("P-823", "OUT-824"),
     }
+
+
+def test_svg_parseback_recognizes_visible_instruments_without_treating_signals_as_pipes() -> None:
+    graph = build_measurement_control(900, random.Random(0))
+    rendered = render_graph(
+        graph,
+        svg_width=1800,
+        svg_height=1200,
+        font_size=20,
+        png_width=2400,
+        png_height=1600,
+    )
+
+    audit = verify_svg_process_graph(graph, rendered.svg_text)
+
+    assert audit.reconstruction.complete, audit.issues
+    assert audit.graph_relationships_match, audit.issues
+    labels = {node.label for node in audit.reconstruction.nodes}
+    assert {"PT-904", "PIC-905"}.issubset(labels)
+    assert len(audit.reconstruction.process_edges) == 3
 
 
 def test_png_raster_pixels_support_reconstructed_pipes_and_arrows() -> None:

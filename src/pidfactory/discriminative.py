@@ -34,6 +34,7 @@ class Hypothesis(StrEnum):
     IGNORE_ROUTE_CONSTRAINTS = "ignore_route_constraints_v1"
     FIRST_ENUMERATED_ROUTE = "first_enumerated_route_v1"
     CROSSING_AS_JUNCTION = "crossing_as_junction_v1"
+    EDGE_TYPE_BLIND = "edge_type_blind_v1"
     ALWAYS_TRUE = "constant_true_v1"
     ALWAYS_FALSE = "constant_false_v1"
 
@@ -122,7 +123,11 @@ _BOOLEAN_PROGRAMS = _ROUTE_PROGRAMS - {"count_constrained_process_routes"}
 
 
 def _route_adjacency(
-    graph: DiagramGraph, *, mode: str, crossing_confusion: bool = False
+    graph: DiagramGraph,
+    *,
+    mode: str,
+    crossing_confusion: bool = False,
+    edge_type_blind: bool = False,
 ) -> dict[str, tuple[str, ...]]:
     """Build a process-only projection under a declared direction mistake."""
     if mode not in {"directed", "undirected", "reversed"}:
@@ -133,7 +138,7 @@ def _route_adjacency(
     for junction in graph.junctions:
         adjacency.setdefault(junction.id, set())
     for edge in graph.connections:
-        if edge.kind is not EdgeKind.PROCESS_PIPE:
+        if edge.kind is not EdgeKind.PROCESS_PIPE and not edge_type_blind:
             continue
         source = graph.endpoint_owner_id(edge.source)
         target = graph.endpoint_owner_id(edge.target)
@@ -236,12 +241,18 @@ def _alternative_route_answer(
     ignored: str | None = None,
     first_only: bool = False,
     crossing_confusion: bool = False,
+    edge_type_blind: bool = False,
 ) -> Scalar:
     if task.program not in _ROUTE_PROGRAMS:
         raise NotImplementedError("hypothesis is not applicable to this question program")
     args = dict(task.arguments)
     routes = _simple_routes(
-        _route_adjacency(task.graph, mode=mode, crossing_confusion=crossing_confusion),
+        _route_adjacency(
+            task.graph,
+            mode=mode,
+            crossing_confusion=crossing_confusion,
+            edge_type_blind=edge_type_blind,
+        ),
         str(args["source_id"]),
         str(args["target_id"]),
     )
@@ -277,6 +288,7 @@ def _route_solver(
     ignored: str | None = None,
     first_only: bool = False,
     crossing_confusion: bool = False,
+    edge_type_blind: bool = False,
 ) -> Callable[[DiagnosticTask], Scalar]:
     return lambda task: _alternative_route_answer(
         task,
@@ -284,6 +296,7 @@ def _route_solver(
         ignored=ignored,
         first_only=first_only,
         crossing_confusion=crossing_confusion,
+        edge_type_blind=edge_type_blind,
     )
 
 
@@ -352,6 +365,12 @@ HYPOTHESIS_REGISTRY: dict[Hypothesis, SolverDefinition] = {
         "treat each declared unconnected process crossing as a junction",
         _has_declared_crossing,
         _route_solver(crossing_confusion=True),
+    ),
+    Hypothesis.EDGE_TYPE_BLIND: SolverDefinition(
+        Hypothesis.EDGE_TYPE_BLIND,
+        "treat measurement and control connections as process pipes",
+        _supports_route_task,
+        _route_solver(edge_type_blind=True),
     ),
     Hypothesis.ALWAYS_TRUE: SolverDefinition(
         Hypothesis.ALWAYS_TRUE,

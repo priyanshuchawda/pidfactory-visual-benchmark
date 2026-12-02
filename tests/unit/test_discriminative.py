@@ -17,7 +17,7 @@ from pidfactory.domain.interventions import (
     VariableGate,
     make_dependency_intervention_family,
 )
-from pidfactory.domain.patterns import build_crossing
+from pidfactory.domain.patterns import build_crossing, build_measurement_control
 
 
 def _direction_tasks() -> list[DiagnosticTask]:
@@ -85,6 +85,29 @@ def test_crossing_confusion_solver_adds_only_a_declared_crossing_shortcut() -> N
 
     assert correct.applicable and correct.answer is False
     assert crossing_confusion.applicable and crossing_confusion.answer is True
+
+
+def test_edge_type_blind_solver_follows_signal_then_process_connections() -> None:
+    graph = build_measurement_control(900, random.Random(0))
+    source = next(item.id for item in graph.components if item.tag == "PIC-905")
+    target = next(item.id for item in graph.components if item.tag == "OUT-903")
+    task = DiagnosticTask(
+        "signal-as-process",
+        graph,
+        "count_constrained_process_routes",
+        {
+            "source_id": source,
+            "target_id": target,
+            "required_ids": [],
+            "excluded_ids": [],
+        },
+    )
+
+    correct = predict(task, Hypothesis.CORRECT)
+    edge_type_blind = predict(task, Hypothesis.EDGE_TYPE_BLIND)
+
+    assert correct.applicable and correct.answer == 0
+    assert edge_type_blind.applicable and edge_type_blind.answer == 1
 
 
 def test_boolean_prior_is_not_compared_to_an_integer_answer() -> None:

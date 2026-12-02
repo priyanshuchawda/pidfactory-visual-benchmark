@@ -27,7 +27,7 @@ from pidfactory.domain.interventions import (
     VariableGate,
     make_dependency_intervention_family,
 )
-from pidfactory.domain.patterns import build_crossing
+from pidfactory.domain.patterns import build_crossing, build_measurement_control
 from pidfactory.domain.schema import ComponentType
 from pidfactory.oracle import AnswerType, QuestionSpec
 from pidfactory.oracle_registry import evaluate_oracle, oracle_family
@@ -48,6 +48,7 @@ HYPOTHESES = (
     Hypothesis.IGNORE_ROUTE_CONSTRAINTS,
     Hypothesis.FIRST_ENUMERATED_ROUTE,
     Hypothesis.CROSSING_AS_JUNCTION,
+    Hypothesis.EDGE_TYPE_BLIND,
     Hypothesis.ALWAYS_TRUE,
     Hypothesis.ALWAYS_FALSE,
 )
@@ -186,6 +187,55 @@ def _task_candidates() -> tuple[list[DiagnosticTask], dict[str, QuestionSpec]]:
         )
     )
     questions[crossing_task_id] = crossing_question
+
+    instrumentation_graph = build_measurement_control(900, random.Random(900))
+    instrumentation_source = next(
+        item for item in instrumentation_graph.components if item.tag == "PIC-905"
+    )
+    instrumentation_target = next(
+        item for item in instrumentation_graph.components if item.tag == "OUT-903"
+    )
+    instrumentation_arguments: dict[str, object] = {
+        "source_id": instrumentation_source.id,
+        "target_id": instrumentation_target.id,
+        "required_ids": [],
+        "excluded_ids": [],
+    }
+    instrumentation_result = evaluate_oracle(
+        instrumentation_graph,
+        "count_constrained_process_routes",
+        instrumentation_arguments,
+    )
+    instrumentation_family = oracle_family("count_constrained_process_routes")
+    assert instrumentation_family is not None
+    instrumentation_question = QuestionSpec(
+        family=instrumentation_family,
+        prompt=(
+            "How many directed process-piping routes connect PIC-905 to OUT-903? "
+            "Measurement and control signal lines are not process pipes."
+        ),
+        answer=instrumentation_result.answer,
+        answer_type=AnswerType.INTEGER,
+        accepted_answers=(instrumentation_result.answer,),
+        solution=(
+            "The controller connects by a control signal; no process-piping route starts there."
+        ),
+        program="count_constrained_process_routes",
+        arguments=instrumentation_arguments,
+        component_ids=(instrumentation_source.id, instrumentation_target.id),
+        difficulty={"hops": 2, "relevant_branches": 0, "crossings": 0},
+    )
+    instrumentation_task_id = "candidate-signal-as-process"
+    tasks.append(
+        DiagnosticTask(
+            instrumentation_task_id,
+            instrumentation_graph,
+            instrumentation_question.program,
+            instrumentation_question.arguments,
+            graph_family_id=instrumentation_graph.id,
+        )
+    )
+    questions[instrumentation_task_id] = instrumentation_question
     return tasks, questions
 
 

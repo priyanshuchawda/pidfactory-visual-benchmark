@@ -206,11 +206,11 @@
       "kind": "process_pipe",
       "service": "process",
       "source": {
-        "id": "JI003T",
+        "id": "JI003S",
         "kind": "junction"
       },
       "target": {
-        "id": "JI003S",
+        "id": "JI003T",
         "kind": "junction"
       }
     },
@@ -304,11 +304,11 @@
       "kind": "process_pipe",
       "service": "process",
       "source": {
-        "id": "JI005T",
+        "id": "JI005S",
         "kind": "junction"
       },
       "target": {
-        "id": "JI005S",
+        "id": "JI005T",
         "kind": "junction"
       }
     },

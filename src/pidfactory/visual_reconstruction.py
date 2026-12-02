@@ -206,16 +206,25 @@ def _classify_group(group: ET.Element) -> _CandidateNode | None:
     circles = [shape for shape in group if _tag(shape) == "circle"]
     polygons = [shape for shape in group if _tag(shape) == "polygon"]
     rectangles = [shape for shape in group if _tag(shape) == "rect"]
+    lines = [shape for shape in group if _tag(shape) == "line"]
     has_large_circle = any(_number(shape, "r") >= 20 for shape in circles)
     triangle_sizes = [len(_points(shape.attrib.get("points"))) for shape in polygons]
     if has_large_circle and 3 in triangle_sizes:
         visual_kind = "pump_symbol"
+    elif triangle_sizes.count(3) >= 2:
+        visual_kind = "valve_symbol"
     elif rectangles and circles:
         visual_kind = "exchanger_symbol"
     elif rectangles:
         visual_kind = "vessel_symbol"
-    elif len(polygons) >= 2 and triangle_sizes.count(3) >= 2:
-        visual_kind = "valve_symbol"
+    elif 6 in triangle_sizes:
+        visual_kind = "controller_symbol"
+    elif (
+        len(circles) == 1
+        and 15 <= _number(circles[0], "r") <= 25
+        and any(shape.attrib.get("data-role") == "glyph-detail" for shape in lines)
+    ):
+        visual_kind = "transmitter_symbol"
     else:
         return None
     port_y = center[1]
