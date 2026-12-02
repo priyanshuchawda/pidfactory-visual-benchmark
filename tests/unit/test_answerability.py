@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from io import BytesIO
 
+import pytest
 from PIL import Image, ImageDraw
 
 from pidfactory.answerability import (
     AnswerabilityStatus,
     assess_family_answerability,
+    assess_response_table_answerability,
     edge_pixel_mask,
     mask_png_region,
+    minimal_sufficient_evidence,
     visible_pixels_equal,
 )
 from pidfactory.domain.interventions import (
@@ -97,6 +100,103 @@ def test_answerability_rejects_incomplete_or_overlapping_evidence_partition() ->
         assert "both observed and hidden" in str(exc)
     else:
         raise AssertionError("overlapping evidence partition was accepted")
+
+
+def test_structured_response_table_supports_exact_answerability() -> None:
+    responses = {
+        (False, False): ["P-1", "V-2"],
+        (False, True): ["P-1", "V-2"],
+        (True, False): ["P-3"],
+        (True, True): ["P-3"],
+    }
+    determinate = assess_response_table_answerability(
+        responses,
+        variable_names=("A", "B"),
+        observed={"A": False},
+        hidden_variables=("B",),
+    )
+    uncertain = assess_response_table_answerability(
+        responses,
+        variable_names=("A", "B"),
+        observed={},
+        hidden_variables=("A", "B"),
+    )
+
+    assert determinate.status is AnswerabilityStatus.DETERMINATE
+    assert determinate.answer == ["P-1", "V-2"]
+    assert uncertain.status is AnswerabilityStatus.UNDERDETERMINED
+    assert uncertain.witness_answers is not None
+    assert uncertain.witness_answers[0].answer != uncertain.witness_answers[1].answer
+
+
+def test_structured_response_comparison_preserves_json_types() -> None:
+    responses = {(False,): False, (True,): 1}
+    assessment = assess_response_table_answerability(
+        responses,
+        variable_names=("A",),
+        observed={},
+        hidden_variables=("A",),
+    )
+
+    assert assessment.status is AnswerabilityStatus.UNDERDETERMINED
+    assert assessment.witness_answers is not None
+    assert type(assessment.witness_answers[0].answer) is bool
+    assert type(assessment.witness_answers[1].answer) is int
+
+
+def test_minimal_sufficient_evidence_is_context_specific() -> None:
+    family = _family()
+    answer_by_state = {variant.state: variant.expected_answer for variant in family.variants}
+    names = family.variable_names
+
+    cases = (
+        ((False, False, False), ({"A": False}, {"B": False, "C": False})),
+        ((True, False, True), ({"A": True, "C": True},)),
+        ((True, False, False), ({"B": False, "C": False},)),
+        ((True, True, False), ({"A": True, "B": True},)),
+    )
+    for state, expected in cases:
+        certificate = minimal_sufficient_evidence(
+            answer_by_state,
+            variable_names=names,
+            actual_state=state,
+        )
+        assert certificate.minimal_subsets == expected
+        assert certificate.examined_subsets == 1 << len(names)
+
+
+def test_answerability_rejects_incomplete_invalid_and_non_json_tables() -> None:
+    valid = {(False,): "no", (True,): "yes"}
+    with pytest.raises(ValueError, match="every binary state"):
+        assess_response_table_answerability(
+            {(False,): "no"},
+            variable_names=("A",),
+            observed={},
+            hidden_variables=("A",),
+        )
+    with pytest.raises(ValueError, match="finite JSON"):
+        assess_response_table_answerability(
+            {(False,): object(), (True,): "yes"},
+            variable_names=("A",),
+            observed={},
+            hidden_variables=("A",),
+        )
+    with pytest.raises(ValueError, match="unique"):
+        assess_response_table_answerability(
+            valid,
+            variable_names=("A",),
+            observed={},
+            hidden_variables=("A",),
+            allowed_states=((False,), (False,)),
+        )
+    with pytest.raises(ValueError, match="declared width"):
+        assess_response_table_answerability(
+            valid,
+            variable_names=("A",),
+            observed={},
+            hidden_variables=("A",),
+            allowed_states=((False, False),),
+        )
 
 
 def test_edge_mask_hides_route_pixels_and_checks_visible_equivalence() -> None:
