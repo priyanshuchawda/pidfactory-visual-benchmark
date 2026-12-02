@@ -48,12 +48,30 @@ def make_control_valve_tag_reassignment_pair(
         (item for item in graph.components if item.type is ComponentType.CONTROL_VALVE),
         key=lambda item: item.id,
     )
-    if len(valves) != 2:
-        raise ValueError("tag reassignment currently requires exactly two control valves")
-    if valves[0].tag == valves[1].tag:
-        raise ValueError("control-valve tags must be distinct")
+    answer_valve = next((item for item in valves if item.tag == question.answer), None)
+    if answer_valve is None:
+        raise ValueError("the oracle answer must identify a visible control-valve tag")
+    source_id = str(question.arguments.get("source_id", ""))
+    target_id = str(question.arguments.get("target_id", ""))
+    vessel_id = str(question.arguments.get("vessel_id", ""))
+    route_components = set()
+    from pidfactory.domain.graph import enumerate_process_paths
 
-    swapped_tags = {valves[0].id: valves[1].tag, valves[1].id: valves[0].tag}
+    required = set(question.arguments.get("required_ids", []))
+    excluded = set(question.arguments.get("excluded_ids", []))
+    for nodes, _edges in enumerate_process_paths(graph, source_id, target_id):
+        if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes:
+            route_components.update(nodes)
+    alternatives = [
+        item for item in valves if item.id != answer_valve.id and item.id in route_components
+    ]
+    if not alternatives:
+        raise ValueError("the selected route must contain a competing control-valve tag")
+    decoy_valve = alternatives[0]
+    swapped_tags = {
+        answer_valve.id: decoy_valve.tag,
+        decoy_valve.id: answer_valve.tag,
+    }
     swapped_components = tuple(
         component.model_copy(update={"tag": swapped_tags[component.id]})
         if component.id in swapped_tags
@@ -82,4 +100,4 @@ def make_control_valve_tag_reassignment_pair(
     second = TagReassignmentState(
         True, swapped_graph, swapped_question, result.answer, semantic_graph_hash(swapped_graph)
     )
-    return TagReassignmentPair(first, second, (valves[0].id, valves[1].id))
+    return TagReassignmentPair(first, second, (answer_valve.id, decoy_valve.id))

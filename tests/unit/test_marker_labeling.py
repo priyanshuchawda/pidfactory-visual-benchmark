@@ -131,7 +131,7 @@ def test_diagnostic_component_tags_are_independent_of_serial_position() -> None:
     assert set(graph.metadata["layout_hints"]) == set(component_ids)
 
 
-def test_diagnostic_tag_assignment_does_not_change_legacy_or_expanded_profiles() -> None:
+def test_central_tag_assignment_randomizes_every_generation_profile() -> None:
     legacy = compose_graph_detailed(
         PatternId.TRANSFER,
         seed=7301,
@@ -144,10 +144,14 @@ def test_diagnostic_tag_assignment_does_not_change_legacy_or_expanded_profiles()
         attempt_index=0,
         grammar_profile="expanded_v2",
     ).graph
+    for graph in (legacy, expanded):
+        suffixes = [int(component.tag.rsplit("-", maxsplit=1)[1]) for component in graph.components]
+        assert len(suffixes) == len(set(suffixes))
+        assert graph.metadata["tag_assignment_scheme"] == "type_prefix_random_suffix_all_profiles_v2"
+        assert graph.metadata["marker_label_scheme"] == "neutral_all_profiles_v2"
     assert [component.tag for component in expanded.components] == [
         component.tag for component in legacy.components
     ]
-    assert "tag_assignment_scheme" not in expanded.metadata
 
 
 def test_dense_instrument_label_fixture_passes_conservative_render_audit() -> None:

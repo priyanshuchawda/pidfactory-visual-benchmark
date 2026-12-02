@@ -63,6 +63,28 @@ class ReconstructedProcessGraph:
 
 
 @dataclass(frozen=True)
+class VisualTypedEdge:
+    """A typed relationship recovered from visible line appearance and roles."""
+
+    kind: str
+    source_label: str
+    target_label: str
+
+
+@dataclass(frozen=True)
+class ReconstructedTypedGraph:
+    """SVG-only reconstruction of the three supported visible relationship types."""
+
+    nodes: tuple[VisualNode, ...]
+    edges: tuple[VisualTypedEdge, ...]
+    issues: tuple[str, ...]
+
+    @property
+    def complete(self) -> bool:
+        return not self.issues
+
+
+@dataclass(frozen=True)
 class VisualGraphAudit:
     """Comparison of visible reconstruction and an optional executable question."""
 
@@ -208,10 +230,17 @@ def _classify_group(group: ET.Element) -> _CandidateNode | None:
     polygons = [shape for shape in group if _tag(shape) == "polygon"]
     rectangles = [shape for shape in group if _tag(shape) == "rect"]
     lines = [shape for shape in group if _tag(shape) == "line"]
+    has_control_actuator = any(
+        shape.attrib.get("fill", "").lower() == "#dbeafe"
+        and shape.attrib.get("stroke", "").lower() == "#2563eb"
+        for shape in rectangles
+    )
     has_large_circle = any(_number(shape, "r") >= 20 for shape in circles)
     triangle_sizes = [len(_points(shape.attrib.get("points"))) for shape in polygons]
     if has_large_circle and 3 in triangle_sizes:
         visual_kind = "pump_symbol"
+    elif has_control_actuator and triangle_sizes.count(3) >= 2:
+        visual_kind = "control_valve_symbol"
     elif triangle_sizes.count(3) >= 2:
         visual_kind = "valve_symbol"
     elif rectangles and circles:
@@ -229,7 +258,12 @@ def _classify_group(group: ET.Element) -> _CandidateNode | None:
     else:
         return None
     port_y = center[1]
-    ports = ((left, port_y), (right, port_y))
+    ports = (
+        (left, port_y),
+        (right, port_y),
+        (center[0], top),
+        (center[0], bottom),
+    )
     return _CandidateNode(visual_kind, center, bounds, ports)
 
 
@@ -546,6 +580,98 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
             "open crossing-marker annotations",
         ),
     )
+
+
+def reconstruct_svg_typed_graph(svg_text: str) -> ReconstructedTypedGraph:
+    """Recover process, measurement and control links from serialized SVG only.
+
+    The parser ignores element IDs, ``data-*`` metadata and graph certificates.
+    Relationship type comes from the public line color/style legend. Signal
+    direction is assigned only for the supported endpoint-role pairs:
+    transmitter→controller and controller→control valve. Measurement links are
+    represented as an association with canonical endpoint ordering.
+    """
+    process = reconstruct_process_graph(svg_text)
+    issues = list(process.issues)
+    try:
+        root = ET.fromstring(svg_text)
+    except ET.ParseError as error:
+        raise VisualReconstructionError(f"invalid SVG XML: {error}") from error
+
+    reconstructed: list[VisualTypedEdge] = [
+        VisualTypedEdge("process_pipe", edge.source_label, edge.target_label)
+        for edge in process.process_edges
+    ]
+    for index, element in enumerate(root):
+        if _tag(element) != "polyline":
+            continue
+        stroke = element.attrib.get("stroke", "").lower()
+        dash = element.attrib.get("stroke-dasharray", "").strip()
+        if stroke == "#15803d" and dash == "2 5":
+            kind = "measurement_link"
+        elif stroke == "#2563eb" and dash == "8 5":
+            kind = "control_signal"
+        elif stroke == "#111827" and not dash:
+            continue
+        else:
+            # Ignore non-relationship polylines (for example visual annotations)
+            # unless their color/dash resembles a supported relationship.
+            if stroke in {"#15803d", "#2563eb"} or dash:
+                issues.append(f"polyline {index} uses an unsupported relationship style")
+            continue
+        points = _points(element.attrib.get("points"))
+        if len(points) < 2:
+            issues.append(f"typed relationship polyline {index} has fewer than two points")
+            continue
+        start = _snap_endpoint(points[0], process.nodes, tolerance=34.0)
+        end = _snap_endpoint(points[-1], process.nodes, tolerance=34.0)
+        if start is None or end is None or start == end:
+            issues.append(f"typed relationship polyline {index} has unresolved visible endpoints")
+            continue
+        node_by_label = {node.label: node for node in process.nodes}
+        start_kind = node_by_label[start].visual_kind
+        end_kind = node_by_label[end].visual_kind
+        if kind == "measurement_link":
+            roles = {start_kind, end_kind}
+            if roles != {"vessel_symbol", "transmitter_symbol"}:
+                issues.append(
+                    f"measurement link {index} does not visibly join a vessel and transmitter"
+                )
+                continue
+            first, second = sorted((start, end))
+            reconstructed.append(VisualTypedEdge(kind, first, second))
+        elif (start_kind, end_kind) in {
+            ("transmitter_symbol", "controller_symbol"),
+            ("controller_symbol", "valve_symbol"),
+            ("controller_symbol", "control_valve_symbol"),
+        }:
+            reconstructed.append(VisualTypedEdge(kind, start, end))
+        else:
+            issues.append(
+                f"control signal {index} has unsupported endpoint roles: {start_kind}, {end_kind}"
+            )
+
+    return ReconstructedTypedGraph(
+        nodes=process.nodes,
+        edges=tuple(sorted(reconstructed, key=lambda edge: (edge.kind, edge.source_label, edge.target_label))),
+        issues=tuple(sorted(set(issues))),
+    )
+
+
+def audit_svg_typed_graph(graph: DiagramGraph, svg_text: str) -> tuple[ReconstructedTypedGraph, bool]:
+    """Compare SVG-only typed relationships against a graph after reconstruction."""
+    recovered = reconstruct_svg_typed_graph(svg_text)
+    labels = {component.id: component.tag for component in graph.components}
+    labels.update({junction.id: junction.tag for junction in graph.junctions})
+    expected: list[tuple[str, str, str]] = []
+    for connection in graph.connections:
+        source = labels[graph.endpoint_owner_id(connection.source)]
+        target = labels[graph.endpoint_owner_id(connection.target)]
+        if connection.kind is EdgeKind.MEASUREMENT_LINK:
+            source, target = sorted((source, target))
+        expected.append((connection.kind.value, source, target))
+    observed = [(edge.kind, edge.source_label, edge.target_label) for edge in recovered.edges]
+    return recovered, not recovered.issues and Counter(expected) == Counter(observed)
 
 
 def verify_png_raster_support(svg_text: str, png_bytes: bytes) -> PngRasterAudit:

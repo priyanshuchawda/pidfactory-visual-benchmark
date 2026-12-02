@@ -420,36 +420,38 @@ def build_measurement_control(base: int, _rng: random.Random) -> DiagramGraph:
 
 
 def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGraph:
-    """Build two process alternatives with separate typed instrument chains."""
-    inlet_tag, split_tag, merge_tag, outlet_tag = (
-        f"IN-{base}",
-        f"J-{base + 1}",
-        f"J-{base + 8}",
-        f"OUT-{base + 9}",
+    """Build route alternatives where signal tracing is required to name a valve.
+
+    Each branch has two control valves in series. The instrumented valve is the
+    downstream valve, so process topology alone leaves two candidates and a
+    nearest-valve heuristic selects the wrong one. Display tags are allocated
+    randomly from a shared per-diagram suffix pool, independently of topology.
+    """
+    branch_count = 2
+    valves_per_branch = rng.choice((2, 3))
+    suffixes = iter(rng.sample(range(1000, 10_000), 5 + branch_count * (3 + valves_per_branch)))
+
+    def tag(prefix: str) -> str:
+        return f"{prefix}-{next(suffixes)}"
+
+    inlet_tag, split_tag, merge_tag, outlet_tag = tag("IN"), tag("J"), tag("J"), tag("OUT")
+    pump_tag = tag("P")
+    vessel_tags = tuple(tag("V") for _ in range(branch_count))
+    valve_tags = tuple(
+        tuple(tag("CV") for _ in range(valves_per_branch)) for _ in range(branch_count)
     )
-    pump_tag = f"P-{base + 10}"
-    branch_a = (f"V-{base + 2}", f"CV-{base + 3}", f"PT-{base + 11}", f"PIC-{base + 13}")
-    branch_b = (f"V-{base + 4}", f"CV-{base + 5}", f"PT-{base + 12}", f"PIC-{base + 14}")
-    upper_tags, lower_tags = (branch_a, branch_b) if rng.randrange(2) == 0 else (branch_b, branch_a)
-    upper_vessel_tag, upper_valve_tag, upper_transmitter_tag, upper_controller_tag = upper_tags
-    lower_vessel_tag, lower_valve_tag, lower_transmitter_tag, lower_controller_tag = lower_tags
+    transmitter_tags = tuple(tag("PT") for _ in range(branch_count))
+    controller_tags = tuple(tag("PIC") for _ in range(branch_count))
+    branch_order = list(range(branch_count))
+    rng.shuffle(branch_order)
 
     inlet = _terminal(inlet_tag, outlet=False)
     outlet = _terminal(outlet_tag, outlet=True)
-    upper_vessel, lower_vessel = _vessel(upper_vessel_tag), _vessel(lower_vessel_tag)
-    upper_valve, lower_valve = (
-        _valve(upper_valve_tag, control=True),
-        _valve(lower_valve_tag, control=True),
-    )
+    vessels = tuple(_vessel(value) for value in vessel_tags)
+    valves = tuple(tuple(_valve(value, control=True) for value in row) for row in valve_tags)
     pump = _pump(pump_tag)
-    upper_transmitter, lower_transmitter = (
-        _transmitter(upper_transmitter_tag),
-        _transmitter(lower_transmitter_tag),
-    )
-    upper_controller, lower_controller = (
-        _controller(upper_controller_tag),
-        _controller(lower_controller_tag),
-    )
+    transmitters = tuple(_transmitter(value) for value in transmitter_tags)
+    controllers = tuple(_controller(value) for value in controller_tags)
     split_id, merge_id = _id(split_tag), _id(merge_tag)
     junctions = (
         Junction(id=split_id, tag=split_tag, kind="tee"),
@@ -457,86 +459,89 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
     )
     components = (
         inlet,
-        upper_vessel,
-        upper_valve,
-        lower_vessel,
-        lower_valve,
+        *vessels,
+        *(valve for branch_valves in valves for valve in branch_valves),
         pump,
         outlet,
-        upper_transmitter,
-        lower_transmitter,
-        upper_controller,
-        lower_controller,
+        *transmitters,
+        *controllers,
     )
-    upper_vessel_id, upper_valve_id = _id(upper_vessel_tag), _id(upper_valve_tag)
-    lower_vessel_id, lower_valve_id = _id(lower_vessel_tag), _id(lower_valve_tag)
-    upper_transmitter_id, lower_transmitter_id = (
-        _id(upper_transmitter_tag),
-        _id(lower_transmitter_tag),
-    )
-    upper_controller_id, lower_controller_id = (
-        _id(upper_controller_tag),
-        _id(lower_controller_tag),
-    )
-    connections = (
+
+    connections_list: list[Connection] = [
         _pipe(1, _port_endpoint(_id(inlet_tag), "out"), _junction_endpoint(split_id)),
-        _pipe(2, _junction_endpoint(split_id), _port_endpoint(upper_vessel_id, "in")),
-        _pipe(3, _port_endpoint(upper_vessel_id, "out"), _port_endpoint(upper_valve_id, "in")),
-        _pipe(4, _port_endpoint(upper_valve_id, "out"), _junction_endpoint(merge_id)),
-        _pipe(5, _junction_endpoint(split_id), _port_endpoint(lower_vessel_id, "in")),
-        _pipe(6, _port_endpoint(lower_vessel_id, "out"), _port_endpoint(lower_valve_id, "in")),
-        _pipe(7, _port_endpoint(lower_valve_id, "out"), _junction_endpoint(merge_id)),
-        _pipe(8, _junction_endpoint(merge_id), _port_endpoint(_id(pump_tag), "suction")),
-        _pipe(9, _port_endpoint(_id(pump_tag), "discharge"), _port_endpoint(_id(outlet_tag), "in")),
-        _link(
-            1, _port_endpoint(upper_vessel_id, "meas"), _port_endpoint(upper_transmitter_id, "meas")
-        ),
-        _link(
-            2, _port_endpoint(lower_vessel_id, "meas"), _port_endpoint(lower_transmitter_id, "meas")
-        ),
-        _signal(
-            1,
-            _port_endpoint(upper_transmitter_id, "out"),
-            _port_endpoint(upper_controller_id, "in"),
-        ),
-        _signal(
-            2, _port_endpoint(lower_controller_id, "out"), _port_endpoint(lower_valve_id, "signal")
-        ),
-        _signal(
-            3,
-            _port_endpoint(lower_transmitter_id, "out"),
-            _port_endpoint(lower_controller_id, "in"),
-        ),
-        _signal(
-            4, _port_endpoint(upper_controller_id, "out"), _port_endpoint(upper_valve_id, "signal")
-        ),
+    ]
+    for index, branch_index in enumerate(branch_order):
+        vessel_id = _id(vessel_tags[branch_index])
+        transmitter_id = _id(transmitter_tags[branch_index])
+        second_valve_id = _id(valve_tags[branch_index][-1])
+        branch_start = _junction_endpoint(split_id)
+        branch_end = _junction_endpoint(merge_id)
+        pipe_id = len([edge for edge in connections_list if edge.kind is EdgeKind.PROCESS_PIPE]) + 1
+        connections_list.append(_pipe(pipe_id, branch_start, _port_endpoint(vessel_id, "in")))
+        previous_id = vessel_id
+        for valve_tag in valve_tags[branch_index]:
+            valve_id = _id(valve_tag)
+            pipe_id += 1
+            connections_list.append(
+                _pipe(pipe_id, _port_endpoint(previous_id, "out"), _port_endpoint(valve_id, "in"))
+            )
+            previous_id = valve_id
+        pipe_id += 1
+        connections_list.append(_pipe(pipe_id, _port_endpoint(previous_id, "out"), branch_end))
+        controller_id = _id(controller_tags[branch_index])
+        connections_list.extend(
+            (
+                _link(index + 1, _port_endpoint(vessel_id, "meas"), _port_endpoint(transmitter_id, "meas")),
+                _signal(index * 2 + 1, _port_endpoint(transmitter_id, "out"), _port_endpoint(controller_id, "in")),
+                # The second valve is the instrumented valve; the first is a
+                # same-route decoy for process-only and proximity strategies.
+                _signal(index * 2 + 2, _port_endpoint(controller_id, "out"), _port_endpoint(second_valve_id, "signal")),
+            )
+        )
+    pipe_tail = len([edge for edge in connections_list if edge.kind is EdgeKind.PROCESS_PIPE]) + 1
+    connections_list.extend(
+        (
+            _pipe(pipe_tail, _junction_endpoint(merge_id), _port_endpoint(_id(pump_tag), "suction")),
+            _pipe(pipe_tail + 1, _port_endpoint(_id(pump_tag), "discharge"), _port_endpoint(_id(outlet_tag), "in")),
+        )
     )
+    connections = tuple(connections_list)
+    lane_top = 285.0
+    lane_step = 290.0
+    hints: dict[str, tuple[float, float]] = {
+        _id(inlet_tag): (90, 430),
+        split_id: (320, 430),
+        merge_id: (1400, 430),
+        _id(pump_tag): (1580, 430),
+        _id(outlet_tag): (1840, 430),
+    }
+    for lane, branch_index in enumerate(branch_order):
+        y = lane_top + lane * lane_step
+        instrument_y = 125.0 if lane == 0 else 735.0
+        valve_x_positions = [680.0 + index * 240.0 for index in range(valves_per_branch)]
+        hints.update(
+            {
+                _id(vessel_tags[branch_index]): (500, y),
+                **{
+                    _id(valve_tag): (valve_x_positions[valve_index], y)
+                    for valve_index, valve_tag in enumerate(valve_tags[branch_index])
+                },
+                _id(transmitter_tags[branch_index]): (500, instrument_y),
+                _id(controller_tags[branch_index]): (valve_x_positions[-1], instrument_y),
+            }
+        )
     return _finish(
         pattern=PatternId.COMPETING_INSTRUMENTATION,
         base=base,
         components=components,
         junctions=junctions,
         connections=connections,
-        hints={
-            _id(inlet_tag): (90, 430),
-            split_id: (320, 430),
-            upper_vessel_id: (500, 285),
-            upper_valve_id: (770, 285),
-            lower_vessel_id: (500, 575),
-            lower_valve_id: (770, 575),
-            merge_id: (1030, 430),
-            _id(pump_tag): (1220, 430),
-            _id(outlet_tag): (1470, 430),
-            upper_transmitter_id: (500, 125),
-            upper_controller_id: (770, 125),
-            lower_transmitter_id: (500, 735),
-            lower_controller_id: (770, 735),
-        },
+        hints=hints,
         assumptions=(
-            "Two directed process alternatives contain separate measured vessels and control valves.",
+            f"Two directed process alternatives contain separate measured vessels and {valves_per_branch} control valves each.",
             "Measurement links are green dotted signal associations, not process pipes.",
             "Blue dashed control signals connect transmitters through controllers to control valves.",
-            "Each process branch has a separate depicted measurement and control chain.",
+            "Each process branch has a separate depicted measurement and control chain attached to its downstream valve.",
             "This is a symbolic diagram relationship, not a claim about controller behavior or plant operation.",
         ),
     )

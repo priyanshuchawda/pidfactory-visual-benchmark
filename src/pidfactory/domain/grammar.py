@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pidfactory.canonical import canonical_hash
+from pidfactory.domain.graph import semantic_graph_hash
 from pidfactory.domain.patterns import (
     BUILDERS,
     DIAGNOSTIC_PATTERNS,
@@ -54,7 +55,7 @@ def _neutralize_base_markers(graph: DiagramGraph, seed: int) -> DiagramGraph:
             suffix = 1000 + ((suffix - 999) % 9000)
         used.add(suffix)
         assigned[marker_id] = f"M-{suffix}"
-    metadata = {**graph.metadata, "marker_label_scheme": "diagnostic_neutral_v1"}
+    metadata = {**graph.metadata, "marker_label_scheme": "neutral_all_profiles_v2"}
     if isinstance(crossings, list):
         metadata["crossing_ids"] = [
             assigned.get(value, value) if isinstance(value, str) else value for value in crossings
@@ -70,15 +71,14 @@ def _neutralize_base_markers(graph: DiagramGraph, seed: int) -> DiagramGraph:
     )
 
 
-def _randomize_diagnostic_component_tags(
+def _randomize_component_tags(
     graph: DiagramGraph, *, seed: int, attempt_index: int
 ) -> DiagramGraph:
     """Assign type-preserving tag numbers independently of graph position.
 
-    Diagnostic tags are visible evidence, so sequential builder suffixes must
-    not encode route order or path length. Component IDs and port references
-    are rebuilt from the randomized tags before rewrite provenance is created.
-    The legacy and expanded profiles retain their historical identifiers.
+    Display tags are visible evidence, so builder suffixes must not encode
+    route order or path length in any newly generated profile. Component IDs
+    and port references are rebuilt before rewrite provenance is created.
     """
     rng = stage_rng(seed, attempt_index, "diagnostic_tag_assignment")
     suffixes = iter(rng.sample(range(1000, 10_000), len(graph.components)))
@@ -151,7 +151,7 @@ def _randomize_diagnostic_component_tags(
                     if isinstance(role, str) and isinstance(component_id, str)
                 },
             }
-    metadata["tag_assignment_scheme"] = "diagnostic_type_prefix_random_suffix_v1"
+    metadata["tag_assignment_scheme"] = "type_prefix_random_suffix_all_profiles_v2"
     return graph.model_copy(
         update={"components": components, "connections": connections, "metadata": metadata}
     ).with_computed_occupancy()
@@ -200,11 +200,11 @@ def compose_graph_detailed(
     base = base.model_copy(
         update={"metadata": {**base.metadata, "grammar_profile": grammar_profile}}
     )
-    if grammar_profile == "diagnostic_v3":
-        base = _randomize_diagnostic_component_tags(
-            base, seed=seed, attempt_index=attempt_index
-        )
-        base = _neutralize_base_markers(base, seed)
+    # Apply identity normalization on the common generation path. Historical
+    # artifacts remain immutable; all newly generated profiles receive the
+    # same protection against suffix arithmetic and marker-class shortcuts.
+    base = _randomize_component_tags(base, seed=seed, attempt_index=attempt_index)
+    base = _neutralize_base_markers(base, seed)
     if rewrite_steps <= 0:
         unchanged = base.model_copy(
             update={
@@ -225,12 +225,21 @@ def compose_graph_detailed(
         max_components=max_components,
         operators=operators,
     )
-    expanded_graph = composed.graph.model_copy(
-        update={"metadata": {**composed.graph.metadata, "grammar_profile": grammar_profile}}
-    )
+    expanded_graph = _neutralize_base_markers(composed.graph, seed)
+    rewrite_history = list(composed.rewrite_history)
+    if rewrite_history:
+        rewrite_history[-1] = rewrite_history[-1].model_copy(
+            update={"destination_graph_hash": semantic_graph_hash(expanded_graph)}
+        )
+    metadata = {
+        **expanded_graph.metadata,
+        "grammar_profile": grammar_profile,
+        "rewrite_history": [record.model_dump(mode="json") for record in rewrite_history],
+    }
+    expanded_graph = expanded_graph.model_copy(update={"metadata": metadata})
     return ComposedGraph(
         graph=expanded_graph,
-        rewrite_history=composed.rewrite_history,
+        rewrite_history=tuple(rewrite_history),
         rejected_attempts=composed.rejected_attempts,
     )
 

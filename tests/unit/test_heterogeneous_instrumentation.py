@@ -1,26 +1,31 @@
 from __future__ import annotations
 
 import random
+from xml.etree import ElementTree as ET
 
 from pidfactory.domain.graph import enumerate_process_paths
 from pidfactory.domain.heterogeneous_interventions import (
     make_control_valve_tag_reassignment_pair,
 )
+from pidfactory.domain.instrumentation_contract import instrumentation_evidence_contract
 from pidfactory.domain.patterns import build_competing_instrumentation
 from pidfactory.domain.schema import ComponentType, QuestionFamily
 from pidfactory.oracle import AnswerType, generate_question
 from pidfactory.oracle_registry import evaluate_oracle
+from pidfactory.pipeline import render_graph
 from pidfactory.validate import validate_graph, validate_oracle
+from pidfactory.visual_reconstruction import audit_svg_typed_graph
 
 
 def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
     graph = build_competing_instrumentation(900, random.Random(0))
 
     assert validate_graph(graph).ok
-    assert len([c for c in graph.components if c.type is ComponentType.VESSEL]) == 2
-    assert len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER]) == 2
-    assert len([c for c in graph.components if c.type is ComponentType.CONTROLLER]) == 2
-    assert len([c for c in graph.components if c.type is ComponentType.CONTROL_VALVE]) == 2
+    branch_count = len([c for c in graph.components if c.type is ComponentType.VESSEL])
+    assert branch_count in {2, 3}
+    assert len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER]) == branch_count
+    assert len([c for c in graph.components if c.type is ComponentType.CONTROLLER]) == branch_count
+    assert len([c for c in graph.components if c.type is ComponentType.CONTROL_VALVE]) in {4, 6}
 
     source = next(c for c in graph.components if c.type is ComponentType.INLET)
     target = next(c for c in graph.components if c.type is ComponentType.OUTLET)
@@ -42,10 +47,60 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     assert question.program == "route_instrument_control_valve"
     assert question.answer_type is AnswerType.TAG
     assert len(question.arguments["required_ids"]) == 1
-    assert len(question.arguments["excluded_ids"]) == 1
+    assert len(question.arguments["excluded_ids"]) == len(
+        [component for component in graph.components if component.type is ComponentType.VESSEL]
+    ) - 1
     assert evaluate_oracle(graph, question.program, question.arguments).answer == question.answer
     assert validate_oracle(graph, question).ok
     assert len(question.edge_ids) >= 5
+    contract = instrumentation_evidence_contract(graph, question.arguments)
+    assert contract["accepted"]
+    assert contract["process_only_is_ambiguous"]
+    assert contract["nearest_disagrees"]
+    assert contract["tag_arithmetic_disagrees"]
+
+
+def test_typed_svg_reconstruction_recovers_instrument_links_without_graph_metadata() -> None:
+    graph = build_competing_instrumentation(1350, random.Random(3))
+    artifacts = render_graph(
+        graph,
+        svg_width=2200,
+        svg_height=1300,
+        font_size=18,
+        png_width=1600,
+        png_height=950,
+    )
+    recovered, matches = audit_svg_typed_graph(graph, artifacts.svg_text)
+
+    assert recovered.complete, recovered.issues
+    assert matches
+    branch_count = len([component for component in graph.components if component.type is ComponentType.VESSEL])
+    assert sum(edge.kind == "measurement_link" for edge in recovered.edges) == branch_count
+    assert sum(edge.kind == "control_signal" for edge in recovered.edges) == branch_count * 2
+
+
+def test_typed_svg_audit_rejects_removed_control_signal() -> None:
+    graph = build_competing_instrumentation(1450, random.Random(8))
+    artifacts = render_graph(
+        graph,
+        svg_width=2700,
+        svg_height=2100,
+        font_size=18,
+        png_width=1800,
+        png_height=1400,
+    )
+    root = ET.fromstring(artifacts.svg_text)
+    signal = next(
+        element
+        for element in root
+        if element.tag.rsplit("}", 1)[-1] == "polyline"
+        and element.attrib.get("stroke") == "#2563eb"
+    )
+    root.remove(signal)
+    recovered, matches = audit_svg_typed_graph(graph, ET.tostring(root, encoding="unicode"))
+
+    assert recovered.complete
+    assert not matches
 
 
 def test_branch_position_is_randomized_independently_of_tag_order() -> None:

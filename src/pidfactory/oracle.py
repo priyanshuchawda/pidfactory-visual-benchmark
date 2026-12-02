@@ -1028,6 +1028,7 @@ def make_route_instrument_control_valve(
     graph: DiagramGraph, rng: random.Random
 ) -> QuestionSpec | None:
     """Ask for the control valve reached from a vessel on a constrained route."""
+    from pidfactory.domain.instrumentation_contract import instrumentation_evidence_contract
     from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
 
     sources = _components_of(graph, ComponentType.INLET)
@@ -1050,6 +1051,9 @@ def make_route_instrument_control_valve(
             result = evaluate_oracle(graph, "route_instrument_control_valve", arguments)
         except OracleArgumentError:
             continue
+        contract = instrumentation_evidence_contract(graph, arguments)
+        if not contract["accepted"]:
+            continue
         candidates.append((vessel, sources[0], excluded, (arguments, result)))
     if not candidates:
         return None
@@ -1068,8 +1072,10 @@ def make_route_instrument_control_valve(
         answer=result.answer,
         answer_type=AnswerType.TAG,
         solution=(
-            f"The measurement line associates {vessel.tag} with its transmitter; the "
-            "signal lines continue through a controller to the depicted control valve."
+            f"The route contains multiple control valves, so process location alone leaves "
+            f"more than one candidate. The measurement line associates {vessel.tag} with its "
+            "transmitter; follow the typed signal links through the controller to identify "
+            "the associated valve."
         ),
         program="route_instrument_control_valve",
         arguments=arguments,
