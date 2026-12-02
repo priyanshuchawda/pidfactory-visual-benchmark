@@ -26,3 +26,13 @@ def test_randomized_multiple_choice_contract_uses_request_mapping() -> None:
     assert _strict_answer("B", "randomized_multiple_choice", choices) is True
     assert _strict_answer("A", "randomized_multiple_choice", choices) is False
     assert _strict_answer("YES", "randomized_multiple_choice", choices) is None
+
+
+def test_multiple_choice_semantics_recovers_only_matching_label_and_option() -> None:
+    choices = {"A": "YES", "B": "NO"}
+
+    assert _strict_answer("A. YES", "randomized_multiple_choice", choices) is None
+    assert _semantic_answer("A. YES", "randomized_multiple_choice", choices) is True
+    assert _semantic_answer("B: NO", "randomized_multiple_choice", choices) is False
+    assert _semantic_answer("A. NO", "randomized_multiple_choice", choices) is None
+    assert _semantic_answer("The answer is A. YES", "randomized_multiple_choice", choices) is None

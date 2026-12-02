@@ -86,6 +86,15 @@ def _semantic_answer(raw: str, response_format: str, choices: dict[str, str] | N
     if strict is not None:
         return strict
     text = raw.strip()
+    if response_format == "randomized_multiple_choice" and choices is not None:
+        match = re.fullmatch(r"([AB])(?:[.):\s-]+(YES|NO))?", text, flags=re.IGNORECASE)
+        if match:
+            option = match.group(1).upper()
+            mapped = choices[option].strip().upper()
+            stated = match.group(2)
+            if stated is None or stated.upper() == mapped:
+                return mapped == "YES"
+            return None
     if text.casefold() in {"yes", "no"}:
         return text.casefold() == "yes"
     try:

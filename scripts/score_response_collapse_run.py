@@ -91,14 +91,10 @@ def score_run(
 
     representations = list(dict.fromkeys(row["evidence_representation"] for row in requests))
     levels = list(dict.fromkeys(row["level"] for row in requests))
-    by_representation: dict[str, Any] = {}
-    by_level: dict[str, Any] = {}
-    for representation in representations:
-        group = [row for row in scored if row["evidence_representation"] == representation]
-        answered = sum(row["semantic_answer"] is not None for row in group)
-        by_representation[representation] = {
+    def metrics(group: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
             "semantic_correct": sum(row["semantic_correct_local_score_only"] for row in group),
-            "semantic_answered": answered,
+            "semantic_answered": sum(row["semantic_answer"] is not None for row in group),
             "assigned": len(group),
             "semantic_accuracy": (
                 sum(row["semantic_correct_local_score_only"] for row in group) / len(group)
@@ -113,11 +109,34 @@ def score_run(
                 else None
             ),
             "invalid_responses": sum(row["status"] == "invalid_response" for row in group),
-            "runtime_errors": sum(row["status"] in {"request_error", "infrastructure_error"} for row in group),
+            "runtime_errors": sum(
+                row["status"] in {"request_error", "infrastructure_error"} for row in group
+            ),
             "semantic_response_distribution": dict(
                 sorted(Counter(str(row["semantic_answer"]) for row in group).items())
             ),
         }
+
+    response_formats = list(dict.fromkeys(row["response_format"] for row in requests))
+    by_representation: dict[str, Any] = {}
+    by_response_format: dict[str, Any] = {}
+    by_representation_and_format: dict[str, Any] = {}
+    by_level: dict[str, Any] = {}
+    for representation in representations:
+        group = [row for row in scored if row["evidence_representation"] == representation]
+        by_representation[representation] = metrics(group)
+        by_representation_and_format[representation] = {}
+        for response_format in response_formats:
+            matched = [
+                row
+                for row in group
+                if row["response_format"] == response_format
+            ]
+            by_representation_and_format[representation][response_format] = metrics(matched)
+    for response_format in response_formats:
+        by_response_format[response_format] = metrics(
+            [row for row in scored if row["response_format"] == response_format]
+        )
     for level in levels:
         by_level[level] = {}
         for representation in representations:
@@ -137,7 +156,12 @@ def score_run(
     task_results = []
     for task_id in dict.fromkeys(row["task_id"] for row in requests):
         group = [row for row in scored if row["task_id"] == task_id]
-        predictions = {row["evidence_representation"]: row["semantic_answer"] for row in group}
+        predictions = {
+            f"{row['evidence_representation']}:{row['response_format']}": row[
+                "semantic_answer"
+            ]
+            for row in group
+        }
         expected_task_rows = [row for row in requests if row["task_id"] == task_id]
         question = expected_task_rows[0]["question"]
         image = next((row.get("image") for row in expected_task_rows if row.get("image")), None)
@@ -149,10 +173,31 @@ def score_run(
                 "image": image,
                 "reference_answer": task_answers[task_id],
                 "semantic_predictions": predictions,
-                "all_representations_agree": (
-                    len(predictions) == len(representations)
+                "all_conditions_agree": (
+                    len(predictions) == len(representations) * len(response_formats)
                     and all(value is not None for value in predictions.values())
                     and len(set(predictions.values())) == 1
+                ),
+                "all_representations_agree": (
+                    all(
+                        len(
+                            [
+                                row
+                                for row in group
+                                if row["response_format"] == response_format
+                            ]
+                        )
+                        == len(representations)
+                        and len(
+                            {
+                                row["semantic_answer"]
+                                for row in group
+                                if row["response_format"] == response_format
+                            }
+                        )
+                        == 1
+                        for response_format in response_formats
+                    )
                 ),
                 "all_representations_correct": all(
                     row["semantic_correct_local_score_only"] for row in group
@@ -167,6 +212,7 @@ def score_run(
         "unique_task_count": len(task_results),
         "levels": levels,
         "evidence_representations": representations,
+        "response_formats": response_formats,
         "overall": {
             "semantic_correct": sum(row["semantic_correct_local_score_only"] for row in scored),
             "semantic_answered": sum(row["semantic_answer"] is not None for row in scored),
@@ -175,8 +221,13 @@ def score_run(
         },
         "status_counts": dict(Counter(row["status"] for row in scored)),
         "by_representation": by_representation,
+        "by_response_format": by_response_format,
+        "by_representation_and_response_format": by_representation_and_format,
         "by_level": by_level,
-        "tasks_all_representations_agree": sum(row["all_representations_agree"] for row in task_results),
+        "tasks_all_representations_agree": sum(
+            row["all_representations_agree"] for row in task_results
+        ),
+        "tasks_all_conditions_agree": sum(row["all_conditions_agree"] for row in task_results),
         "tasks_all_representations_correct": sum(row["all_representations_correct"] for row in task_results),
         "task_results": task_results,
         "failure_cases": [
@@ -216,16 +267,32 @@ def main() -> None:
     )
     import matplotlib.pyplot as plt
 
-    representations = summary["evidence_representations"]
-    strict_values = [summary["by_representation"][name]["strict_accuracy"] for name in representations]
-    semantic_values = [
-        summary["by_representation"][name]["semantic_accuracy"] for name in representations
+    conditions = [
+        (representation, response_format)
+        for representation in summary["evidence_representations"]
+        for response_format in summary["response_formats"]
+        if summary["by_representation_and_response_format"][representation][response_format][
+            "assigned"
+        ]
     ]
-    positions = list(range(len(representations)))
-    figure, axis = plt.subplots(figsize=(10, 5.5))
+    labels = [f"{representation}\n{response_format}" for representation, response_format in conditions]
+    strict_values = [
+        summary["by_representation_and_response_format"][representation][response_format][
+            "strict_accuracy"
+        ]
+        for representation, response_format in conditions
+    ]
+    semantic_values = [
+        summary["by_representation_and_response_format"][representation][response_format][
+            "semantic_accuracy"
+        ]
+        for representation, response_format in conditions
+    ]
+    positions = list(range(len(conditions)))
+    figure, axis = plt.subplots(figsize=(11, max(5.5, len(conditions) * 0.8)))
     axis.barh([p + 0.18 for p in positions], strict_values, height=0.34, label="Strict")
     axis.barh([p - 0.18 for p in positions], semantic_values, height=0.34, label="Semantic")
-    axis.set_yticks(positions, labels=representations)
+    axis.set_yticks(positions, labels=labels)
     axis.set_xlim(0, 1)
     axis.set_xlabel("Accuracy (assigned requests)")
     axis.set_title(f"Qwen3-VL-2B response-collapse probe (n={len(scored)})")
