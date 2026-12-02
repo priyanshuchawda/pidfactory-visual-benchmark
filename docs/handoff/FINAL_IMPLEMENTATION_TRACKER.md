@@ -26,9 +26,13 @@ contains each completed change. Historical evaluation outputs remain immutable.
   (run [46972754841](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46972754841)).
 - [x] GitHub Actions passed on `eee422796aec31f3717ec87e6e18304664648f92`
   (run [46977573399](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46977573399)).
+- [x] GitHub Actions passed on `e67f8d11cbd48d4da0b5fbad70fda6a1a11c6030`
+  (run [46984868875](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46984868875)).
 - [x] Current working-tree changes pass the full local suite: 361 passed in
-  368.83s, including the formerly slow family-quota test (121.64s). The exact
-  implementation is awaiting its source commit and remote CI run.
+  368.83s, including the formerly slow family-quota test (121.64s), at code
+  commit `cfe2b085bb9ce1487e773fe9a76b4113687846fe` plus evidence/documentation
+  changes. Shortcut-screen follow-up: 20 focused tests passed in 224.26s; CI for
+  that follow-up is pending.
 - [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
   passes the six built-in patterns.
 - [x] Reproduced and profiled the balanced family-quota integration test; it
@@ -80,6 +84,10 @@ contains each completed change. Historical evaluation outputs remain immutable.
 - [x] First/middle/last baselines each score 4/12; nearest valve scores 4/12;
   vessel-suffix-plus-one scores 0/12. Process-only outputs are ambiguous in all
   12 states. These are executable heuristics, not model results.
+- [x] Shortcut-screen v2 reports exact-question-only accuracy and audits that
+  layout-invariant/topology-counterfactual pairs preserve identical wording;
+  layout-invariant pairs must preserve the reference answer. Integrated into
+  the existing CLI, family-quota acceptance check and report pipeline.
 - [ ] Integrate text, visual and packaging shortcut baselines into dataset
   acceptance, including held-out family splits.
 - [ ] Add positive/negative matched families for crossings, signal assignment,

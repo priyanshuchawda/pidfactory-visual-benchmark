@@ -24,6 +24,8 @@ def _task(
     family: str = "count",
     visual: bool = True,
     graph_hash: str | None = None,
+    pair_id: str | None = None,
+    pair_type: str | None = None,
 ) -> BenchmarkTask:
     return BenchmarkTask(
         task_id=task_id,
@@ -37,6 +39,8 @@ def _task(
         question_family=family,
         visual_evidence={"required_regions": [{"x": 0, "y": 0}]} if visual else {},
         provenance={"graph_hash": graph_hash or "abcdef1234567890"},
+        pair_id=pair_id,
+        pair_type=pair_type,
     )
 
 
@@ -121,6 +125,56 @@ def test_trivial_majority_baseline_is_flagged() -> None:
     result = screen_shortcuts(tasks)
     assert result["majority_baseline"]["count"]["majority_fraction"] == 1.0
     assert "trivial_majority_answer" in result["flags_by_code"]
+
+
+def test_identical_question_counterfactuals_bound_question_only_accuracy() -> None:
+    tasks = [
+        _task(
+            "task-yes",
+            "Can A reach C following the arrows?",
+            True,
+            family="reachability",
+            pair_id="pair-1",
+            pair_type="topology_counterfactual",
+        ),
+        _task(
+            "task-no",
+            "Can A reach C following the arrows?",
+            False,
+            family="reachability",
+            pair_id="pair-1",
+            pair_type="topology_counterfactual",
+        ),
+    ]
+    result = screen_shortcuts(tasks)
+    assert result["ok"] is True
+    assert result["exact_question_only_baseline"]["accuracy"] == 0.5
+    assert result["exact_question_only_baseline"]["answer_conflict_groups"] == 1
+    assert result["matched_family_contracts"][0]["identical_question"] is True
+
+
+def test_counterfactual_question_change_is_flagged() -> None:
+    tasks = [
+        _task(
+            "task-yes",
+            "Can A reach C following the arrows?",
+            True,
+            family="reachability",
+            pair_id="pair-1",
+            pair_type="topology_counterfactual",
+        ),
+        _task(
+            "task-no",
+            "Can B reach C following the arrows?",
+            False,
+            family="reachability",
+            pair_id="pair-1",
+            pair_type="topology_counterfactual",
+        ),
+    ]
+    result = screen_shortcuts(tasks)
+    assert result["ok"] is False
+    assert result["flags_by_code"]["matched_question_not_preserved"] == 1
 
 
 def test_difficulty_uses_structure_not_layout() -> None:
