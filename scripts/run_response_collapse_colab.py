@@ -35,9 +35,21 @@ def _sha(data: bytes) -> str:
 def _install_runtime() -> None:
     import importlib.util
     import subprocess
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        installed_transformers = version("transformers")
+    except PackageNotFoundError:
+        installed_transformers = None
+    try:
+        installed_accelerate = version("accelerate")
+    except PackageNotFoundError:
+        installed_accelerate = None
 
     if (
-        importlib.util.find_spec("transformers") is None
+        installed_transformers != TRANSFORMERS_VERSION
+        or installed_accelerate is None
+        or importlib.util.find_spec("transformers") is None
         or importlib.util.find_spec("accelerate") is None
     ):
         subprocess.run(
@@ -46,6 +58,7 @@ def _install_runtime() -> None:
                 "-m",
                 "pip",
                 "install",
+                "--upgrade",
                 f"transformers=={TRANSFORMERS_VERSION}",
                 "accelerate>=1.2,<2",
             ],
