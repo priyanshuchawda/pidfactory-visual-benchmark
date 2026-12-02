@@ -186,6 +186,9 @@ def score_run(
             "runtime_errors": sum(
                 row["response_classification"] == "infrastructure_failure" for row in group
             ),
+            "adapter_parse_errors": sum(
+                row["runtime_status"] == "response_parse_error" for row in group
+            ),
             "semantic_response_distribution": dict(
                 sorted(Counter(str(row["semantic_answer"]) for row in group).items())
             ),

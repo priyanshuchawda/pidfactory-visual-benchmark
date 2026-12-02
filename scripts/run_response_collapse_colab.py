@@ -389,13 +389,8 @@ def main() -> None:
                 raw = processor.decode(
                     tail, skip_special_tokens=True, clean_up_tokenization_spaces=False
                 ).strip()
-                strict = _strict_answer(raw, row["response_format"], row["choice_map"])
-                semantic = _semantic_answer(raw, row["response_format"], row["choice_map"])
                 record.update(
                     {
-                        "status": "ok" if strict is not None else "invalid_response",
-                        "strict_answer": strict,
-                        "semantic_answer": semantic,
                         "raw_response": raw,
                         "generated_token_count": generated_token_count,
                         "eos_observed": eos_observed,
@@ -406,8 +401,24 @@ def main() -> None:
                         ),
                     }
                 )
+                strict = _strict_answer(
+                    raw, row["response_format"], row.get("choice_map")
+                )
+                semantic = _semantic_answer(
+                    raw, row["response_format"], row.get("choice_map")
+                )
+                record.update(
+                    {
+                        "status": "ok" if strict is not None else "invalid_response",
+                        "strict_answer": strict,
+                        "semantic_answer": semantic,
+                    }
+                )
             except Exception as error:  # preserve first attempt; infrastructure errors are data
                 record["error"] = f"{type(error).__name__}: {error}"
+                record["status"] = (
+                    "response_parse_error" if record["raw_response"] else "request_error"
+                )
                 if cuda_available:
                     torch.cuda.empty_cache()
             record["latency_ms"] = round((time.perf_counter() - started) * 1000)

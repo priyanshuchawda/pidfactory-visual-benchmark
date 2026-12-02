@@ -258,3 +258,42 @@ def test_conflicting_yes_no_prose_is_not_semantically_credited() -> None:
         )
         == "conflicting_response"
     )
+
+
+def test_parser_error_preserves_and_rescores_raw_model_output(tmp_path: Path) -> None:
+    request = {
+        "request_id": "r1",
+        "task_id": "t1",
+        "request_sha256": "sha1",
+        "evidence_representation": "image",
+        "response_format": "plain_yes_no",
+        "level": "route",
+        "choice_map": None,
+        "question": "Can A reach B?",
+        "image": "images/t1.png",
+    }
+    raw = {
+        "request_id": "r1",
+        "request_sha256": "sha1",
+        "status": "response_parse_error",
+        "raw_response": "YES",
+        "error": "KeyError: choice_map",
+    }
+    key = {
+        "request_answer_mappings": [{"request_id": "r1", "answer": True}],
+        "answers": [{"task_id": "t1", "answer": True}],
+    }
+    requests_path = tmp_path / "requests.jsonl"
+    raw_path = tmp_path / "raw.jsonl"
+    key_path = tmp_path / "owner.json"
+    _write_jsonl(requests_path, [request])
+    _write_jsonl(raw_path, [raw])
+    key_path.write_text(json.dumps(key))
+
+    scored, summary = score_run(requests_path, raw_path, key_path)
+
+    assert scored[0]["strict_answer"] is True
+    assert scored[0]["semantic_correct_local_score_only"] is True
+    assert scored[0]["response_classification"] == "strict_valid_correct"
+    assert summary["by_representation"]["image"]["adapter_parse_errors"] == 1
+    assert summary["by_representation"]["image"]["runtime_errors"] == 0
