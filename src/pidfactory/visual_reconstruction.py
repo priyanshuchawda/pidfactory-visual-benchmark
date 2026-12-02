@@ -363,6 +363,7 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
             # The renderer may print a visible crossing identifier beside an
             # open crossing marker. It is annotation, not an equipment tag.
             crossing_centers.append((_number(element, "cx"), _number(element, "cy")))
+    visible_crossing_annotations = {f"X@{center[0]:g},{center[1]:g}" for center in crossing_centers}
 
     nodes_unlabeled: list[tuple[_CandidateNode, tuple[float, float]]] = [
         (candidate, candidate.center) for candidate in candidates
@@ -379,8 +380,6 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         )
         for center in junction_centers
     )
-
-
 
     # Greedy minimum-distance label association is deterministic. If symbols
     # compete for labels at effectively equal distances, fail closed below.
@@ -402,15 +401,23 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
 
     issues: list[str] = []
     visual_nodes: list[VisualNode] = []
-    for index, (candidate, _) in enumerate(nodes_unlabeled):
+    for index, (candidate, center) in enumerate(nodes_unlabeled):
         assigned_label_index = assigned_nodes.get(index)
         if assigned_label_index is None:
             issues.append(f"unlabeled visible {candidate.visual_kind}")
             continue
         label, label_center = raw_labels[assigned_label_index]
         distance = math.dist(candidate.center, label_center)
-        if distance > 180:
+        if distance > 240:
             issues.append(f"label {label!r} is too far from visible symbol")
+            continue
+        competing_nodes = sorted(
+            math.dist(center, label_center)
+            for other_index, (_, other_center) in enumerate(nodes_unlabeled)
+            if other_index != index
+        )
+        if competing_nodes and competing_nodes[0] + 20.0 < distance:
+            issues.append(f"visible label {label!r} is closer to a different symbol")
             continue
         remaining = sorted(
             math.dist(candidate.center, point)
@@ -428,6 +435,7 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
         for index, (label, label_point) in enumerate(raw_labels)
         if index not in assigned_labels
         and not any(math.dist(label_point, center) <= 90 for center in crossing_centers)
+        and label not in visible_crossing_annotations
     ]
     if unmatched_labels:
         issues.append(f"visible labels have no supported symbol: {sorted(unmatched_labels)}")
@@ -498,6 +506,7 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
             "solid polyline endpoint contacts",
             "triangular arrowhead orientation",
             "filled junction-marker geometry",
+            "open crossing-marker annotations",
         ),
     )
 
@@ -626,6 +635,7 @@ def verify_png_raster_support(svg_text: str, png_bytes: bytes) -> PngRasterAudit
         tuple(arrow_counts),
         tuple(sorted(issues)),
     )
+
 
 _VISIBLE_ROUTE_PROGRAMS = frozenset(
     {

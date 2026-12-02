@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Build verified larger networks with interacting route constraints."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, cast
+
+from PIL import Image, ImageDraw
+
+from pidfactory.advanced_synthesis import synthesize_interacting_route_constraints
+from pidfactory.canonical import canonical_hash
+from pidfactory.diversity import topology_classes
+from pidfactory.domain.composition import CompositionSpec, synthesize_process_network
+from pidfactory.layout.routing import build_geometry
+from pidfactory.pipeline import (
+    audit_artifact_quality,
+    prepare_graph_geometry,
+    render_graph,
+    validate_artifacts,
+)
+from pidfactory.runverifier import validate_saved_svg
+from pidfactory.validate import validate_graph
+from pidfactory.visual_reconstruction import (
+    verify_png_raster_support,
+    verify_svg_process_graph,
+)
+
+SEEDS = (512, 517, 525, 549)
+REJECTED_LAYOUT_PROBES = (516,)
+SVG_WIDTH = 5000
+SVG_HEIGHT = 1000
+FONT_SIZE = 26
+PNG_WIDTH = 5000
+PNG_HEIGHT = 1200
+
+
+def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str, Any]:
+    """Generate, serialize, and independently audit advanced route tasks."""
+    if not seeds:
+        raise ValueError("at least one deterministic seed is required")
+    directories = {name: output / name for name in ("diagrams", "graphs", "questions")}
+    for directory in directories.values():
+        directory.mkdir(parents=True, exist_ok=True)
+
+    records: list[dict[str, Any]] = []
+    graphs = []
+    thumbnails: list[tuple[str, Image.Image]] = []
+    rejected_layout_candidates: list[dict[str, Any]] = []
+    for seed in REJECTED_LAYOUT_PROBES:
+        probe_graph = synthesize_process_network(
+            5000 + seed,
+            CompositionSpec(
+                route_count=6,
+                min_equipment_count=18,
+                max_equipment_count=24,
+                min_parallel_depth=2,
+                max_parallel_depth=3,
+                seed=seed,
+            ),
+        )
+        probe_geometry = build_geometry(
+            probe_graph,
+            svg_width=SVG_WIDTH,
+            svg_height=SVG_HEIGHT,
+            font_size=FONT_SIZE,
+        )
+        conflicts = probe_geometry.diagnostics["hard_conflict_edges"]
+        if conflicts:
+            rejected_layout_candidates.append(
+                {
+                    "seed": seed,
+                    "status": "rejected",
+                    "reason": "router produced hard segment-contact conflicts",
+                    "conflicting_edges": conflicts,
+                    "crossings": [
+                        {
+                            "id": crossing.id,
+                            "edge_ids": crossing.edge_ids,
+                            "point": crossing.point.as_list(),
+                        }
+                        for crossing in probe_geometry.crossings
+                    ],
+                }
+            )
+    for index, seed in enumerate(seeds, start=1):
+        base = 5000 + seed
+        graph = synthesize_process_network(
+            base,
+            CompositionSpec(
+                route_count=6,
+                min_equipment_count=18,
+                max_equipment_count=24,
+                min_parallel_depth=2,
+                max_parallel_depth=3,
+                seed=seed,
+            ),
+        )
+        graph, crossing_status = prepare_graph_geometry(
+            graph,
+            svg_width=SVG_WIDTH,
+            svg_height=SVG_HEIGHT,
+            font_size=FONT_SIZE,
+        )
+        family = synthesize_interacting_route_constraints(graph)
+        graph_report = validate_graph(graph)
+        if not graph_report.ok:
+            raise RuntimeError(
+                f"seed {seed} graph validation failed: {graph_report.failed_codes()}"
+            )
+        graphs.append(graph)
+        stem = f"network-{index:02d}"
+        artifacts = render_graph(
+            graph,
+            svg_width=SVG_WIDTH,
+            svg_height=SVG_HEIGHT,
+            font_size=FONT_SIZE,
+            png_width=PNG_WIDTH,
+            png_height=PNG_HEIGHT,
+        )
+        quality = audit_artifact_quality(
+            artifacts,
+            png_width=PNG_WIDTH,
+            png_height=PNG_HEIGHT,
+            font_size=FONT_SIZE,
+            svg_ref=f"diagrams/{stem}.svg",
+        )
+        reports = validate_artifacts(
+            artifacts,
+            family.primary,
+            png_width=PNG_WIDTH,
+            png_height=PNG_HEIGHT,
+            font_size=FONT_SIZE,
+            svg_ref=f"diagrams/{stem}.svg",
+            quality=quality,
+        )
+        failed = {name: result.failed_codes() for name, result in reports.items() if not result.ok}
+        if failed or not quality.ok:
+            raise RuntimeError(
+                f"{stem} failed artifact validation: {failed}; "
+                f"quality_violations={[item.model_dump(mode='json') for item in quality.violations]}"
+            )
+
+        png_path = directories["diagrams"] / f"{stem}.png"
+        svg_path = directories["diagrams"] / f"{stem}.svg"
+        graph_path = directories["graphs"] / f"{stem}.json"
+        png_path.write_bytes(artifacts.png_bytes)
+        svg_path.write_text(artifacts.svg_text, encoding="utf-8")
+        graph_path.write_text(graph.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        saved_svg_errors = validate_saved_svg(
+            svg_path.read_text(encoding="utf-8"),
+            graph,
+            artifacts.geometry,
+            expected_view_box=artifacts.view_box,
+        )
+        if saved_svg_errors:
+            raise RuntimeError(f"{stem} serialized SVG failed: {saved_svg_errors}")
+
+        raster = verify_png_raster_support(artifacts.svg_text, artifacts.png_bytes)
+        if not raster.supported:
+            raise RuntimeError(f"{stem} PNG raster verification failed: {raster.issues}")
+        question_records: list[dict[str, Any]] = []
+        for question_index, question in enumerate(family.questions, start=1):
+            visual = verify_svg_process_graph(graph, artifacts.svg_text, question)
+            if (
+                not visual.reconstruction.complete
+                or not visual.graph_relationships_match
+                or visual.answer_matches is not True
+            ):
+                raise RuntimeError(
+                    f"{stem} question {question_index} visual verification failed: "
+                    f"{visual.issues}; raster={raster.issues}"
+                )
+            question_path = directories["questions"] / f"{stem}-q{question_index}.json"
+            question_path.write_text(question.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            question_records.append(
+                {
+                    "question_file": f"questions/{question_path.name}",
+                    "prompt": question.prompt,
+                    "answer": question.answer,
+                    "arguments": question.arguments,
+                    "difficulty_features": question.difficulty,
+                    "svg_reconstructed_answer": visual.recomputed_answer,
+                    "png_raster_supported": raster.supported,
+                }
+            )
+
+        contract = cast(dict[str, object], graph.metadata["composition_contract"])
+        crossing_ids = graph.metadata.get("crossing_ids", [])
+        declared_crossing_count = len(crossing_ids) if isinstance(crossing_ids, list) else 0
+        record = {
+            "stem": stem,
+            "seed": seed,
+            "requested": {
+                "route_count": 6,
+                "equipment_count": [18, 24],
+                "parallel_depth": [2, 3],
+                "interacting_constraints": 3,
+            },
+            "achieved": {
+                "route_count": contract["achieved_route_count"],
+                "equipment_count": contract["achieved_equipment_count"],
+                "component_count": len(graph.components),
+                "parallel_depth": contract["achieved_parallel_depth"],
+                "junction_count": len(graph.junctions),
+                "connection_count": len(graph.connections),
+                "declared_unconnected_crossings": declared_crossing_count,
+            },
+            "graph_hash": canonical_hash(graph.canonical_dict()),
+            "png_sha256": hashlib.sha256(png_path.read_bytes()).hexdigest(),
+            "svg_sha256": hashlib.sha256(svg_path.read_bytes()).hexdigest(),
+            "validation": {
+                "graph": graph_report.ok,
+                "artifact_layers": {name: result.ok for name, result in reports.items()},
+                "visual_quality": quality.ok,
+                "saved_svg": not saved_svg_errors,
+                "crossing_declarations": crossing_status,
+            },
+            "constraint_certificate": family.certificate,
+            "questions": question_records,
+        }
+        records.append(record)
+        preview = Image.open(png_path).convert("RGB")
+        preview.thumbnail((1500, 420))
+        thumbnails.append((stem, preview.copy()))
+
+    classes = topology_classes(graphs)
+    class_for_index = {
+        member: group_index + 1 for group_index, group in enumerate(classes) for member in group
+    }
+    for graph_index, record in enumerate(records):
+        record["untyped_topology_class"] = class_for_index[graph_index]
+
+    tile_width = 1540
+    tile_height = 470
+    sheet = Image.new("RGB", (tile_width, tile_height * len(thumbnails)), "white")
+    draw = ImageDraw.Draw(sheet)
+    for i, (stem, preview) in enumerate(thumbnails):
+        y = i * tile_height
+        draw.text((16, y + 8), stem, fill="black")
+        sheet.paste(preview, (16, y + 36))
+    sheet.save(output / "contact-sheet.png")
+
+    report = {
+        "schema_version": "advanced-composition-showcase-v1",
+        "description": (
+            "Deterministic 6-route process networks with a negative constrained-route "
+            "question and same-image single-exclusion positive controls."
+        ),
+        "render": {
+            "svg_canvas": [SVG_WIDTH, SVG_HEIGHT],
+            "png_dimensions": [PNG_WIDTH, PNG_HEIGHT],
+            "font_size": FONT_SIZE,
+        },
+        "topology_class_count": len(classes),
+        "rejected_layout_candidates": rejected_layout_candidates,
+        "records": records,
+    }
+    (output / "manifest.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    cards = "\n".join(
+        f'<section><h2>{record["stem"]}</h2><img src="diagrams/{record["stem"]}.png" '
+        f'alt="Generated six-route network {record["stem"]}"><p>{record["questions"][0]["prompt"]}'
+        f" <b>Answer: {record['questions'][0]['answer']}</b></p></section>"
+        for record in records
+    )
+    (output / "index.html").write_text(
+        "<!doctype html><meta charset='utf-8'><title>Advanced composition showcase</title>"
+        "<style>body{font:16px system-ui;max-width:1500px;margin:2rem auto}img{max-width:100%;"
+        "height:auto;border:1px solid #bbb}section{margin:3rem 0}</style>"
+        f"<h1>Advanced composition showcase</h1>{cards}",
+        encoding="utf-8",
+    )
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("docs/evidence/advanced_composition_v1"),
+    )
+    args = parser.parse_args()
+    report = build_showcase(args.output)
+    print(
+        json.dumps(
+            {
+                "output": str(args.output),
+                "networks": len(report["records"]),
+                "untyped_topology_classes": report["topology_class_count"],
+                "all_valid": all(
+                    all(record["validation"].values()) for record in report["records"]
+                ),
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

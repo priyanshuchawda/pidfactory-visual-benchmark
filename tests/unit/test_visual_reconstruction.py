@@ -13,6 +13,7 @@ from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency
 from pidfactory.domain.patterns import build_crossing, build_measurement_control
 from pidfactory.pipeline import render_graph
 from pidfactory.visual_reconstruction import (
+    reconstruct_process_graph,
     verify_png_raster_support,
     verify_svg_process_graph,
 )
@@ -105,8 +106,7 @@ def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:
     assert len(audit.reconstruction.nodes) == 6
     assert len(audit.reconstruction.process_edges) == 4
     recovered = {
-        (edge.source_label, edge.target_label)
-        for edge in audit.reconstruction.process_edges
+        (edge.source_label, edge.target_label) for edge in audit.reconstruction.process_edges
     }
     assert recovered == {
         ("IN-812", "V-813"),
@@ -114,6 +114,30 @@ def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:
         ("IN-822", "P-823"),
         ("P-823", "OUT-824"),
     }
+
+
+def test_open_crossing_annotation_is_not_misread_as_an_equipment_tag() -> None:
+    svg = """<svg xmlns="http://www.w3.org/2000/svg">
+      <circle cx="100" cy="100" r="6" fill="#ffffff" stroke="#64748b" />
+      <text x="300" y="105" font-size="18">X@100,100</text>
+    </svg>"""
+
+    recovered = reconstruct_process_graph(svg)
+
+    assert not any("visible labels have no supported symbol" in issue for issue in recovered.issues)
+    assert "open crossing-marker annotations" in recovered.evidence
+
+
+def test_visible_junction_tag_can_be_recovered_at_its_layout_label_distance() -> None:
+    svg = """<svg xmlns="http://www.w3.org/2000/svg">
+      <circle cx="100" cy="100" r="6" fill="#111827" />
+      <text x="300" y="105" font-size="18">J-1234</text>
+    </svg>"""
+
+    recovered = reconstruct_process_graph(svg)
+
+    assert recovered.complete, recovered.issues
+    assert [node.label for node in recovered.nodes] == ["J-1234"]
 
 
 def test_svg_parseback_recognizes_visible_instruments_without_treating_signals_as_pipes() -> None:
@@ -153,8 +177,7 @@ def test_png_raster_pixels_support_reconstructed_pipes_and_arrows() -> None:
     assert audit.pipe_sample_count > 100
     assert audit.pipe_sample_support > 0.98
     assert len(audit.pipe_line_support) == sum(
-        element.tag.rsplit("}", 1)[-1] == "polyline"
-        and not element.attrib.get("stroke-dasharray")
+        element.tag.rsplit("}", 1)[-1] == "polyline" and not element.attrib.get("stroke-dasharray")
         for element in ET.fromstring(rendered.svg_text)
     )
     assert all(count >= 3 for count in audit.arrow_ink_counts)
@@ -199,6 +222,8 @@ def test_erased_png_process_line_fails_raster_corroboration() -> None:
 
     assert not audit.supported
     assert any("process-line" in issue for issue in audit.issues)
+
+
 def test_reversed_visible_arrow_is_rejected_by_relationship_and_answer_check() -> None:
     graph, question, svg = _rendered_case()
 

@@ -214,6 +214,31 @@ def _equipment_leaves(network: Network) -> tuple[Equipment, ...]:
     return tuple(leaf for child in children for leaf in _equipment_leaves(child))
 
 
+def _common_equipment_keys(network: Network) -> frozenset[str]:
+    """Return equipment leaves present on every route through a composition."""
+    if isinstance(network, Equipment):
+        return frozenset({network.key})
+    if isinstance(network, InterventionLink):
+        return frozenset()
+    if isinstance(network, Serial):
+        return frozenset().union(*(_common_equipment_keys(part) for part in network.parts))
+    branch_keys = [_common_equipment_keys(branch) for branch in network.branches]
+    return frozenset.intersection(*branch_keys)
+
+
+def _insert_after_leaf(network: Network, target_key: str, inserted: Equipment) -> Network:
+    """Insert one serial equipment stage after a selected composition leaf."""
+    if isinstance(network, Equipment):
+        return Serial((network, inserted)) if network.key == target_key else network
+    if isinstance(network, InterventionLink):
+        return network
+    if isinstance(network, Serial):
+        return Serial(tuple(_insert_after_leaf(part, target_key, inserted) for part in network.parts))
+    return Parallel(
+        tuple(_insert_after_leaf(branch, target_key, inserted) for branch in network.branches)
+    )
+
+
 def _replace_equipment_types(network: Network, rng: random.Random, types: tuple[ComponentType, ...]) -> Network:
     if isinstance(network, Equipment):
         return Equipment(network.key, rng.choice(types), network.role)
@@ -237,6 +262,7 @@ def synthesize_composition(spec: CompositionSpec) -> Network:
         raise ValueError("a one-route composition cannot contain a parallel branch")
     structural_rng = random.Random(spec.seed ^ 0x2C9277B5)
     equipment_rng = random.Random(spec.seed ^ 0x5A17C9E3)
+    padding_rng = random.Random(spec.seed ^ 0x1D34B6A9)
     for _attempt in range(128):
         next_key = [0]
         try:
@@ -261,13 +287,27 @@ def synthesize_composition(spec: CompositionSpec) -> Network:
         padding_count = max(0, spec.min_equipment_count - leaf_count)
         if leaf_count + padding_count > spec.max_equipment_count:
             continue
-        if padding_count:
-            padding = tuple(
-                Equipment(f"unit_{next_key[0] + index + 1:03d}", ComponentType.PUMP)
-                for index in range(padding_count)
+        padding_to_distribute = padding_count
+        if not _common_equipment_keys(tree) and leaf_count + padding_count < spec.max_equipment_count:
+            tree = Serial(
+                (tree, Equipment("padding_shared", ComponentType.PUMP, "shared route stage"))
             )
-            tree = Serial((tree, *padding))
-            next_key[0] += padding_count
+            if padding_to_distribute:
+                padding_to_distribute -= 1
+        elif padding_to_distribute:
+            tree = Serial(
+                (tree, Equipment("padding_shared", ComponentType.PUMP, "shared route stage"))
+            )
+            padding_to_distribute -= 1
+        for index in range(padding_to_distribute):
+            eligible = tuple(
+                leaf for leaf in _equipment_leaves(tree) if not leaf.key.startswith("padding_")
+            )
+            if not eligible:
+                raise ValueError("cannot distribute equipment budget across composition leaves")
+            target = padding_rng.choice(eligible)
+            filler = Equipment(f"padding_{index + 1:03d}", ComponentType.PUMP)
+            tree = _insert_after_leaf(tree, target.key, filler)
         typed = _replace_equipment_types(tree, equipment_rng, spec.equipment_types)
         if (
             directed_route_count(typed) == spec.route_count

@@ -1,0 +1,121 @@
+"""Constructive synthesis of difficult multi-constraint route questions."""
+
+from __future__ import annotations
+
+import pytest
+
+from pidfactory.advanced_synthesis import synthesize_interacting_route_constraints
+from pidfactory.domain.composition import (
+    CompositionSpec,
+    synthesize_composition,
+    synthesize_process_network,
+)
+from pidfactory.domain.graph import enumerate_process_paths
+from pidfactory.domain.schema import ComponentType
+from pidfactory.layout.routing import build_geometry
+from pidfactory.oracle_registry import evaluate_oracle
+from pidfactory.pipeline import prepare_graph_geometry
+
+
+def _six_route_graph(seed: int = 512):
+    return synthesize_process_network(
+        5000 + seed,
+        CompositionSpec(
+            route_count=6,
+            min_equipment_count=18,
+            max_equipment_count=24,
+            min_parallel_depth=2,
+            max_parallel_depth=3,
+            seed=seed,
+        ),
+    )
+
+
+def test_synthesis_finds_two_separately_consequential_exclusions() -> None:
+    graph = _six_route_graph()
+    family = synthesize_interacting_route_constraints(graph)
+
+    assert [question.answer for question in family.questions] == [False, True, True, True]
+    certificate = family.certificate
+    assert certificate["unrestricted_route_count"] == 6
+    routes = certificate["routes"]
+    assert isinstance(routes, list)
+    assert any(route["violations"] == ["contains_first_exclusion"] for route in routes)
+    assert any(route["violations"] == ["contains_second_exclusion"] for route in routes)
+    assert any(route["violations"] == ["missing_required"] for route in routes)
+    for question in family.questions:
+        assert (
+            evaluate_oracle(graph, question.program, question.arguments).answer == question.answer
+        )
+
+
+def test_constructed_family_is_deterministic_for_a_fixed_composition_seed() -> None:
+    first = synthesize_interacting_route_constraints(_six_route_graph(516))
+    second = synthesize_interacting_route_constraints(_six_route_graph(516))
+    assert first.certificate == second.certificate
+    assert [question.model_dump() for question in first.questions] == [
+        question.model_dump() for question in second.questions
+    ]
+
+
+def test_component_budget_padding_is_distributed_across_branch_routes() -> None:
+    graph = _six_route_graph()
+    contract = graph.metadata["composition_contract"]
+    role_ids = contract["role_ids"]
+    padding_ids = {
+        component_id for key, component_id in role_ids.items() if key.startswith("padding_")
+    }
+    source = next(item.id for item in graph.components if item.type is ComponentType.INLET)
+    target = next(item.id for item in graph.components if item.type is ComponentType.OUTLET)
+    routes = enumerate_process_paths(graph, source, target)
+    route_padding = {tuple(sorted(padding_ids.intersection(nodes))) for nodes, _ in routes}
+
+    assert len(padding_ids) > 0
+    assert len(route_padding) > 1
+
+
+def test_composition_budget_replay_is_deterministic() -> None:
+    spec = CompositionSpec(
+        route_count=6,
+        min_equipment_count=18,
+        max_equipment_count=24,
+        min_parallel_depth=2,
+        max_parallel_depth=3,
+        seed=512,
+    )
+    assert synthesize_composition(spec) == synthesize_composition(spec)
+
+
+def test_synthesis_rejects_a_graph_without_interacting_route_structure() -> None:
+    graph = synthesize_process_network(
+        7000,
+        CompositionSpec(
+            route_count=1,
+            min_equipment_count=5,
+            max_equipment_count=5,
+            min_parallel_depth=0,
+            max_parallel_depth=0,
+            seed=6,
+        ),
+    )
+    with pytest.raises(ValueError, match="no route set satisfies"):
+        synthesize_interacting_route_constraints(graph)
+
+
+def test_known_layout_collision_is_not_mistaken_for_a_declared_crossing() -> None:
+    graph = _six_route_graph(516)
+    prepared, status = prepare_graph_geometry(
+        graph,
+        svg_width=5000,
+        svg_height=1000,
+        font_size=26,
+    )
+    crossing_ids = prepared.metadata.get("crossing_ids")
+    assert status in {"crossings_added", "unchanged"}
+    assert isinstance(crossing_ids, list) and crossing_ids
+    assert len(crossing_ids) == len(set(crossing_ids))
+    assert graph.canonical_dict() == prepared.canonical_dict()
+    geometry = build_geometry(prepared, svg_width=5000, svg_height=1000, font_size=26)
+    # Crossing reconciliation may declare a genuine crossing elsewhere in the
+    # image, but it must not erase this independent T-contact defect.
+    assert geometry.diagnostics["hard_conflict_edges"]

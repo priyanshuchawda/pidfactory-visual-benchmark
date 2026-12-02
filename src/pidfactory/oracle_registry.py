@@ -253,7 +253,7 @@ def _multi_constraint_route_exists(
     source = _resolve_node(graph, _str_arg(arguments, "source_id"))
     target = _resolve_node(graph, _str_arg(arguments, "target_id"))
     required = _str_list_arg(arguments, "required_ids")
-    excluded = _str_list_arg(arguments, "excluded_ids")
+    excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
     if (
         source == target
         or source in required
