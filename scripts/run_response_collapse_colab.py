@@ -19,8 +19,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
-
 MODEL_ID = "Qwen/Qwen3-VL-2B-Instruct"
 MODEL_REVISION = "89644892e4d85e24eaac8bacfd4f463576704203"
 TRANSFORMERS_VERSION = "4.57.1"
@@ -71,13 +69,7 @@ def _strict_answer(raw: str, response_format: str, choices: dict[str, str] | Non
         try:
             parsed = json.loads(raw.strip())
         except json.JSONDecodeError:
-            match = re.search(r"\{[^{}]*\}", raw, flags=re.DOTALL)
-            if not match:
-                return None
-            try:
-                parsed = json.loads(match.group(0))
-            except json.JSONDecodeError:
-                return None
+            return None
         value = parsed.get("answer") if isinstance(parsed, dict) else None
         return value if isinstance(value, bool) else None
     if response_format == "plain_yes_no":
@@ -117,6 +109,7 @@ def _semantic_answer(raw: str, response_format: str, choices: dict[str, str] | N
 def main() -> None:
     import torch
     import transformers
+    from PIL import Image
 
     cuda_available = torch.cuda.is_available()
     allow_cpu = os.environ.get("PIDFACTORY_ALLOW_CPU", "0") == "1"

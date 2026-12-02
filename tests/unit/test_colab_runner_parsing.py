@@ -1,0 +1,28 @@
+from scripts.run_response_collapse_colab import _semantic_answer, _strict_answer
+
+
+def test_boolean_json_strict_contract_rejects_markdown_fence() -> None:
+    response = '```json\n{"answer": true}\n```'
+
+    assert _strict_answer(response, "boolean_json", None) is None
+    assert _semantic_answer(response, "boolean_json", None) is True
+
+
+def test_boolean_json_strict_contract_accepts_only_boolean_value() -> None:
+    assert _strict_answer('{"answer": false}', "boolean_json", None) is False
+    assert _strict_answer('{"answer": "false"}', "boolean_json", None) is None
+    assert _strict_answer('{"answer": true} trailing', "boolean_json", None) is None
+
+
+def test_plain_yes_no_contract_is_exact() -> None:
+    assert _strict_answer("YES", "plain_yes_no", None) is True
+    assert _strict_answer("NO", "plain_yes_no", None) is False
+    assert _strict_answer("The answer is YES", "plain_yes_no", None) is None
+
+
+def test_randomized_multiple_choice_contract_uses_request_mapping() -> None:
+    choices = {"A": "NO", "B": "YES"}
+
+    assert _strict_answer("B", "randomized_multiple_choice", choices) is True
+    assert _strict_answer("A", "randomized_multiple_choice", choices) is False
+    assert _strict_answer("YES", "randomized_multiple_choice", choices) is None
