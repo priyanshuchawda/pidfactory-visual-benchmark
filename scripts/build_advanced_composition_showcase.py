@@ -38,10 +38,22 @@ PNG_WIDTH = 5000
 PNG_HEIGHT = 1200
 
 
-def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str, Any]:
+def build_showcase(
+    output: Path,
+    *,
+    seeds: tuple[int, ...] = SEEDS,
+    requests: tuple[tuple[int, int, int, int], ...] | None = None,
+) -> dict[str, Any]:
     """Generate, serialize, and independently audit advanced route tasks."""
-    if not seeds:
+    if requests is None and not seeds:
         raise ValueError("at least one deterministic seed is required")
+    specifications = (
+        requests
+        if requests is not None
+        else tuple((seed, 6, 18, 24) for seed in seeds)
+    )
+    if not specifications:
+        raise ValueError("at least one composition request is required")
     directories = {name: output / name for name in ("diagrams", "graphs", "questions")}
     for directory in directories.values():
         directory.mkdir(parents=True, exist_ok=True)
@@ -86,16 +98,18 @@ def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str,
                     ],
                 }
             )
-    for index, seed in enumerate(seeds, start=1):
+    for index, (seed, route_count, min_equipment, max_equipment) in enumerate(
+        specifications, start=1
+    ):
         base = 5000 + seed
         graph = synthesize_process_network(
             base,
             CompositionSpec(
-                route_count=6,
-                min_equipment_count=18,
-                max_equipment_count=24,
+                route_count=route_count,
+                min_equipment_count=min_equipment,
+                max_equipment_count=max_equipment,
                 min_parallel_depth=2,
-                max_parallel_depth=3,
+                max_parallel_depth=4,
                 seed=seed,
             ),
         )
@@ -195,9 +209,9 @@ def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str,
             "stem": stem,
             "seed": seed,
             "requested": {
-                "route_count": 6,
-                "equipment_count": [18, 24],
-                "parallel_depth": [2, 3],
+                "route_count": route_count,
+                "equipment_count": [min_equipment, max_equipment],
+                "parallel_depth": [2, 4],
                 "interacting_constraints": 3,
             },
             "achieved": {
@@ -245,10 +259,11 @@ def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str,
     sheet.save(output / "contact-sheet.png")
 
     report = {
-        "schema_version": "advanced-composition-showcase-v1",
+        "schema_version": "advanced-composition-showcase-v2",
         "description": (
-            "Deterministic 6-route process networks with a negative constrained-route "
-            "question and same-image single-exclusion positive controls."
+            "Seeded contract-driven process networks with exact route counts, randomized "
+            "equipment identifiers, a negative constrained-route question and same-image "
+            "single-exclusion positive controls."
         ),
         "render": {
             "svg_canvas": [SVG_WIDTH, SVG_HEIGHT],
@@ -264,7 +279,7 @@ def build_showcase(output: Path, *, seeds: tuple[int, ...] = SEEDS) -> dict[str,
     )
     cards = "\n".join(
         f'<section><h2>{record["stem"]}</h2><img src="diagrams/{record["stem"]}.png" '
-        f'alt="Generated six-route network {record["stem"]}"><p>{record["questions"][0]["prompt"]}'
+        f'alt="Generated process network {record["stem"]}"><p>{record["questions"][0]["prompt"]}'
         f" <b>Answer: {record['questions'][0]['answer']}</b></p></section>"
         for record in records
     )
@@ -283,7 +298,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("docs/evidence/advanced_composition_v1"),
+        default=Path("docs/evidence/advanced_composition_v2"),
     )
     args = parser.parse_args()
     report = build_showcase(args.output)

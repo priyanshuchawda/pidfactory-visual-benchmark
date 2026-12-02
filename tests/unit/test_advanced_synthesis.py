@@ -58,6 +58,21 @@ def test_constructed_family_is_deterministic_for_a_fixed_composition_seed() -> N
     ]
 
 
+def test_composition_tags_are_seeded_but_not_traversal_sequences() -> None:
+    first = _six_route_graph(512)
+    replay = _six_route_graph(512)
+    alternate = _six_route_graph(513)
+    first_tags = [item.tag for item in first.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
+    replay_tags = [item.tag for item in replay.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
+    alternate_tags = [item.tag for item in alternate.components if item.type not in {ComponentType.INLET, ComponentType.OUTLET}]
+    suffixes = [int(tag.rsplit("-", 1)[1]) for tag in first_tags]
+
+    assert first_tags == replay_tags
+    assert first_tags != alternate_tags
+    assert suffixes != list(range(suffixes[0], suffixes[0] + len(suffixes)))
+    assert len(set(first_tags)) == len(first_tags)
+
+
 def test_component_budget_padding_is_distributed_across_branch_routes() -> None:
     graph = _six_route_graph()
     contract = graph.metadata["composition_contract"]

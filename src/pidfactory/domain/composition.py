@@ -251,6 +251,43 @@ def _replace_equipment_types(network: Network, rng: random.Random, types: tuple[
     )
 
 
+def _randomize_composition_tags(graph: DiagramGraph, seed: int) -> DiagramGraph:
+    """Assign seeded nonsequential visible suffixes independently of graph order."""
+    rng = random.Random(seed ^ 0xB17D6A93)
+    components = [
+        item
+        for item in graph.components
+        if item.type not in {ComponentType.INLET, ComponentType.OUTLET}
+    ]
+    junctions = list(graph.junctions)
+    suffixes = rng.sample(range(1000, 9999), len(components) + len(junctions))
+    rng.shuffle(suffixes)
+    component_updates = {
+        item.id: f"{item.tag.rsplit('-', 1)[0]}-{suffixes[index]}"
+        for index, item in enumerate(components)
+    }
+    junction_updates = {
+        item.id: f"{item.tag.rsplit('-', 1)[0]}-{suffixes[len(components) + index]}"
+        for index, item in enumerate(junctions)
+    }
+    return graph.model_copy(
+        update={
+            "components": tuple(
+                item.model_copy(update={"tag": component_updates.get(item.id, item.tag)})
+                for item in graph.components
+            ),
+            "junctions": tuple(
+                item.model_copy(update={"tag": junction_updates[item.id]}) for item in junctions
+            ),
+            "metadata": {
+                **graph.metadata,
+                "tag_assignment_scheme": "composition_seeded_permutation_v1",
+                "tag_assignment_seed": seed,
+            },
+        }
+    )
+
+
 def synthesize_composition(spec: CompositionSpec) -> Network:
     """Synthesize a seeded tree satisfying exact route/depth/equipment bounds.
 
@@ -623,9 +660,10 @@ def synthesize_process_network(base: int, spec: CompositionSpec) -> DiagramGraph
         "achieved_parallel_depth": composition_depth(tree),
         "seed": spec.seed,
     }
-    return graph.model_copy(
+    graph = graph.model_copy(
         update={"metadata": {**graph.metadata, "composition_contract": contract}}
     )
+    return _randomize_composition_tags(graph, spec.seed)
 
 
 def _append_equipment(network: Network, equipment: Equipment) -> Network:
@@ -695,4 +733,5 @@ def build_nested_diagnostic_network(base: int, rng: random.Random) -> DiagramGra
     network = _vary_nested_diagnostic_tree(rng)
     if composition_depth(network) != 2 or directed_route_count(network) != 3:
         raise ValueError("nested diagnostic composition failed its declared structural contract")
-    return compile_process_network(network, base, production="nested_serial_parallel_v2")
+    graph = compile_process_network(network, base, production="nested_serial_parallel_v2")
+    return _randomize_composition_tags(graph, rng.getrandbits(64))
