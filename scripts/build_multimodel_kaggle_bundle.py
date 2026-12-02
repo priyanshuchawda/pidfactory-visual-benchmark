@@ -15,6 +15,7 @@ INCLUDED = (
     (PACKAGE, "family_inference_inputs_v1"),
     (ROOT / "scripts/run_qwen3vl_family_eval.py", "scripts/run_qwen3vl_family_eval.py"),
     (ROOT / "scripts/run_multimodel_family_eval.py", "scripts/run_multimodel_family_eval.py"),
+    (ROOT / "src/pidfactory/image_tiling.py", "src/pidfactory/image_tiling.py"),
     (ROOT / "src/pidfactory/model_registry.py", "src/pidfactory/model_registry.py"),
 )
 FORBIDDEN_NAMES = {"owner_key.json", "answer_key.json", "private_reviewer_map.json"}

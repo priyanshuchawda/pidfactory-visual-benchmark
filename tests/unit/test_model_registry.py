@@ -1,5 +1,4 @@
-from scripts.run_multimodel_family_eval import _internvl_grid
-
+from pidfactory.image_tiling import internvl_grid
 from pidfactory.model_registry import TRANSFORMERS_MODELS, validate_model_registry
 
 
@@ -19,9 +18,9 @@ def test_supported_transformers_models_are_pinned_and_architecture_diverse() -> 
 
 
 def test_internvl_image_grid_selection_is_deterministic_and_bounded() -> None:
-    assert _internvl_grid(1800, 1100) == (2, 1)
-    assert _internvl_grid(5000, 1900) == (3, 1)
-    assert _internvl_grid(1000, 1000) == (1, 1)
+    assert internvl_grid(1800, 1100) == (2, 1)
+    assert internvl_grid(5000, 1900) == (3, 1)
+    assert internvl_grid(1000, 1000) == (2, 2)
 
 
 def test_registry_rejects_mutable_model_revision() -> None:
