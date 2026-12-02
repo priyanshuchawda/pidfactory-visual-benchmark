@@ -118,8 +118,10 @@ def main() -> None:
     import torch
     import transformers
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("Colab did not provide a CUDA GPU")
+    cuda_available = torch.cuda.is_available()
+    allow_cpu = os.environ.get("PIDFACTORY_ALLOW_CPU", "0") == "1"
+    if not cuda_available and not allow_cpu:
+        raise RuntimeError("Colab did not provide CUDA; set PIDFACTORY_ALLOW_CPU=1 for CPU smoke")
     if transformers.__version__ != TRANSFORMERS_VERSION:
         raise RuntimeError(
             f"expected Transformers {TRANSFORMERS_VERSION}; got {transformers.__version__}"
@@ -232,8 +234,8 @@ def main() -> None:
     model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
         MODEL_ID,
         revision=MODEL_REVISION,
-        torch_dtype=torch.float16,
-        device_map="auto",
+        torch_dtype=torch.float16 if cuda_available else torch.float32,
+        device_map="auto" if cuda_available else "cpu",
         low_cpu_mem_usage=True,
         attn_implementation="sdpa",
     ).eval()
@@ -244,7 +246,8 @@ def main() -> None:
         "torch": torch.__version__,
         "cuda": torch.version.cuda,
         "gpu_devices": gpu_devices,
-        "precision": "float16",
+        "precision": "float16" if cuda_available else "float32",
+        "runtime_device": "cuda" if cuda_available else "cpu",
         "quantization": None,
         "device_map": getattr(model, "hf_device_map", None),
         "processor_min_pixels": MIN_PIXELS,
@@ -322,7 +325,8 @@ def main() -> None:
                     record["processor_image_grid_thw"] = (
                         inputs["image_grid_thw"].detach().cpu().tolist()
                     )
-                torch.cuda.reset_peak_memory_stats()
+                if cuda_available:
+                    torch.cuda.reset_peak_memory_stats()
                 with torch.inference_mode():
                     generated = model.generate(**inputs, do_sample=False, max_new_tokens=64)
                 tail = generated[0, inputs["input_ids"].shape[-1] :]
@@ -337,12 +341,15 @@ def main() -> None:
                         "strict_answer": strict,
                         "semantic_answer": semantic,
                         "raw_response": raw,
-                        "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated(),
+                        "cuda_peak_memory_allocated_bytes": (
+                            torch.cuda.max_memory_allocated() if cuda_available else None
+                        ),
                     }
                 )
             except Exception as error:  # preserve first attempt; infrastructure errors are data
                 record["error"] = f"{type(error).__name__}: {error}"
-                torch.cuda.empty_cache()
+                if cuda_available:
+                    torch.cuda.empty_cache()
             record["latency_ms"] = round((time.perf_counter() - started) * 1000)
             stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
             stream.flush()
@@ -363,7 +370,8 @@ def main() -> None:
             )
             if image is not None:
                 image.close()
-            torch.cuda.empty_cache()
+            if cuda_available:
+                torch.cuda.empty_cache()
     print(
         json.dumps(
             {"completed": len(rows), "metadata": metadata, "output": str(output)}, sort_keys=True
