@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 QWEN_RESULTS = ROOT / "docs/evidence/qwen3vl_development_v2/results.json"
 SMOL_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_3/score_summary.json"
 SMOL_SEMANTIC = ROOT / "docs/evidence/multimodel_smoke_attempt_3/semantic_score_summary.json"
-OUTPUT = ROOT / "docs/evidence/model_comparison_dev_v1"
+PHI_STRICT = ROOT / "docs/evidence/multimodel_smoke_attempt_5/strict_scores.json"
+PHI_RUN = ROOT / "docs/evidence/multimodel_smoke_attempt_5/phi35/smoke_v5_qwen8_phi_full/run_summary.json"
+OUTPUT = ROOT / "docs/evidence/model_comparison_dev_v2"
 CONDITIONS = ("image_question", "question_only", "graph_question")
 
 
@@ -25,6 +27,7 @@ def _load_scores() -> dict[str, Any]:
     qwen = json.loads(QWEN_RESULTS.read_text(encoding="utf-8"))
     strict_smol = json.loads(SMOL_STRICT.read_text(encoding="utf-8"))
     semantic_smol = json.loads(SMOL_SEMANTIC.read_text(encoding="utf-8"))
+    phi = json.loads(PHI_STRICT.read_text(encoding="utf-8"))
     scores: dict[str, dict[str, dict[str, float | int | None]]] = {}
     model_metadata: dict[str, dict[str, str]] = {}
     for key, model in qwen["models"].items():
@@ -66,6 +69,22 @@ def _load_scores() -> dict[str, Any]:
         "model_id": smol_runtime["model_id"],
         "revision": smol_runtime["model_revision"],
     }
+    phi_runtime = json.loads(PHI_RUN.read_text(encoding="utf-8"))
+    phi_name = "Phi-3.5-Vision"
+    phi_results = {result["condition"]: result for result in phi["results"] if result["model"] == "phi35"}
+    scores[phi_name] = {
+        condition: {
+            "strict": phi_results[condition]["assigned_item_accuracy"],
+            "semantic": phi_results[condition]["assigned_item_accuracy"],
+            "requests": phi_results[condition]["assigned_items"],
+            "graph_families": phi_results[condition]["family_count"],
+        }
+        for condition in CONDITIONS
+    }
+    model_metadata[phi_name] = {
+        "model_id": phi_runtime["model_id"],
+        "revision": phi_runtime["model_revision"],
+    }
     return {"scores": scores, "metadata": model_metadata}
 
 
@@ -80,6 +99,7 @@ def main() -> None:
             "qwen": "preserved Qwen development v2 report; original scoring retained",
             "smol_strict": "frozen strict Boolean JSON schema",
             "smol_semantic": "supplementary relaxed_v1 exact YES/NO or unquoted answer object",
+            "phi": "full 72-request Kaggle run; strict contract valid for all responses",
         },
         "models": scores,
         "model_metadata": loaded["metadata"],
@@ -87,6 +107,7 @@ def main() -> None:
             "All results use the same 24 assigned items and four intervention graph families.",
             "The strict and semantic scores differ when a model violates the response schema.",
             "This small development set is unreviewed by independent human annotators.",
+            "The models are not independent graph-family samples; all share the same four families.",
         ],
     }
     (OUTPUT / "chart_data.json").write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")

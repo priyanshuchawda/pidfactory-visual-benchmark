@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from scripts import build_advanced_composition_showcase as showcase
 
 from pidfactory.advanced_synthesis import synthesize_interacting_route_constraints
 from pidfactory.domain.composition import (
@@ -15,6 +16,46 @@ from pidfactory.domain.schema import ComponentType
 from pidfactory.layout.routing import build_geometry
 from pidfactory.oracle_registry import evaluate_oracle
 from pidfactory.pipeline import prepare_graph_geometry
+
+
+def test_showcase_cli_forwards_multiple_exact_synthesis_requests(monkeypatch, tmp_path) -> None:
+    received: dict[str, object] = {}
+
+    def fake_build(output, *, requests=None):
+        received["output"] = output
+        received["requests"] = requests
+        return {
+            "records": [{"validation": {"stub": True}}],
+            "rejected_layout_candidates": [],
+            "status": "accepted",
+            "topology_class_count": 1,
+        }
+
+    monkeypatch.setattr(showcase, "build_showcase", fake_build)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "build_advanced_composition_showcase.py",
+            "--output",
+            str(tmp_path),
+            "--request",
+            "517",
+            "6",
+            "18",
+            "24",
+            "--request",
+            "701",
+            "8",
+            "20",
+            "32",
+        ],
+    )
+
+    assert showcase.main() == 0
+    assert received == {
+        "output": tmp_path,
+        "requests": ((517, 6, 18, 24), (701, 8, 20, 32)),
+    }
 
 
 def _six_route_graph(seed: int = 512):

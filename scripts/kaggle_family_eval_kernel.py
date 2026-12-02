@@ -17,7 +17,7 @@ BUNDLE_SHA256 = "40d4749d69a2e614644dbd7320d987d28af33491c0cbcd74cadca67c037cafe
 INPUT_ROOT = Path("/kaggle/input")
 WORK = Path("/kaggle/working/pidfactory_eval")
 EXTRACT = Path("/kaggle/working/pidfactory_bundle")
-PHASE = "smoke_v5_qwen8_phi_full"
+PHASE = "qwen8_full_v6"
 
 
 def _input_tree() -> list[str]:
@@ -137,10 +137,12 @@ def main() -> None:
     summary: dict[str, object] = {"phase": PHASE, "started_unix": time.time(), "models": {}}
     models = summary["models"]
     assert isinstance(models, dict)
-    model_jobs = (
-        ("phi35", runner, "phi35", "phi35"),
-        ("qwen3vl_8b", runner.with_name("run_qwen3vl_family_eval.py"), "8b", "8b"),
-    )
+    model_jobs = ((
+        "qwen3vl_8b",
+        runner.with_name("run_qwen3vl_family_eval.py"),
+        "8b",
+        "8b",
+    ),)
     for model_key, model_runner, cli_model, output_key in model_jobs:
         command = [
             sys.executable,
@@ -156,8 +158,6 @@ def main() -> None:
             "--condition",
             "all",
         ]
-        if model_key == "qwen3vl_8b":
-            command.extend(("--limit", "1"))
         print("RUN", model_key, PHASE, flush=True)
         result = subprocess.run(
             command,
