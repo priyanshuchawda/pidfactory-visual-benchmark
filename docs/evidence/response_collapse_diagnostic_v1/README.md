@@ -8,4 +8,12 @@ Every task passed semantic graph validation, registered-oracle recomputation, fi
 
 Rebuild a new frozen version with `uv run python scripts/build_response_collapse_diagnostic.py --out docs/evidence/response_collapse_diagnostic_v2 --owner-key-out runs/response_collapse_diagnostic_v2_owner_key.private.json`.
 
-After publishing the package to `main`, qualify the Colab runner with `colab run --gpu T4 --timeout 0 --env PIDFACTORY_LIMIT=12 scripts/run_response_collapse_colab.py`. The runner downloads only this answer-free package and does not read the private owner key.
+## Initial actual model smoke
+
+Qwen3-VL-2B-Instruct was run in Colab on a free CPU runtime (Transformers 4.57.1, FP32, pinned revision `89644892e4d85e24eaac8bacfd4f463576704203`). The balanced smoke used two arrow-direction tasks, one positive and one negative, under four matched evidence representations: image, directed edge list, adjacency list and typed graph JSON. It returned 8/8 semantically correct responses. The two image responses were wrapped in Markdown fences, so exact JSON-format compliance was 6/8. These two tasks demonstrate elementary direction discrimination in this run; they do not explain the earlier complex-family response collapse or estimate general performance. See `colab_cpu_balanced_smoke_qwen3vl2b_v1/` for raw responses, metadata and locally scored results.
+
+An earlier four-request adapter smoke repeated the positive task across the same four evidence representations. It is preserved separately and excluded from the balanced result to avoid counting duplicate request contracts. Total generated responses across both runs were 12, covering 8 unique request IDs.
+
+Colab T4 allocation was refused during the balanced run, so this smoke used CPU and must not be treated as a GPU comparison. The private repository could not be cloned from the remote runtime; the answer-free smoke package was embedded in the submitted script. The complete package remains ready for upload to an authorized Colab session. Never upload the local owner key.
+
+For a GPU run, place the answer-free package ZIP on the Colab VM (for example, with `colab upload`) and set `PIDFACTORY_PACKAGE_ZIP` and `PIDFACTORY_PACKAGE_DIR` before executing `scripts/run_response_collapse_colab.py`. Use `colab run --gpu T4 --timeout 0` only when Colab allocates the requested free GPU. The runner does not read the private owner key.
