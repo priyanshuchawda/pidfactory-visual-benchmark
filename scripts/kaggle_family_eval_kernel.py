@@ -1,4 +1,4 @@
-"""Private Kaggle entry point for the frozen Qwen3-VL family evaluation."""
+"""Private Kaggle entry point for qualified multi-architecture smoke inference."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from pathlib import Path
 from zipfile import ZipFile
 
 GPU = "NvidiaL4"
-BUNDLE_SHA256 = "95cc8fc60d9ad5892b62003a942ada9ecf7a0e568d50d2e0cef14a47e456548e"
+BUNDLE_SHA256 = "ac5c239fe082598d312551cc63439da4ba40b6c49b8880783c1081f72c7d64cd"
 INPUT_ROOT = Path("/kaggle/input")
 WORK = Path("/kaggle/working/pidfactory_eval")
 EXTRACT = Path("/kaggle/working/pidfactory_bundle")
-PHASE = "smoke"
+PHASE = "smoke_v4_qwen8_phi"
 
 
 def _input_tree() -> list[str]:
@@ -38,7 +38,7 @@ def _find_package() -> tuple[Path, Path, str]:
         and (path / "question_only" / "package_manifest.json").is_file()
         and (path / "graph_question" / "package_manifest.json").is_file()
     )
-    runner_candidates = sorted(INPUT_ROOT.rglob("run_qwen3vl_family_eval.py"))
+    runner_candidates = sorted(INPUT_ROOT.rglob("run_multimodel_family_eval.py"))
     if package_candidates and runner_candidates:
         return package_candidates[0], runner_candidates[0], "extracted_dataset_files"
 
@@ -52,7 +52,7 @@ def _find_package() -> tuple[Path, Path, str]:
         with ZipFile(bundle) as archive:
             archive.extractall(EXTRACT)
         package_root = EXTRACT / "family_inference_inputs_v1"
-        runner = EXTRACT / "scripts" / "run_qwen3vl_family_eval.py"
+        runner = EXTRACT / "scripts" / "run_multimodel_family_eval.py"
         if package_root.is_dir() and runner.is_file():
             return package_root, runner, "verified_zip_bundle"
         raise FileNotFoundError("verified ZIP does not contain the frozen package and runner")
@@ -70,6 +70,31 @@ def main() -> None:
     accelerate = importlib.import_module("accelerate")
     safetensors = importlib.import_module("safetensors")
     torch = importlib.import_module("torch")
+    # Phi-3.5's pinned publisher code targets the Transformers 4 API. Keep this
+    # worker isolated from the existing Qwen environment and pin the compatible
+    # adapter runtime for both smoke-tested models.
+    install = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--quiet",
+            "--no-deps",
+            "transformers==4.57.1",
+            "tokenizers==0.22.1",
+            "huggingface_hub==0.36.0",
+            "num2words==0.5.14",
+            "docopt==0.6.2",
+        ],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    print("TRANSFORMERS_PIN_INSTALL", install.returncode, install.stdout[-2000:], flush=True)
+    if install.returncode != 0:
+        raise RuntimeError("unable to establish the pinned Transformers runtime")
     transformers = importlib.import_module("transformers")
 
     runtime = {
@@ -112,23 +137,26 @@ def main() -> None:
     summary: dict[str, object] = {"phase": PHASE, "started_unix": time.time(), "models": {}}
     models = summary["models"]
     assert isinstance(models, dict)
-    for model_key in ("2b", "4b"):
+    model_jobs = (
+        ("phi35", runner, "phi35", "phi35"),
+        ("qwen3vl_8b", runner.with_name("run_qwen3vl_family_eval.py"), "8b", "8b"),
+    )
+    for model_key, model_runner, cli_model, output_key in model_jobs:
         command = [
             sys.executable,
-            str(runner),
+            str(model_runner),
             "--package-root",
             str(package_root),
             "--out",
             str(WORK),
             "--model",
-            model_key,
+            cli_model,
+            "--label",
+            PHASE,
             "--condition",
             "all",
-            "--label",
-            "smoke" if PHASE == "smoke" else "primary_v1",
         ]
-        if PHASE == "smoke":
-            command.extend(("--limit", "1"))
+        command.extend(("--limit", "1"))
         print("RUN", model_key, PHASE, flush=True)
         result = subprocess.run(
             command,
@@ -142,9 +170,9 @@ def main() -> None:
         model_record: dict[str, object] = {"returncode": result.returncode}
         if result.returncode == 0:
             conditions: dict[str, list[dict[str, object]]] = {}
-            label = "smoke" if PHASE == "smoke" else "primary_v1"
+            label = PHASE
             for condition in ("image_question", "question_only", "graph_question"):
-                path = WORK / model_key / label / f"{condition}.jsonl"
+                path = WORK / output_key / label / f"{condition}.jsonl"
                 conditions[condition] = [
                     json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
                     if line.strip()

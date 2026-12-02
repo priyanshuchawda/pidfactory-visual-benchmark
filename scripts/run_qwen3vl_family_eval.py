@@ -23,6 +23,7 @@ from PIL import Image
 MODEL_REVISIONS = {
     "2b": ("Qwen/Qwen3-VL-2B-Instruct", "89644892e4d85e24eaac8bacfd4f463576704203"),
     "4b": ("Qwen/Qwen3-VL-4B-Instruct", "ebb281ec70b05090aa6165b016eac8ec08e71b17"),
+    "8b": ("Qwen/Qwen3-VL-8B-Instruct", "e766c28504dddf1cea2e8d0ab62072b98f19a5cf"),
 }
 PROMPT_VERSION = "pidfactory_boolean_json_v2"
 PROMPT_INSTRUCTION = (
@@ -365,12 +366,20 @@ def main() -> None:
     Qwen3VLForConditionalGeneration = transformers.Qwen3VLForConditionalGeneration
 
     model_id, revision = MODEL_REVISIONS[args.model]
+    gpu_devices = [
+        {
+            "name": torch.cuda.get_device_properties(index).name,
+            "total_memory_bytes": torch.cuda.get_device_properties(index).total_memory,
+        }
+        for index in range(torch.cuda.device_count())
+    ]
     gpu = torch.cuda.get_device_properties(0)
     print(
         json.dumps(
             {
                 "gpu": gpu.name,
                 "gpu_total_memory_bytes": gpu.total_memory,
+                "gpu_devices": gpu_devices,
                 "torch_version": torch.__version__,
                 "cuda_version": torch.version.cuda,
                 "transformers_version": __import__("transformers").__version__,
@@ -401,6 +410,7 @@ def main() -> None:
         "max_pixels": args.max_pixels,
         "processor_patch_size": getattr(processor.image_processor, "patch_size", None),
         "device_map": "auto",
+        "gpu_devices": gpu_devices,
     }
     model = Qwen3VLForConditionalGeneration.from_pretrained(
         model_id,
@@ -410,6 +420,7 @@ def main() -> None:
         low_cpu_mem_usage=True,
         attn_implementation="sdpa",
     ).eval()
+    runtime_metadata["model_device_map"] = getattr(model, "hf_device_map", None)
     conditions = (
         ("image_question", "question_only", "graph_question")
         if args.condition == "all"
