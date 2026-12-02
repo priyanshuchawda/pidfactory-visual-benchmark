@@ -32,11 +32,10 @@ uv run python scripts/export_family_inference_package.py \
   --seed 1162
 ```
 
-The request packages are prepared inputs only. No model inference has been run and no predictions
-are present. In the current execution environment, `nvidia-smi`, Kaggle CLI, PyTorch and
-Transformers are unavailable. This establishes that inference could not be run locally here; it
-does not establish whether an external Kaggle or Colab account has an available accelerator.
-No model weights were downloaded and no paid service was started.
+The request packages are frozen answer-free inputs. Completed exploratory model outputs and
+their owner-key-scored summaries are curated under
+[`docs/evidence/qwen3vl_development_v2/`](../../qwen3vl_development_v2/). The separate owner key
+remains local and is never included in that evidence package.
 
 Normalized provider outputs can be scored locally after export. Each JSONL row must contain the
 opaque `request_id`, a `status` (`ok`, `abstain`, `invalid_response`, or `request_error`), and a
@@ -79,18 +78,46 @@ condition for each model before the 144-request run. It saves outputs incrementa
 Google Drive. After downloading the output archive, keep the owner key local and score each
 model/condition JSONL with `scripts/score_family_predictions.py`.
 
+## Development model results
+
+The full 144-request development run completed in Colab on a Tesla T4. Each of Qwen3-VL-2B and
+Qwen3-VL-4B received 24 requests under each of the three conditions. Model revisions, runtime
+versions, raw response JSONL files, input hashes and strict owner-key scores are recorded in the
+curated evidence directory. The images were 1800 × 1100 natively and processed at 1280 × 800
+under the 1,048,576-pixel ceiling.
+
+Strict assigned-task accuracies were 2B: 50% graph, 0% image and 0% question-only; 4B: 50% graph,
+50% image and 0% question-only. The 2B image and question-only records all violated the strict
+Boolean response contract. The 4B question-only condition abstained on every item. Both models
+had zero completely correct intervention families in every condition. Semantic-normalized
+scores are also reported, but do not replace the strict scores. These are exploratory results
+from four small intervention families; independent blind review remains pending.
+
+Rebuild the curated records and strict scores locally with the private owner key:
+
+```bash
+uv run python scripts/curate_qwen3vl_development_run.py \
+  --run-root runs/pidfactory_colab_full_v2 \
+  --owner-key runs/family_inference_inputs_v1_owner_key.json \
+  --out docs/evidence/qwen3vl_development_v2
+```
+
+The script copies raw model outputs and writes aggregate results, but never copies the owner key.
+
 ## Kaggle execution status
 
 Kaggle OAuth was confirmed by an authenticated read-only kernel listing. The answer-free input
 package was uploaded as the private dataset
 [`adityagayal/pidfactory-family-eval-inputs-v1`](https://www.kaggle.com/datasets/adityagayal/pidfactory-family-eval-inputs-v1).
-A private L4 smoke kernel was created at
+A private GPU smoke kernel was created at
 [`adityagayal/pidfactory-qwen3vl-family-eval-smoke-v1`](https://www.kaggle.com/code/adityagayal/pidfactory-qwen3vl-family-eval-smoke-v1).
-The first version stopped because Kaggle expanded the uploaded ZIP into dataset files; the
-corrected version reads those extracted files directly. The corrected kernel was accepted by
-Kaggle but remained `QUEUED` at the last status check. No GPU allocation, model load, or model
-response has been observed yet. This is an external worker scheduling/quota state, not a completed
-smoke run. The owner key remains local and is not attached to the dataset or kernel.
+The initial attempt failed because it assumed a fixed mounted path. Version 4 locates the
+answer-free package under `/kaggle/input` and completed the smoke run. It recorded two Tesla T4
+devices, loaded both pinned model revisions and produced six genuine outputs (one request per
+condition and model); those outputs were accepted by the local scorer. The smoke used the Kaggle
+runtime's Transformers 5.20.2 and is kept separate from the full Colab run's Transformers 4.57.1
+results. Raw smoke outputs and runtime metadata are included in the curated evidence directory.
+The owner key was not attached to the dataset or kernel.
 
 The [Colab notebook](../../../../notebooks/pidfactory_qwen3vl_family_eval_colab.ipynb) remains a
 fallback if Kaggle does not allocate a worker. It does not require a Hugging Face token for these
