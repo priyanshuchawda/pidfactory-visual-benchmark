@@ -16,6 +16,8 @@ contains each completed change. Historical evaluation outputs remain immutable.
   (OpenCV was installed locally).
 - [x] Remote fast regression tier: 323 passed, 1 skipped, 34 deselected in
   29.08 seconds. The skipped raster module requires the optional `raster` extra.
+- [x] Full local release suite: 359 passed in 413.43 seconds. Slowest tests
+  were balanced generation (136.22 seconds) and pair scoring (108.96 seconds).
 - [x] Offline CLI integration: `tests/integration/test_cli.py::test_demo_is_offline_and_complete`
   passed locally and remotely (1 test; 3.53 seconds in CI).
 - [x] `uv build` created source and wheel distributions.
@@ -24,11 +26,13 @@ contains each completed change. Historical evaluation outputs remain immutable.
   (run [46972754841](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46972754841)).
 - [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
   passes the six built-in patterns.
-- [ ] Run the full release suite with durations and investigate any failures.
-- [ ] Run `pidfactory doctor`, `pidfactory self-test`, saved-artifact validation,
-  and clean-environment studio checks.
-- [ ] Reproduce and profile the balanced family-quota integration test. A prior
-  120-second attempt did not complete; it must not be described as passed.
+- [x] Reproduced and profiled the balanced family-quota integration test; it
+  passes in 135.28 seconds alone and 136.22 seconds in the full suite. Stack
+  samples identified A* segment-contact checks and per-label CairoSVG
+  rasterization as hotspots. A* now reuses contact classifications, filters
+  distant segments by expanded bounds, and the raster audit renders all labels
+  in one pass. The full test still takes over two minutes.
+- [ ] Run saved-artifact validation and clean-environment studio checks.
 
 ## Phase 1 — Graph and oracle correctness
 

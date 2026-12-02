@@ -153,23 +153,21 @@ def audit_raster_text_routes(
     collisions: list[RasterCollision] = []
     label_pixels = 0
     total_overlap = 0
-    for owner, (text, rect) in sorted(parsed.labels.items()):
-        anchor_x = rect.x + rect.width / 2
-        anchor_y = rect.y + rect.height - 3
-        label_mask = _rasterize(
-            _mask_svg(
-                frame,
-                (
-                    f'<text x="{anchor_x:g}" y="{anchor_y:g}" '
-                    'font-family="DejaVu Sans, Arial, sans-serif" '
-                    f'font-size="{font_size}" font-weight="bold" text-anchor="middle" '
-                    f'fill="black">{escape(text)}</text>',
-                ),
-            ),
-            png_width,
-            png_height,
-        )
-        label_ink = _ink_pixels(label_mask)
+    label_items = sorted(parsed.labels.items())
+    label_shapes = tuple(
+        f'<text x="{rect.x + rect.width / 2:g}" y="{rect.y + rect.height - 3:g}" '
+        'font-family="DejaVu Sans, Arial, sans-serif" '
+        f'font-size="{font_size}" font-weight="bold" text-anchor="middle" '
+        f'fill="black">{escape(text)}</text>'
+        for _, (text, rect) in label_items
+    )
+    # Rasterize all labels in one CairoSVG call. The per-label collision test
+    # below uses the already measured label bounds, so drawing labels together
+    # preserves the same union of glyph pixels while avoiding one full image
+    # rasterization per component.
+    label_mask = _rasterize(_mask_svg(frame, label_shapes), png_width, png_height)
+    label_ink = _ink_pixels(label_mask)
+    for owner, (text, rect) in label_items:
         anchors = _owner_anchors(graph, geometry, owner)
         radius_x = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_x))
         radius_y = max(2, ceil(_OWNER_CONTACT_RADIUS * scale_y))

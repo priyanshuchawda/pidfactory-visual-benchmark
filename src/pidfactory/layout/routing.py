@@ -23,7 +23,6 @@ from pidfactory.layout.geometry import (
     collinear_overlap,
     compute_crossings,
     estimate_text_width,
-    segment_intersection,
     segment_rect_overlap_midpoint,
 )
 from pidfactory.layout.planner import (
@@ -408,19 +407,47 @@ def _astar_core(
     y_index = {value: index for index, value in enumerate(ys)}
     start_node = (x_index[round(start.x, 3)], y_index[round(start.y, 3)])
     goal_node = (x_index[round(end.x, 3)], y_index[round(end.y, 3)])
+    committed_bounds = tuple(
+        (
+            segment,
+            min(segment.start.x, segment.end.x),
+            min(segment.start.y, segment.end.y),
+            max(segment.start.x, segment.end.x),
+            max(segment.start.y, segment.end.y),
+        )
+        for segment in committed
+    )
 
     def point_of(node: tuple[int, int]) -> Point:
         return Point(xs[node[0]], ys[node[1]])
 
-    def move_allowed(from_node: tuple[int, int], to_node: tuple[int, int]) -> bool:
+    def move_intersection_cost(from_node: tuple[int, int], to_node: tuple[int, int]) -> int | None:
+        """Return crossing count for a legal move, or ``None`` when blocked."""
         move = Segment("probe", kind, point_of(from_node), point_of(to_node))
         if any(_segment_hits_box(move, box) for box in boxes.values()):
-            return False
-        for other in committed:
+            return None
+        intersections = 0
+        move_min_x = min(move.start.x, move.end.x) - _HARD_HIT_TOLERANCE
+        move_min_y = min(move.start.y, move.end.y) - _HARD_HIT_TOLERANCE
+        move_max_x = max(move.start.x, move.end.x) + _HARD_HIT_TOLERANCE
+        move_max_y = max(move.start.y, move.end.y) + _HARD_HIT_TOLERANCE
+        for other, other_min_x, other_min_y, other_max_x, other_max_y in committed_bounds:
+            # Contact classification is needed only when these tolerance-
+            # expanded axis-aligned bounds overlap. This avoids constructing
+            # a contact record for every distant committed segment per A* ray.
+            if (
+                other_max_x < move_min_x
+                or other_min_x > move_max_x
+                or other_max_y < move_min_y
+                or other_min_y > move_max_y
+            ):
+                continue
             if collinear_overlap(move, other):
-                return False
+                return None
             contact = classify_segment_contact(move, other, tolerance=_HARD_HIT_TOLERANCE)
             if contact is None or contact.kind == "proper_intersection":
+                if contact is not None:
+                    intersections += 1
                 continue
             shared_junction = any(
                 contact.point.distance_to(point) < 1e-6
@@ -430,8 +457,9 @@ def _astar_core(
                 )
             )
             if not shared_junction:
-                return False
-        return True
+                return None
+            intersections += 1
+        return intersections
 
     def heuristic(node: tuple[int, int]) -> float:
         point = point_of(node)
@@ -468,12 +496,9 @@ def _astar_core(
         for ray in directions:
             admitted = 0
             for neighbor in ray:
-                if not move_allowed(node, neighbor):
+                intersections = move_intersection_cost(node, neighbor)
+                if intersections is None:
                     continue
-                move = Segment("probe", kind, point_of(node), point_of(neighbor))
-                intersections = sum(
-                    1 for other in committed if segment_intersection(move, other) is not None
-                )
                 new_cost = (
                     cost + point_of(node).distance_to(point_of(neighbor)) + 45 * intersections
                 )
