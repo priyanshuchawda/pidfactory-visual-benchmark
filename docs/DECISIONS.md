@@ -352,3 +352,11 @@
 - **Decision:** Shortcut-screen v2 groups normalized exact question strings, reports lookup accuracy only on repeated groups with explicit coverage, and counts groups containing multiple answer classes. It audits that layout-invariant and topology-counterfactual pair members retain identical wording; layout-invariant pairs must also retain the answer.
 - **Consequence:** The measure is explicitly a repeated-string resubstitution diagnostic, not a held-out question-only classifier or model result. The generated 12-task pilot has five repeated groups from answer-preserving layout variants and no answer-changing question groups, so it does not establish counterfactual sensitivity.
 
+## ADR-045 - Make marker identity normalization idempotent across profiles
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** A newly generated 96-task balanced candidate passed generation but the saved-run verifier found terminal rewrite-hash mismatches on 12 tasks. Diagnostic composition had already neutralized marker labels under `neutral_all_profiles_v2`; a later task-stage pass recognized only `diagnostic_neutral_v1` and randomized junction labels a second time after rewrite hashes were recorded.
+- **Decision:** Treat both supported neutral marker schemes as already normalized in `neutralize_marker_labels`. Preserve existing neutral marker identities when later geometry reconciliation invokes the task-stage normalizer. Add a regression asserting that diagnostic rewrite graphs remain unchanged under the second pass.
+- **Consequence:** Marker normalization no longer mutates graph identity after rewrite provenance is committed. The 96-task candidate generated before this fix remains rejected and must be regenerated; no validity claim is transferred from the old run.
+

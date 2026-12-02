@@ -14,7 +14,10 @@ def neutralize_marker_labels(graph: DiagramGraph, seed: int) -> DiagramGraph:
         if isinstance(raw_crossings, list)
         else []
     )
-    already_neutral = graph.metadata.get("marker_label_scheme") == "diagnostic_neutral_v1"
+    already_neutral = graph.metadata.get("marker_label_scheme") in {
+        "diagnostic_neutral_v1",
+        "neutral_all_profiles_v2",
+    }
     neutral_crossings = {
         marker_id
         for marker_id in crossing_ids

@@ -90,6 +90,7 @@ def test_diagnostic_rewrite_junctions_are_neutral_before_hashing() -> None:
     assert (
         semantic_graph_hash(composed.graph) == composed.rewrite_history[-1].destination_graph_hash
     )
+    assert _neutralize_diagnostic_marker_tags(composed.graph, 0) == composed.graph
 
 
 def test_diagnostic_component_tags_are_independent_of_serial_position() -> None:

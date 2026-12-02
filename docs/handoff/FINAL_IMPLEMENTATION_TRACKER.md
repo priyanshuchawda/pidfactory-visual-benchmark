@@ -106,6 +106,13 @@ contains each completed change. Historical evaluation outputs remain immutable.
   rechecked with the current saved-byte validator and failed on geometry,
   crossing declarations and raster labels. It is historical evidence only and
   is excluded from the new pilot.
+- [ ] A 96-task balanced common candidate was generated in
+  `runs/research_v4_common_candidate_20261203/` (244 attempts, 9 question
+  operations, 45 typed topology classes; no shortcut flags), but saved-byte
+  validation rejected 12 rewritten graphs because marker tag normalization ran
+  after rewrite hashes and was not idempotent across the two neutral-label
+  schemes. Fixed in the current source; focused marker/rewrite/quota suite passed
+  20 tests in 132.32s. Regenerate and revalidate before considering a freeze.
 - [ ] Integrate text, visual and packaging shortcut baselines into dataset
   acceptance, including held-out family splits.
 - [ ] Add positive/negative matched families for crossings, signal assignment,
