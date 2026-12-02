@@ -1,6 +1,7 @@
-"""Execute the frozen response-collapse package on a Colab GPU with Qwen3-VL-2B.
+"""Execute a frozen response package on Colab with Qwen3-VL-2B.
 
-The answer key is never read. Configure selection through ``PIDFACTORY_*``
+The answer key is never read. GPU is preferred; CPU execution requires explicit
+``PIDFACTORY_ALLOW_CPU=1``. Configure selection through ``PIDFACTORY_*``
 environment variables when invoking this file with ``colab exec -f``.
 """
 
@@ -70,13 +71,20 @@ def _strict_answer(raw: str, response_format: str, choices: dict[str, str] | Non
             parsed = json.loads(raw.strip())
         except json.JSONDecodeError:
             return None
-        value = parsed.get("answer") if isinstance(parsed, dict) else None
+        if not isinstance(parsed, dict) or set(parsed) != {"answer"}:
+            return None
+        value = parsed["answer"]
         return value if isinstance(value, bool) else None
     if response_format == "plain_yes_no":
         value = raw.strip().upper()
         return value == "YES" if value in {"YES", "NO"} else None
     value = raw.strip().upper()
-    if value not in {"A", "B"} or choices is None:
+    if (
+        value not in {"A", "B"}
+        or choices is None
+        or set(choices) != {"A", "B"}
+        or set(choices.values()) != {"YES", "NO"}
+    ):
         return None
     return choices[value] == "YES"
 
@@ -113,6 +121,28 @@ def _semantic_answer(raw: str, response_format: str, choices: dict[str, str] | N
     if isinstance(value, str) and value.strip().casefold() in {"true", "false"}:
         return value.strip().casefold() == "true"
     return None
+
+
+def _completed_request_ids(output: Path, rows: list[dict[str, Any]]) -> set[str]:
+    """Load resumable outputs only when each stored request hash still matches."""
+    if not output.exists():
+        return set()
+    request_by_id = {row["request_id"]: row for row in rows}
+    if len(request_by_id) != len(rows):
+        raise ValueError("current request contract contains duplicate request IDs")
+    completed: set[str] = set()
+    for line in output.read_text().splitlines():
+        result = json.loads(line)
+        request_id = result.get("request_id")
+        expected = request_by_id.get(request_id)
+        if (
+            expected is None
+            or request_id in completed
+            or result.get("request_sha256") != expected.get("request_sha256")
+        ):
+            raise ValueError("resume output contains unknown, duplicate, or changed requests")
+        completed.add(request_id)
+    return completed
 
 
 def main() -> None:
@@ -247,6 +277,9 @@ def main() -> None:
             str(key): str(value) if isinstance(value, torch.device) else value
             for key, value in resolved_device_map.items()
         }
+    max_new_tokens = int(os.environ.get("PIDFACTORY_MAX_NEW_TOKENS", "64"))
+    if max_new_tokens <= 0:
+        raise ValueError("PIDFACTORY_MAX_NEW_TOKENS must be positive")
     metadata = {
         "model_id": MODEL_ID,
         "model_revision": MODEL_REVISION,
@@ -260,7 +293,7 @@ def main() -> None:
         "device_map": resolved_device_map,
         "processor_min_pixels": MIN_PIXELS,
         "processor_max_pixels": MAX_PIXELS,
-        "generation": {"do_sample": False, "max_new_tokens": 64},
+        "generation": {"do_sample": False, "max_new_tokens": max_new_tokens},
         "package_sha256": _sha(request_bytes),
         "source_commit": source_commit,
         "selection_contract": selection_contract,
@@ -274,13 +307,9 @@ def main() -> None:
         metadata_path.parent.mkdir(parents=True, exist_ok=True)
         metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
 
-    completed: set[str] = set()
-    if output.exists():
-        for line in output.read_text().splitlines():
-            result = json.loads(line)
-            if result["request_id"] not in expected_ids or result["request_id"] in completed:
-                raise ValueError("resume output contains unknown or duplicate request IDs")
-            completed.add(result["request_id"])
+    completed = _completed_request_ids(output, rows)
+    if not completed.issubset(expected_ids):
+        raise ValueError("resume output contains IDs outside the selected request contract")
     with output.open("a", encoding="utf-8") as stream:
         for index, row in enumerate(rows, 1):
             if row["request_id"] in completed:
@@ -315,6 +344,12 @@ def main() -> None:
                 "processor_pixel_values_shape": None,
                 "processor_input_ids_shape": None,
                 "processor_image_grid_thw": None,
+                "input_token_count": None,
+                "generated_token_count": None,
+                "max_new_tokens": max_new_tokens,
+                "eos_observed": None,
+                "generation_limit_reached": None,
+                "finish_reason": None,
                 "error": None,
             }
             try:
@@ -329,6 +364,7 @@ def main() -> None:
                     record["processor_pixel_values_shape"] = list(inputs["pixel_values"].shape)
                 if "input_ids" in inputs:
                     record["processor_input_ids_shape"] = list(inputs["input_ids"].shape)
+                    record["input_token_count"] = int(inputs["input_ids"].shape[-1])
                 if "image_grid_thw" in inputs:
                     record["processor_image_grid_thw"] = (
                         inputs["image_grid_thw"].detach().cpu().tolist()
@@ -336,8 +372,20 @@ def main() -> None:
                 if cuda_available:
                     torch.cuda.reset_peak_memory_stats()
                 with torch.inference_mode():
-                    generated = model.generate(**inputs, do_sample=False, max_new_tokens=64)
+                    generated = model.generate(
+                        **inputs, do_sample=False, max_new_tokens=max_new_tokens
+                    )
                 tail = generated[0, inputs["input_ids"].shape[-1] :]
+                generated_token_count = int(tail.shape[-1])
+                eos_token_ids = model.generation_config.eos_token_id
+                if eos_token_ids is None:
+                    eos_ids: set[int] = set()
+                elif isinstance(eos_token_ids, int):
+                    eos_ids = {eos_token_ids}
+                else:
+                    eos_ids = {int(token_id) for token_id in eos_token_ids}
+                eos_observed = any(int(token_id) in eos_ids for token_id in tail.tolist())
+                limit_reached = generated_token_count >= max_new_tokens and not eos_observed
                 raw = processor.decode(
                     tail, skip_special_tokens=True, clean_up_tokenization_spaces=False
                 ).strip()
@@ -349,6 +397,10 @@ def main() -> None:
                         "strict_answer": strict,
                         "semantic_answer": semantic,
                         "raw_response": raw,
+                        "generated_token_count": generated_token_count,
+                        "eos_observed": eos_observed,
+                        "generation_limit_reached": limit_reached,
+                        "finish_reason": "eos" if eos_observed else "max_tokens" if limit_reached else "other",
                         "cuda_peak_memory_allocated_bytes": (
                             torch.cuda.max_memory_allocated() if cuda_available else None
                         ),

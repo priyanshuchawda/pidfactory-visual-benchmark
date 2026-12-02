@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -14,6 +15,69 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from scripts.run_response_collapse_colab import _semantic_answer, _strict_answer  # noqa: E402
+
+INFRASTRUCTURE_STATUSES = {"request_error", "infrastructure_error", "runtime_error"}
+ABSTENTION_RESPONSES = {
+    "abstain",
+    "cannot determine",
+    "cannot be determined",
+    "cannot answer",
+    "unknown",
+    "insufficient information",
+    "i don't know",
+}
+
+
+def _response_classification(
+    raw: dict[str, Any] | None,
+    *,
+    response_format: str,
+    choice_map: dict[str, str] | None,
+    strict_answer: bool | None,
+    semantic_answer: bool | None,
+    reference_answer: bool,
+) -> str:
+    if raw is None:
+        return "missing_output"
+    if raw.get("status") in INFRASTRUCTURE_STATUSES:
+        return "infrastructure_failure"
+    text = str(raw.get("raw_response", "")).strip()
+    if strict_answer is not None:
+        return "strict_valid_correct" if strict_answer is reference_answer else "strict_valid_incorrect"
+    labels = {label.upper() for label in re.findall(r"\b(?:YES|NO|TRUE|FALSE)\b", text, re.I)}
+    if {"YES", "NO"}.issubset(labels) or {"TRUE", "FALSE"}.issubset(labels):
+        return "conflicting_response"
+    if semantic_answer is not None:
+        return (
+            "semantically_recoverable_correct"
+            if semantic_answer is reference_answer
+            else "semantically_recoverable_incorrect"
+        )
+    if not text:
+        return "missing_final_answer"
+    if raw.get("generation_limit_reached") is True:
+        return "missing_final_answer"
+    if text.casefold() in ABSTENTION_RESPONSES:
+        return "explicit_abstention"
+    if response_format == "randomized_multiple_choice" and choice_map is not None:
+        match = re.fullmatch(r"([AB])(?:[.):\s-]+(YES|NO))", text, flags=re.IGNORECASE)
+        if match and choice_map.get(match.group(1).upper(), "").upper() != match.group(2).upper():
+            return "conflicting_response"
+    if raw.get("eos_observed") is True:
+        return "missing_final_answer"
+    return "unparseable_output"
+
+
+def _termination_classification(raw: dict[str, Any] | None) -> str:
+    if raw is None:
+        return "not_run"
+    if raw.get("status") in INFRASTRUCTURE_STATUSES:
+        return "infrastructure_failure"
+    if raw.get("generation_limit_reached") is True:
+        return "confirmed_generation_budget_exhaustion"
+    if raw.get("eos_observed") is True:
+        return "eos_observed"
+    return "termination_unconfirmed"
 
 
 def score_run(
@@ -66,7 +130,7 @@ def score_run(
                 "reference_answer_local_score_only": answers[request_id],
             }
         )
-        if raw is not None:
+        if raw is not None and raw.get("status") not in INFRASTRUCTURE_STATUSES:
             row["strict_answer"] = _strict_answer(
                 row["raw_response"], request["response_format"], request.get("choice_map")
             )
@@ -85,8 +149,18 @@ def score_run(
             row["strict_answer"] is answers[request_id]
         )
         row["semantic_correct_local_score_only"] = (
-            row["semantic_answer"] is answers[request_id]
+            row["semantic_answer"] is not None
+            and row["semantic_answer"] is answers[request_id]
         )
+        row["response_classification"] = _response_classification(
+            raw,
+            response_format=request["response_format"],
+            choice_map=request.get("choice_map"),
+            strict_answer=row["strict_answer"],
+            semantic_answer=row["semantic_answer"],
+            reference_answer=answers[request_id],
+        )
+        row["termination_classification"] = _termination_classification(raw)
         scored.append(row)
 
     representations = list(dict.fromkeys(row["evidence_representation"] for row in requests))
@@ -110,10 +184,16 @@ def score_run(
             ),
             "invalid_responses": sum(row["status"] == "invalid_response" for row in group),
             "runtime_errors": sum(
-                row["status"] in {"request_error", "infrastructure_error"} for row in group
+                row["response_classification"] == "infrastructure_failure" for row in group
             ),
             "semantic_response_distribution": dict(
                 sorted(Counter(str(row["semantic_answer"]) for row in group).items())
+            ),
+            "response_classifications": dict(
+                sorted(Counter(row["response_classification"] for row in group).items())
+            ),
+            "termination_classifications": dict(
+                sorted(Counter(row["termination_classification"] for row in group).items())
             ),
         }
 
@@ -195,12 +275,29 @@ def score_run(
                                 if row["response_format"] == response_format
                             }
                         )
+                        and all(
+                            row["semantic_answer"] is not None
+                            for row in group
+                            if row["response_format"] == response_format
+                        )
+                        and len(
+                            {
+                                row["semantic_answer"]
+                                for row in group
+                                if row["response_format"] == response_format
+                            }
+                        )
                         == 1
                         for response_format in response_formats
                     )
                 ),
-                "all_representations_correct": all(
-                    row["semantic_correct_local_score_only"] for row in group
+                "all_representations_correct": (
+                    len(group) == len(representations) * len(response_formats)
+                    and all(
+                        row["semantic_answer"] is not None
+                        and row["semantic_correct_local_score_only"]
+                        for row in group
+                    )
                 ),
             }
         )
@@ -218,8 +315,17 @@ def score_run(
             "semantic_answered": sum(row["semantic_answer"] is not None for row in scored),
             "strict_correct": sum(row["strict_correct_local_score_only"] for row in scored),
             "strict_valid": sum(row["strict_answer"] is not None for row in scored),
+            "semantic_response_distribution": dict(
+                sorted(Counter(str(row["semantic_answer"]) for row in scored).items())
+            ),
         },
         "status_counts": dict(Counter(row["status"] for row in scored)),
+        "response_classification_counts": dict(
+            sorted(Counter(row["response_classification"] for row in scored).items())
+        ),
+        "termination_classification_counts": dict(
+            sorted(Counter(row["termination_classification"] for row in scored).items())
+        ),
         "by_representation": by_representation,
         "by_response_format": by_response_format,
         "by_representation_and_response_format": by_representation_and_format,

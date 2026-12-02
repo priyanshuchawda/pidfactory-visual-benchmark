@@ -37,3 +37,6 @@ colab run --timeout 0 /tmp/pidfactory_qwen_smoke.py
 ```
 
 Score the retrieved raw records locally with `scripts/score_response_collapse_run.py` and the local ignored owner-key file. Do not upload that key.
+
+
+Corrected, missing-safe rescoring is preserved separately in [`scoring_v2/`](scoring_v2/README.md); the original score files remain unchanged.

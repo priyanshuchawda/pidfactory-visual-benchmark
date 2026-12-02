@@ -37,7 +37,7 @@ Across the 36 plain YES/NO requests, semantic accuracy was 24/36 (66.7%) and str
 
 Representation-level results were mixed on these same tasks: typed graph JSON had 18/24 semantic-correct responses (75.0%), directed edge lists 16/24 (66.7%), and adjacency lists 13/24 (54.2%). These are repeated measures over 12 graph tasks, so request counts are not independent sample counts. They do not establish a general ranking of encodings.
 
-No global positive-answer collapse appeared in this run: semantic answers were balanced overall among answered responses (33 True, 24 False) with 15 unparsed/abstaining outputs. This differs from the historical InternVL image-condition pattern, but this is one model on a small matched diagnostic subset and does not resolve the prior cross-model result.
+No global positive-answer collapse appeared in this run: semantic answers were 24 True and 33 False, with 15 unparsed/abstaining outputs. This differs from the historical InternVL image-condition pattern, but this is one model on a small matched diagnostic subset and does not resolve the prior cross-model result. The earlier prose in this report transposed the True and False totals; this corrected count is computed from the preserved scored rows.
 
 The longest invalid responses occurred on some four-hop, alternative-route and interacting-constraint multiple-choice prompts and included explanatory text. The run used a 64-token cap; output truncation is a possible confound, but finish reasons/token exhaustion were not recorded, so it is not established.
 
@@ -62,3 +62,6 @@ uv run python scripts/score_response_collapse_run.py \
 ```
 
 This is exploratory development evidence from one small model configuration on CPU. The set has 12 underlying graph tasks, contains no image requests in this format run, and has not received independent human review. It is not a final benchmark result.
+
+
+Corrected, missing-safe rescoring is preserved separately in [`scoring_v2/`](scoring_v2/README.md); the original score files remain unchanged.

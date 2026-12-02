@@ -55,6 +55,7 @@ def build_script(
     source_commit: str,
     allow_cpu: bool,
     limit: int = 0,
+    max_new_tokens: int = 64,
 ) -> None:
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", source_commit):
         raise ValueError("source commit must be a commit hash, ref name, or uploaded-package")
@@ -74,6 +75,9 @@ def build_script(
         setup["PIDFACTORY_ALLOW_CPU"] = "1"
     if limit < 0:
         raise ValueError("limit cannot be negative")
+    if max_new_tokens <= 0:
+        raise ValueError("max_new_tokens must be positive")
+    setup["PIDFACTORY_MAX_NEW_TOKENS"] = str(max_new_tokens)
     if limit:
         setup["PIDFACTORY_LIMIT"] = str(limit)
     env_lines = "\n".join(f"os.environ[{key!r}] = {value!r}" for key, value in setup.items())
@@ -98,6 +102,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--allow-cpu", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--max-new-tokens", type=int, default=64)
     args = parser.parse_args()
     build_script(
         args.runner,
@@ -106,6 +111,7 @@ def main() -> None:
         args.source_commit,
         args.allow_cpu,
         args.limit,
+        args.max_new_tokens,
     )
     print(
         json.dumps(
