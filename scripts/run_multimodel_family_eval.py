@@ -33,7 +33,8 @@ from pidfactory.image_tiling import internvl_grid  # noqa: E402
 from pidfactory.model_registry import TRANSFORMERS_MODELS, validate_model_registry  # noqa: E402
 
 MODEL_REGISTRY = {
-    key: TRANSFORMERS_MODELS[key] for key in ("smol2", "phi35", "internvl35_8b")
+    key: TRANSFORMERS_MODELS[key]
+    for key in ("smol2", "phi35", "internvl35_8b", "llava_next_mistral7b")
 }
 
 
@@ -161,6 +162,31 @@ def load_model(model_key: str, torch: Any, transformers: Any) -> tuple[Any, Any,
             "reviewed_remote_code_revision": revision,
         }
         return model, tokenizer, settings
+    if model_key == "llava_next_mistral7b":
+        processor = transformers.AutoProcessor.from_pretrained(
+            model_id,
+            revision=revision,
+        )
+        processor.tokenizer.padding_side = "left"
+        model_class = getattr(transformers, "LlavaNextForConditionalGeneration", None)
+        if model_class is None:
+            raise RuntimeError("installed Transformers lacks LlavaNextForConditionalGeneration")
+        model = model_class.from_pretrained(
+            model_id,
+            revision=revision,
+            torch_dtype=torch.float16,
+            device_map="auto",
+            low_cpu_mem_usage=True,
+            attn_implementation="sdpa",
+        ).eval()
+        settings = {
+            "precision": "float16",
+            "quantization": None,
+            "attention_implementation": "sdpa",
+            "image_processor": "LLaVA-NeXT processor with checkpoint native dynamic-resolution handling",
+            "trust_remote_code": False,
+        }
+        return model, processor, settings
     raise ValueError(f"unknown model key: {model_key}")
 
 
@@ -286,6 +312,109 @@ def _run_internvl_condition(
             del pixel_values
             torch.cuda.empty_cache()
             print(f"internvl35_8b {index}/{len(rows)} {request_id} {result['status']}", flush=True)
+    return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
+
+
+def _run_llava_condition(
+    *, model: Any, processor: Any, torch: Any, package_dir: Path,
+    output_path: Path, runtime: dict[str, Any], limit: int | None,
+) -> dict[str, Any]:
+    """Run LLaVA-NeXT with its checkpoint chat template and native processor."""
+    manifest, rows = verify_package(package_dir)
+    request_ids = {str(row["request_id"]) for row in rows}
+    if limit is not None:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        rows = rows[:limit]
+        request_ids = {str(row["request_id"]) for row in rows}
+    metadata = {
+        "model_id": MODEL_REGISTRY["llava_next_mistral7b"].model_id,
+        "model_revision": MODEL_REGISTRY["llava_next_mistral7b"].revision,
+        "condition": manifest["input_condition"],
+        "request_order_sha256": manifest["request_order_sha256"],
+        "precision": "float16",
+        "quantization": None,
+        "prompt_version": "pidfactory_boolean_json_v2_llava_next_chat_v1",
+        "generation": {"do_sample": False, "max_new_tokens": 64},
+        "runtime": runtime,
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata_path = output_path.with_suffix(".metadata.json")
+    if output_path.exists() and not metadata_path.exists():
+        raise ValueError("refusing to resume output without metadata")
+    if metadata_path.exists() and json.loads(metadata_path.read_text()) != metadata:
+        raise ValueError("resume metadata does not match the frozen request contract")
+    if not metadata_path.exists():
+        metadata_path.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+    completed = _load_results(output_path, request_ids)
+    expected_hash = {item["request_id"]: item["request_sha256"] for item in manifest["records"]}
+    with output_path.open("a" if output_path.exists() else "w", encoding="utf-8") as out:
+        for index, row in enumerate(rows, start=1):
+            request_id = str(row["request_id"])
+            if request_id in completed:
+                continue
+            result: dict[str, Any] = {
+                "request_id": request_id,
+                "request_sha256": expected_hash[request_id],
+                "status": "request_error",
+                "answer": None,
+                "raw_response": "",
+                "model_id": MODEL_REGISTRY["llava_next_mistral7b"].model_id,
+                "model_revision": MODEL_REGISTRY["llava_next_mistral7b"].revision,
+                "input_condition": manifest["input_condition"],
+                "native_image_size": None,
+                "processed_pixel_values_shape": None,
+                "latency_ms": None,
+                "error": None,
+            }
+            inputs = None
+            started = time.perf_counter()
+            try:
+                content: list[dict[str, Any]] = []
+                image = None
+                if manifest["input_condition"] == "image_question":
+                    raw_image = (package_dir / row["image_file"]).read_bytes()
+                    with Image.open(BytesIO(raw_image)) as source:
+                        image = source.convert("RGB")
+                    result["native_image_size"] = [image.width, image.height]
+                    content.append({"type": "image"})
+                content.append({"type": "text", "text": _request_text(row)})
+                conversation = [{"role": "user", "content": content}]
+                prompt = processor.apply_chat_template(
+                    conversation, add_generation_prompt=True
+                )
+                inputs = processor(
+                    images=image,
+                    text=prompt,
+                    return_tensors="pt",
+                ).to(model.device)
+                pixel_values = inputs.get("pixel_values")
+                if pixel_values is not None:
+                    result["processed_pixel_values_shape"] = list(pixel_values.shape)
+                torch.cuda.reset_peak_memory_stats()
+                with torch.inference_mode():
+                    generated = model.generate(
+                        **inputs, do_sample=False, max_new_tokens=64
+                    )
+                raw = processor.decode(
+                    generated[0, inputs["input_ids"].shape[-1] :],
+                    skip_special_tokens=True,
+                    clean_up_tokenization_spaces=False,
+                ).strip()
+                status, answer, parsed = normalize_response(raw)
+                result.update({"status": status, "answer": answer, "raw_response": raw,
+                               "parsed_json": parsed,
+                               "cuda_peak_memory_allocated_bytes": torch.cuda.max_memory_allocated()})
+            except Exception as error:
+                result["error"] = f"{type(error).__name__}: {error}"
+                torch.cuda.empty_cache()
+            result["latency_ms"] = round((time.perf_counter() - started) * 1000)
+            out.write(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+            del inputs
+            torch.cuda.empty_cache()
+            print(f"llava_next_mistral7b {index}/{len(rows)} {request_id} {result['status']}", flush=True)
     return {"condition": manifest["input_condition"], "selected": len(rows), "output": str(output_path)}
 
 
@@ -559,6 +688,8 @@ def main() -> None:
             runner = _run_phi_condition
         elif args.model == "internvl35_8b":
             runner = _run_internvl_condition
+        elif args.model == "llava_next_mistral7b":
+            runner = _run_llava_condition
         else:
             runner = _run_smol_condition
         result = runner(

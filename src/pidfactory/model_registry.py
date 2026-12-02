@@ -67,6 +67,14 @@ TRANSFORMERS_MODELS: dict[str, TransformersModel] = {
         "internvl35",
         trust_remote_code=True,
     ),
+    "llava_next_mistral7b": TransformersModel(
+        "llava_next_mistral7b",
+        "llava-hf/llava-v1.6-mistral-7b-hf",
+        "2424fdd47412fccc66d91719126b420e9fbd7065",
+        "LLaVA-NeXT/Mistral-7B",
+        "apache-2.0",
+        "llava_next",
+    ),
 }
 
 
