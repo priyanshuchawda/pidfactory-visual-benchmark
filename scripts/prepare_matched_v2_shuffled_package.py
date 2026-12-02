@@ -104,6 +104,7 @@ def build(
         "source_requests_sha256": source_hash,
         "requests_sha256": _sha(request_bytes),
         "request_count": len(shuffled),
+        "inference_status": "prepared_not_submitted",
         "seed": seed,
         "opaque_request_and_task_ids": True,
         "reproducibly_shuffled": True,
@@ -118,6 +119,7 @@ def build(
         "# Matched counterfactual v2: shuffled inference package\n\n"
         "This package preserves the frozen 16-pair/64-request matched-v2 experiment. Request rows are deterministically shuffled with seed `"
         f"{seed}` and both request and task identifiers are opaque derived IDs. The pair map and answer key are excluded from this directory and saved only to the local private owner key under `runs/`. The image bytes and question semantics are unchanged.\n\n"
+        "This is a prepared workload, not an inference result; no new model requests have been submitted from this package. The earlier one-pair CPU smoke artifacts remain separate.\n\n"
         "`manifest.json` records the source request-manifest hash and the hash of this shuffled request file. Rebuild with `uv run python scripts/prepare_matched_v2_shuffled_package.py`. The script refuses to overwrite existing artifacts.\n",
         encoding="utf-8",
     )
