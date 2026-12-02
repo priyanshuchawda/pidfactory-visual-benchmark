@@ -24,6 +24,11 @@ contains each completed change. Historical evaluation outputs remain immutable.
 - [x] GitHub Actions passed on `fa26c3e4d518322f6ec5c05384d2b7a18e7965d1`:
   formatting, Ruff, mypy, fast tests, offline integration and package build
   (run [46972754841](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46972754841)).
+- [x] GitHub Actions passed on `eee422796aec31f3717ec87e6e18304664648f92`
+  (run [46977573399](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46977573399)).
+- [x] Current working-tree changes pass the full local suite: 361 passed in
+  368.83s, including the formerly slow family-quota test (121.64s). The exact
+  implementation is awaiting its source commit and remote CI run.
 - [x] `pidfactory doctor` reports offline suitability PASS; `pidfactory self-test`
   passes the six built-in patterns.
 - [x] Reproduced and profiled the balanced family-quota integration test; it
@@ -46,6 +51,9 @@ contains each completed change. Historical evaluation outputs remain immutable.
   overflow and simple-path behavior on cyclic graphs.
 - [x] The shuffled-package unit test now uses a synthetic temporary owner map;
   CI does not require the private answer-key file.
+- [x] Versioned `route_instrument_control_valve_v2` derives its vessel from the
+  constrained routes and rejects hidden `vessel_id` arguments or ambiguous
+  vessel selections; v1 remains registered for historical tasks.
 - [ ] Audit every registered oracle operation's argument types, supported graph
   class, tie rules, empty-result behavior and independent cross-check.
 - [ ] Add exact DAG route-count dynamic programming where route-count callers
@@ -59,8 +67,15 @@ contains each completed change. Historical evaluation outputs remain immutable.
   vessel and does not name that vessel in the question.
 - [x] Generator contract checks route-selected-vessel uniqueness, process-only
   ambiguity and a complete typed instrument chain.
-- [ ] Keep common label positions fixed across signal-assignment states and
-  retest the label-position baseline discovered in the older family artifacts.
+- [x] Removed the constructor's forced middle-valve target. Over 256 independent
+  seeds, the 3-valve position counts were 101/79/86 and 4-valve counts were
+  70/61/51/64.
+- [ ] Regenerate the four-family, 12-state signal-assignment evidence after the
+  implementation commit so its manifest records the exact source SHA. The
+  working-tree preview is retained locally but is not release evidence.
+- [x] First/middle/last baselines each score 4/12; nearest valve scores 4/12;
+  vessel-suffix-plus-one scores 0/12. Process-only outputs are ambiguous in all
+  12 states. These are executable heuristics, not model results.
 - [ ] Integrate text, visual and packaging shortcut baselines into dataset
   acceptance, including held-out family splits.
 - [ ] Add positive/negative matched families for crossings, signal assignment,

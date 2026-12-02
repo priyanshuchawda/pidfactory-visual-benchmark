@@ -422,10 +422,9 @@ def build_measurement_control(base: int, _rng: random.Random) -> DiagramGraph:
 def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGraph:
     """Build route alternatives where signal tracing is required to name a valve.
 
-    Each branch has three or four control valves in series. A middle valve is
-    guaranteed to be signal-controlled on one branch, making first/last order
-    heuristics disagree with the intended answer. Other branch assignments are
-    randomized independently. Display tags use a shared random suffix pool.
+    Each branch has three or four control valves in series. Controller targets
+    are sampled independently of valve order; no positional answer class is
+    forced. Display tags use a shared random suffix pool.
     """
     branch_count = 2
     valves_per_branch = rng.choice((3, 4))
@@ -441,8 +440,6 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
         tuple(tag("CV") for _ in range(valves_per_branch)) for _ in range(branch_count)
     )
     controlled_positions = [rng.randrange(valves_per_branch) for _ in range(branch_count)]
-    forced_middle_branch = rng.randrange(branch_count)
-    controlled_positions[forced_middle_branch] = (valves_per_branch - 1) // 2
     transmitter_tags = tuple(tag("PT") for _ in range(branch_count))
     controller_tags = tuple(tag("PIC") for _ in range(branch_count))
     branch_order = list(range(branch_count))

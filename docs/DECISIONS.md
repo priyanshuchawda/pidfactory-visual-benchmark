@@ -328,3 +328,19 @@
 - **Decision:** Generate the question around a visible route marker and competing-vessel exclusions, while asking for the control valve linked to the vessel on that constrained route. The hidden oracle argument identifies that vessel, but its tag is omitted from the question. Accept only when route conditions select one vessel, process-only valve candidates remain ambiguous, and the oracle evidence includes the measurement and control-signal chain. Positional strategies remain reported diagnostics and do not define acceptance.
 - **Consequence:** The question construction now requires process-route selection and typed instrumentation together within this supported two-branch profile. This is a generator-level evidence contract; it does not by itself establish that a vision model uses those relationships. The older matched signal-family artifacts remain immutable and were created before this wording change.
 
+## ADR-042 - Derive the instrumented vessel from route constraints
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** The current route-plus-instrument question omitted the vessel tag from its prompt but still passed a hidden `vessel_id` to the reference oracle. That made the oracle answer depend on generator-supplied identity rather than deriving the vessel from the declared process evidence.
+- **Decision:** Preserve `route_instrument_control_valve` as the historical v1 operation. Add `route_instrument_control_valve_v2`, which accepts source, destination, required and excluded process equipment only. It enumerates the supported route set, derives vessels on routes satisfying all constraints, rejects zero or multiple selected vessels, and then traces measurement and control-signal links. Supplying `vessel_id` to v2 is an argument error. Current research builders and the signal-family generator use v2.
+- **Consequence:** New generated questions have no hidden vessel argument; the oracle's returned evidence still identifies the derived vessel. This is bounded to the existing supported process simple-route grammar and one uniquely selected vessel. Historical v1 records remain reproducible.
+
+## ADR-043 - Freeze label geometry across signal intervention families
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** Earlier signal-assignment variants allowed the renderer to move labels around changed signal paths. The resulting label positions could reveal which valve was selected without tracing the signal.
+- **Decision:** Render all semantic states provisionally, use their union of typed line geometry and crossing locations as label-placement clearance, then render each state using the same family-wide placement objective. The builder requires identical SVG label attributes, rejects SVG differences outside signal polylines, and checks decoded PNG differences against signal strokes only. The constructor no longer forces a middle-valve assignment. The evidence builder reports controlled-valve index frequencies over 256 constructor seeds and positional/tag-arithmetic baselines across every rendered state.
+- **Consequence:** A development preview generated from the working tree contains 4 families and 12 states across 3- and 4-valve-per-route topologies. Labels are fixed in all families; each first/middle/last positional baseline is correct on 4/12 states, nearest-valve is 4/12, and vessel-suffix-plus-one is 0/12. These are synthetic heuristic baselines, not model results or proof that no other shortcut exists. The preview manifest captured the pre-change `HEAD`, so it is not release evidence; regenerate under the committed source before publishing the evidence set.
+

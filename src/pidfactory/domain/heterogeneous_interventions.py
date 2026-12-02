@@ -67,7 +67,10 @@ def make_control_valve_tag_reassignment_pair(
     fixed. It is suited to a model-facing question whose response identifies a
     control valve by its visible tag.
     """
-    if question.program != "route_instrument_control_valve":
+    if question.program not in {
+        "route_instrument_control_valve",
+        "route_instrument_control_valve_v2",
+    }:
         raise ValueError("tag reassignment requires the route_instrument_control_valve question")
     if question.answer_type is not AnswerType.TAG:
         raise ValueError("tag reassignment requires a tag-valued answer")
@@ -87,7 +90,19 @@ def make_control_valve_tag_reassignment_pair(
     required = _argument_ids(question.arguments.get("required_ids", []))
     excluded = _argument_ids(question.arguments.get("excluded_ids", []))
     for nodes, _edges in enumerate_process_paths(graph, source_id, target_id, max_paths=4096):
-        if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes:
+        node_set = set(nodes)
+        route_vessels = {
+            node
+            for node in nodes
+            if node in graph.component_map()
+            and graph.component_map()[node].type is ComponentType.VESSEL
+        }
+        if (
+            required.issubset(node_set)
+            and not excluded.intersection(node_set)
+            and (not vessel_id or vessel_id in node_set)
+            and len(route_vessels) == 1
+        ):
             route_components.update(nodes)
     alternatives = [
         item for item in valves if item.id != answer_valve.id and item.id in route_components
@@ -140,7 +155,8 @@ def make_control_signal_position_family(
     one controller signal; each answer is recomputed by the executable oracle.
     """
     if (
-        question.program != "route_instrument_control_valve"
+        question.program
+        not in {"route_instrument_control_valve", "route_instrument_control_valve_v2"}
         or question.answer_type is not AnswerType.TAG
     ):
         raise ValueError("signal-position family requires a tag-valued route/instrument question")
@@ -155,22 +171,25 @@ def make_control_signal_position_family(
     if answer_valve is None:
         raise ValueError("question answer does not name a control valve in the graph")
     arguments = question.arguments
-    source_id, target_id, vessel_id = (
-        str(arguments["source_id"]),
-        str(arguments["target_id"]),
-        str(arguments["vessel_id"]),
-    )
+    source_id, target_id = str(arguments["source_id"]), str(arguments["target_id"])
+    vessel_id = str(arguments.get("vessel_id", ""))
     required = _argument_ids(arguments.get("required_ids", []))
     excluded = _argument_ids(arguments.get("excluded_ids", []))
+    components = graph.component_map()
     selected_routes = [
         nodes
         for nodes, _edges in enumerate_process_paths(graph, source_id, target_id, max_paths=4096)
-        if required.issubset(nodes) and not excluded.intersection(nodes) and vessel_id in nodes
+        if required.issubset(nodes)
+        and not excluded.intersection(nodes)
+        and (not vessel_id or vessel_id in nodes)
+        and sum(
+            components[node].type is ComponentType.VESSEL for node in nodes if node in components
+        )
+        == 1
     ]
     if len(selected_routes) != 1:
         raise ValueError("signal-position family requires one uniquely selected process route")
     route = selected_routes[0]
-    components = graph.component_map()
     route_valves = [
         component_id
         for component_id in route

@@ -3,6 +3,8 @@ from __future__ import annotations
 import random
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from pidfactory.domain.graph import enumerate_process_paths
 from pidfactory.domain.heterogeneous_interventions import (
     make_control_signal_position_family,
@@ -15,7 +17,7 @@ from pidfactory.domain.instrumentation_contract import (
 from pidfactory.domain.patterns import build_competing_instrumentation
 from pidfactory.domain.schema import ComponentType, QuestionFamily
 from pidfactory.oracle import AnswerType, generate_question
-from pidfactory.oracle_registry import evaluate_oracle
+from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
 from pidfactory.pipeline import render_graph
 from pidfactory.validate import validate_graph, validate_oracle
 from pidfactory.visual_reconstruction import audit_svg_typed_graph
@@ -26,7 +28,7 @@ def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
 
     assert validate_graph(graph).ok
     branch_count = len([c for c in graph.components if c.type is ComponentType.VESSEL])
-    assert branch_count in {2, 3}
+    assert branch_count == 2
     assert (
         len([c for c in graph.components if c.type is ComponentType.PRESSURE_TRANSMITTER])
         == branch_count
@@ -39,6 +41,47 @@ def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
     assert len(enumerate_process_paths(graph, source.id, target.id)) == 2
 
 
+def test_controlled_valve_positions_are_not_forced_to_the_middle() -> None:
+    observed_positions: set[int] = set()
+    for seed in range(32):
+        graph = build_competing_instrumentation(20_000 + seed * 100, random.Random(seed))
+        source = next(item for item in graph.components if item.type is ComponentType.INLET)
+        target = next(item for item in graph.components if item.type is ComponentType.OUTLET)
+        component_map = graph.component_map()
+        for route, _ in enumerate_process_paths(graph, source.id, target.id):
+            route_valves = [
+                node
+                for node in route
+                if node in component_map and component_map[node].type is ComponentType.CONTROL_VALVE
+            ]
+            route_vessel = next(
+                node
+                for node in route
+                if node in component_map and component_map[node].type is ComponentType.VESSEL
+            )
+            transmitter = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "measurement_link"
+                and graph.endpoint_owner_id(edge.source) == route_vessel
+            )
+            controller = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "control_signal"
+                and graph.endpoint_owner_id(edge.source) == transmitter
+            )
+            target_valve = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "control_signal"
+                and graph.endpoint_owner_id(edge.source) == controller
+            )
+            observed_positions.add(route_valves.index(target_valve))
+    assert 0 in observed_positions
+    assert len(observed_positions) >= 3
+
+
 def test_route_instrument_question_combines_constraints_and_typed_signal_trace() -> None:
     graph = build_competing_instrumentation(1200, random.Random(7))
     question = generate_question(
@@ -47,17 +90,35 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
         seed=18,
         sample_index=0,
         grammar_profile="diagnostic_v3",
-        allowed_programs=("route_instrument_control_valve",),
+        allowed_programs=("route_instrument_control_valve_v2",),
     )
 
     assert question is not None
-    assert question.program == "route_instrument_control_valve"
+    assert question.program == "route_instrument_control_valve_v2"
     assert question.answer_type is AnswerType.TAG
     assert len(question.arguments["required_ids"]) == 1
     marker = graph.component_map()[question.arguments["required_ids"][0]]
-    selected_vessel = graph.component_map()[question.arguments["vessel_id"]]
     assert marker.tag in question.prompt
-    assert selected_vessel.tag not in question.prompt
+    assert "vessel_id" not in question.arguments
+    selected_routes = [
+        nodes
+        for nodes, _ in enumerate_process_paths(
+            graph,
+            str(question.arguments["source_id"]),
+            str(question.arguments["target_id"]),
+        )
+        if set(question.arguments["required_ids"]).issubset(nodes)
+        and not set(question.arguments["excluded_ids"]).intersection(nodes)
+    ]
+    selected_vessels = {
+        node
+        for nodes in selected_routes
+        for node in nodes
+        if node in graph.component_map()
+        and graph.component_map()[node].type is ComponentType.VESSEL
+    }
+    assert len(selected_vessels) == 1
+    assert graph.component_map()[next(iter(selected_vessels))].tag not in question.prompt
     assert (
         len(question.arguments["excluded_ids"])
         == len(
@@ -67,6 +128,69 @@ def test_route_instrument_question_combines_constraints_and_typed_signal_trace()
     )
     assert evaluate_oracle(graph, question.program, question.arguments).answer == question.answer
     assert validate_oracle(graph, question).ok
+
+
+def test_v2_oracle_discovers_vessel_and_rejects_ambiguous_constraints() -> None:
+    graph = build_competing_instrumentation(1300, random.Random(13))
+    question = generate_question(
+        graph,
+        (QuestionFamily.INSTRUMENT,),
+        seed=183,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        allowed_programs=("route_instrument_control_valve_v2",),
+    )
+    assert question is not None
+    assert "vessel_id" not in question.arguments
+    ambiguous = {
+        **question.arguments,
+        "required_ids": [],
+        "excluded_ids": [],
+    }
+    with pytest.raises(OracleArgumentError, match="select exactly one measured vessel"):
+        evaluate_oracle(graph, question.program, ambiguous)
+    with pytest.raises(OracleArgumentError, match="vessel_id is not an accepted argument"):
+        evaluate_oracle(
+            graph,
+            question.program,
+            {**question.arguments, "vessel_id": "hidden-vessel"},
+        )
+    selected_routes = [
+        nodes
+        for nodes, _ in enumerate_process_paths(
+            graph,
+            str(question.arguments["source_id"]),
+            str(question.arguments["target_id"]),
+        )
+    ]
+    vessel_ids = {
+        component.id for component in graph.components if component.type is ComponentType.VESSEL
+    }
+    branch_answers = []
+    for route in selected_routes:
+        vessel_id = next(node for node in route if node in vessel_ids)
+        route_marker = next(
+            node
+            for node in route
+            if node in graph.component_map()
+            and graph.component_map()[node].type is ComponentType.CONTROL_VALVE
+        )
+        arguments = {
+            **question.arguments,
+            "required_ids": [route_marker],
+            "excluded_ids": sorted(vessel_ids - {vessel_id}),
+        }
+        v2 = evaluate_oracle(graph, "route_instrument_control_valve_v2", arguments)
+        v1 = evaluate_oracle(
+            graph,
+            "route_instrument_control_valve",
+            {**arguments, "vessel_id": vessel_id},
+        )
+        assert v2.answer == v1.answer
+        assert vessel_id in v2.component_ids
+        branch_answers.append((vessel_id, v2.answer))
+    assert len({vessel for vessel, _ in branch_answers}) == 2
+    assert len({answer for _, answer in branch_answers}) == 2
     assert len(question.edge_ids) >= 5
     contract = instrumentation_evidence_contract(graph, question.arguments)
     assert contract["accepted"]
@@ -83,7 +207,7 @@ def test_signal_assignment_family_changes_only_the_control_signal_endpoint() -> 
         seed=181,
         sample_index=0,
         grammar_profile="diagnostic_v3",
-        allowed_programs=("route_instrument_control_valve",),
+        allowed_programs=("route_instrument_control_valve_v2",),
     )
     assert question is not None
     family = make_control_signal_position_family(graph, question)
@@ -186,7 +310,7 @@ def test_control_valve_tag_swap_is_pivotal_and_preserves_question_and_topology()
         seed=21,
         sample_index=0,
         grammar_profile="diagnostic_v3",
-        allowed_programs=("route_instrument_control_valve",),
+        allowed_programs=("route_instrument_control_valve_v2",),
     )
     assert question is not None
 

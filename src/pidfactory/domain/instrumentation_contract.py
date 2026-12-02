@@ -59,7 +59,12 @@ def instrumentation_strategy_predictions(
     These are behavioral baselines, not claims about a model's internal process.
     Set-valued outputs represent ambiguity rather than a forced guess.
     """
-    result = evaluate_oracle(graph, "route_instrument_control_valve", dict(arguments))
+    program = (
+        "route_instrument_control_valve"
+        if isinstance(arguments.get("vessel_id"), str)
+        else "route_instrument_control_valve_v2"
+    )
+    result = evaluate_oracle(graph, program, dict(arguments))
     correct = result.answer
     routes = _eligible_routes(graph, arguments)
     valve_ids = _valves_on_routes(graph, routes)
@@ -74,7 +79,14 @@ def instrumentation_strategy_predictions(
     last_valve = ordered[-1] if ordered else None
     middle_valve = ordered[(len(ordered) - 1) // 2] if ordered else None
 
-    vessel_id = str(arguments["vessel_id"])
+    selected_routes = _eligible_routes(graph, arguments)
+    vessel_ids = {
+        component.id for component in graph.components if component.type is ComponentType.VESSEL
+    }
+    selected_vessels = {
+        node for nodes, _ in selected_routes for node in nodes if node in vessel_ids
+    }
+    vessel_id = str(arguments.get("vessel_id", next(iter(selected_vessels), "")))
     hints = graph.metadata.get("layout_hints", {})
     vessel_point = hints.get(vessel_id) if isinstance(hints, dict) else None
     nearest: str | None = None
@@ -109,14 +121,7 @@ def instrumentation_strategy_predictions(
         graph, _eligible_routes(graph, arguments, ignore_constraints=True)
     )
     unconstrained_tags = tuple(sorted(components[item].tag for item in unconstrained))
-    selected_routes = _eligible_routes(graph, arguments)
     unconstrained_routes = _eligible_routes(graph, arguments, ignore_constraints=True)
-    vessel_ids = {
-        component.id for component in graph.components if component.type is ComponentType.VESSEL
-    }
-    selected_vessels = {
-        node for nodes, _ in selected_routes for node in nodes if node in vessel_ids
-    }
     unconstrained_vessels = {
         node for nodes, _ in unconstrained_routes for node in nodes if node in vessel_ids
     }
@@ -126,7 +131,7 @@ def instrumentation_strategy_predictions(
         )
         and len(selected_vessels) == 1
         and len(unconstrained_vessels) > 1
-        and vessel_id in selected_vessels
+        and ("vessel_id" not in arguments or vessel_id in selected_vessels)
     )
     connections = graph.connection_map()
     used_typed_edges = [
@@ -148,6 +153,7 @@ def instrumentation_strategy_predictions(
         "typed_edges_used": sorted(edge.kind.value for edge in used_typed_edges),
         "typed_edge_ids_used": sorted(edge.id for edge in used_typed_edges),
         "route_conditions_select_one_vessel": route_conditions_select_one_vessel,
+        "selected_vessel_id": vessel_id if len(selected_vessels) == 1 else None,
         "unconstrained_candidate_count": len(unconstrained_tags),
     }
 

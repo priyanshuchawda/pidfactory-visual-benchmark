@@ -685,6 +685,81 @@ def _route_instrument_control_valve(graph: DiagramGraph, arguments: dict[str, An
     )
 
 
+def _route_instrument_control_valve_v2(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> OracleResult:
+    """Derive the unique measured vessel from route constraints, then trace its instruments.
+
+    Unlike the historical v1 program, this operation accepts no vessel ID.
+    It finds vessels on all process routes satisfying the visible constraints
+    and fails closed unless exactly one vessel is selected.
+    """
+    if "vessel_id" in arguments:
+        raise OracleArgumentError(
+            "v2 derives vessel identity; vessel_id is not an accepted argument"
+        )
+    source = _resolve_node(graph, _str_arg(arguments, "source_id"))
+    target = _resolve_node(graph, _str_arg(arguments, "target_id"))
+    required = _str_list_arg(arguments, "required_ids", allow_empty=True)
+    excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
+    if (
+        source == target
+        or source in required
+        or source in excluded
+        or target in required
+        or target in excluded
+    ):
+        raise OracleArgumentError("route endpoints must be distinct from route constraints")
+    if set(required) & set(excluded):
+        raise OracleArgumentError("a route entity cannot be both required and excluded")
+    for node_id in (*required, *excluded):
+        component = graph.component_map().get(node_id)
+        if component is None or component.type not in {
+            ComponentType.VESSEL,
+            ComponentType.PUMP,
+            ComponentType.CONTROL_VALVE,
+            ComponentType.EXCHANGER,
+        }:
+            raise OracleArgumentError(f"route constraint must name process equipment: {node_id}")
+
+    routes = _bounded_inlet_outlet_routes(graph, source, target)
+    required_set, excluded_set = set(required), set(excluded)
+    eligible_routes = [
+        (nodes, edges)
+        for nodes, edges in routes
+        if required_set.issubset(nodes) and not excluded_set.intersection(nodes)
+    ]
+    vessel_ids = {
+        component.id for component in graph.components if component.type is ComponentType.VESSEL
+    }
+    selected_vessels = {
+        node_id for nodes, _ in eligible_routes for node_id in nodes if node_id in vessel_ids
+    }
+    if not eligible_routes:
+        raise OracleArgumentError("no directed process route satisfies the route constraints")
+    if len(selected_vessels) != 1:
+        raise OracleArgumentError(
+            "route constraints must select exactly one measured vessel; "
+            f"found {len(selected_vessels)}"
+        )
+    vessel_id = next(iter(selected_vessels))
+    traced = _route_instrument_control_valve(
+        graph,
+        {
+            **arguments,
+            "vessel_id": vessel_id,
+        },
+    )
+    return OracleResult(
+        traced.answer,
+        traced.answer_type,
+        traced.component_ids,
+        traced.edge_ids,
+        f"derived vessel {vessel_id} from {len(eligible_routes)} constrained route(s); "
+        + traced.detail,
+    )
+
+
 def _marker_has_junction(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     marker_id = _str_arg(arguments, "marker_id")
     if marker_id in graph.junction_map():
@@ -745,6 +820,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "route_instrument_control_valve": OracleImpl(
         QuestionFamily.INSTRUMENT, AnswerType.TAG, _route_instrument_control_valve
+    ),
+    "route_instrument_control_valve_v2": OracleImpl(
+        QuestionFamily.INSTRUMENT, AnswerType.TAG, _route_instrument_control_valve_v2
     ),
     "marker_has_junction": OracleImpl(
         QuestionFamily.CROSSING, AnswerType.BOOLEAN, _marker_has_junction

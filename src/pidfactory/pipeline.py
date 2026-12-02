@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pidfactory.canonical import sha256_hex
 from pidfactory.domain.schema import DiagramGraph
 from pidfactory.layout.framing import ViewBox, compute_content_view_box
-from pidfactory.layout.geometry import GeometryIR
+from pidfactory.layout.geometry import CrossingPoint, GeometryIR, Segment
 from pidfactory.layout.quality import VisualQualityReport, audit_svg_geometry
 from pidfactory.layout.routing import build_geometry, reconcile_crossing_declarations
 from pidfactory.oracle import QuestionSpec
@@ -86,6 +86,8 @@ def render_graph(
     profile: RenderProfile = "benchmark_clean",
     debug_overlays: bool = False,
     view_box: ViewBox | None = None,
+    label_clearance_states: tuple[tuple[DiagramGraph, tuple[Segment, ...]], ...] = (),
+    label_clearance_crossings: tuple[CrossingPoint, ...] = (),
 ) -> RenderArtifacts:
     """Build geometry, SVG and PNG for one graph."""
     geometry = build_geometry(
@@ -94,6 +96,8 @@ def render_graph(
         svg_height=svg_height,
         font_size=font_size,
         layout_key=graph.layout_key,
+        label_clearance_states=label_clearance_states,
+        label_clearance_crossings=label_clearance_crossings,
     )
     frame = view_box or compute_content_view_box(
         geometry, png_width=png_width, png_height=png_height

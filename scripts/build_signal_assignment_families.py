@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import subprocess
@@ -12,6 +13,7 @@ from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageChops, ImageDraw
 
+from pidfactory.domain.graph import enumerate_process_paths
 from pidfactory.domain.heterogeneous_interventions import make_control_signal_position_family
 from pidfactory.domain.instrumentation_contract import (
     instrumentation_evidence_contract,
@@ -25,7 +27,7 @@ from pidfactory.validate import validate_graph, validate_oracle
 from pidfactory.visual_reconstruction import audit_svg_typed_graph, verify_svg_process_graph
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "docs/evidence/instrument_signal_families_v1"
+OUTPUT = ROOT / "docs/evidence/instrument_signal_families_v4"
 SEEDS = (0, 1, 5, 8)
 
 
@@ -33,25 +35,30 @@ def _tag(element: ET.Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
 
 
-def _remove_signal_polylines(svg: str, allowed_label_tags: set[str]) -> str:
+def _remove_signal_polylines(svg: str) -> str:
     root = ET.fromstring(svg)
     for element in tuple(root):
         is_signal = (
             _tag(element) == "polyline" and element.attrib.get("stroke", "").lower() == "#2563eb"
         )
-        is_related_label = (
-            _tag(element) == "text"
-            and element.attrib.get("data-role") == "label"
-            and (element.text or "").strip() in allowed_label_tags
-        )
-        if is_signal or is_related_label:
+        if is_signal:
             root.remove(element)
     return ET.tostring(root, encoding="unicode")
 
 
-def _signal_pixel_mask(
-    svg_texts: tuple[str, ...], image_size: tuple[int, int], allowed_label_tags: set[str]
-) -> Image.Image:
+def _label_signature(
+    svg: str,
+) -> tuple[tuple[tuple[tuple[str, str], ...], str], ...]:
+    root = ET.fromstring(svg)
+    labels = tuple(
+        (tuple(sorted(element.attrib.items())), (element.text or "").strip())
+        for element in root.iter()
+        if _tag(element) == "text" and element.attrib.get("data-role") == "label"
+    )
+    return tuple(sorted(labels))
+
+
+def _signal_pixel_mask(svg_texts: tuple[str, ...], image_size: tuple[int, int]) -> Image.Image:
     width, height = image_size
     mask = Image.new("L", image_size, 0)
     draw = ImageDraw.Draw(mask)
@@ -62,25 +69,6 @@ def _signal_pixel_mask(
         scale_x, scale_y = width / view_width, height / view_height
         scale = max(scale_x, scale_y)
         for element in root:
-            if (
-                _tag(element) == "text"
-                and element.attrib.get("data-role") == "label"
-                and (element.text or "").strip() in allowed_label_tags
-            ):
-                x = (float(element.attrib["x"]) - min_x) * scale_x
-                y = (float(element.attrib["y"]) - min_y) * scale_y
-                width_estimate = len((element.text or "").strip()) * 11.0 * scale_x
-                height_estimate = 30.0 * scale_y
-                draw.rectangle(
-                    (
-                        round(x - width_estimate / 2),
-                        round(y - height_estimate),
-                        round(x + width_estimate / 2),
-                        round(y + 5 * scale_y),
-                    ),
-                    fill=255,
-                )
-                continue
             if _tag(element) != "polyline" or element.attrib.get("stroke", "").lower() != "#2563eb":
                 continue
             points = [
@@ -96,7 +84,7 @@ def _signal_pixel_mask(
 
 
 def _pixel_diff_confined(
-    first: bytes, second: bytes, svg_pair: tuple[str, str], allowed_label_tags: set[str]
+    first: bytes, second: bytes, svg_pair: tuple[str, str]
 ) -> tuple[bool, int]:
     image_a = Image.open(BytesIO(first)).convert("RGB")
     image_b = Image.open(BytesIO(second)).convert("RGB")
@@ -104,9 +92,53 @@ def _pixel_diff_confined(
         return False, -1
     difference = ImageChops.difference(image_a, image_b).convert("L")
     count = sum(1 for value in difference.getdata() if value)
-    allowed = _signal_pixel_mask(svg_pair, image_a.size, allowed_label_tags)
+    allowed = _signal_pixel_mask(svg_pair, image_a.size)
     outside = ImageChops.multiply(difference, ImageChops.invert(allowed))
     return outside.getbbox() is None, count
+
+
+def _constructor_position_distribution(sample_count: int = 256) -> dict[str, dict[str, int]]:
+    """Measure controlled valve indices over independent constructor seeds."""
+    distribution: dict[str, dict[str, int]] = {}
+    for seed in range(sample_count):
+        graph = build_competing_instrumentation(100_000 + seed * 100, random.Random(seed))
+        components = graph.component_map()
+        source = next(item for item in graph.components if item.type is ComponentType.INLET)
+        target = next(item for item in graph.components if item.type is ComponentType.OUTLET)
+        for route, _ in enumerate_process_paths(graph, source.id, target.id):
+            valves = [
+                node
+                for node in route
+                if node in components and components[node].type is ComponentType.CONTROL_VALVE
+            ]
+            vessel = next(
+                node
+                for node in route
+                if node in components and components[node].type is ComponentType.VESSEL
+            )
+            transmitter = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "measurement_link"
+                and graph.endpoint_owner_id(edge.source) == vessel
+            )
+            controller = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "control_signal"
+                and graph.endpoint_owner_id(edge.source) == transmitter
+            )
+            controlled_valve = next(
+                graph.endpoint_owner_id(edge.target)
+                for edge in graph.connections
+                if edge.kind.value == "control_signal"
+                and graph.endpoint_owner_id(edge.source) == controller
+            )
+            counts = distribution.setdefault(
+                f"{len(valves)}_valves", {str(index): 0 for index in range(len(valves))}
+            )
+            counts[str(valves.index(controlled_valve))] += 1
+    return distribution
 
 
 def build(output: Path = OUTPUT) -> dict[str, object]:
@@ -124,14 +156,40 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
             seed=seed + 900,
             sample_index=family_index,
             grammar_profile="diagnostic_v3",
-            allowed_programs=("route_instrument_control_valve",),
+            allowed_programs=("route_instrument_control_valve_v2",),
         )
         if question is None:
-            raise RuntimeError(f"seed {seed} has no middle-valve evidence-dependent question")
+            raise RuntimeError(f"seed {seed} has no route-conditioned instrument question")
         contract = instrumentation_evidence_contract(graph, question.arguments)
         if not contract["accepted"]:
             raise RuntimeError(f"seed {seed} fails reasoning evidence contract: {contract}")
         family = make_control_signal_position_family(graph, question)
+
+        provisional_artifacts = [
+            render_graph(
+                state.graph,
+                svg_width=2800,
+                svg_height=2100,
+                font_size=18,
+                png_width=1800,
+                png_height=1350,
+            )
+            for state in family.states
+        ]
+        clearance_states = tuple(
+            (artifacts.graph, tuple(artifacts.geometry.segments))
+            for artifacts in provisional_artifacts
+        )
+        crossing_by_key = {
+            (
+                round(crossing.point.x, 6),
+                round(crossing.point.y, 6),
+                crossing.edge_ids,
+            ): crossing
+            for artifacts in provisional_artifacts
+            for crossing in artifacts.geometry.crossings
+        }
+        clearance_crossings = tuple(crossing_by_key[key] for key in sorted(crossing_by_key))
 
         state_rows = []
         artifacts_by_position = {}
@@ -143,6 +201,8 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
                 font_size=18,
                 png_width=1800,
                 png_height=1350,
+                label_clearance_states=clearance_states,
+                label_clearance_crossings=clearance_crossings,
             )
             reports = validate_artifacts(
                 artifacts,
@@ -212,20 +272,16 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
             )
 
         component_map = graph.component_map()
-        allowed_label_tags = {component_map[item].tag for item in family.route_valve_ids}
-        base_svg = _remove_signal_polylines(
-            artifacts_by_position["first"].svg_text, allowed_label_tags
-        )
+        label_signatures = {
+            position: _label_signature(artifacts.svg_text)
+            for position, artifacts in artifacts_by_position.items()
+        }
+        if len(set(label_signatures.values())) != 1:
+            raise RuntimeError(f"family {family_index} changed label geometry: {label_signatures}")
+        base_svg = _remove_signal_polylines(artifacts_by_position["first"].svg_text)
         for position in ("middle", "last"):
-            if (
-                _remove_signal_polylines(
-                    artifacts_by_position[position].svg_text, allowed_label_tags
-                )
-                != base_svg
-            ):
-                raise RuntimeError(
-                    "matched family changed SVG outside signal paths and selected-route valve labels"
-                )
+            if _remove_signal_polylines(artifacts_by_position[position].svg_text) != base_svg:
+                raise RuntimeError("matched family changed SVG outside the intended signal path")
         image_diffs = []
         for first_pos, second_pos in (("first", "middle"), ("middle", "last")):
             confined, changed_pixels = _pixel_diff_confined(
@@ -235,16 +291,17 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
                     artifacts_by_position[first_pos].svg_text,
                     artifacts_by_position[second_pos].svg_text,
                 ),
-                allowed_label_tags,
             )
             if not confined:
-                raise RuntimeError(f"pixel changes escaped signal paths: {first_pos}->{second_pos}")
+                raise RuntimeError(
+                    f"pixel changes escaped the signal path with fixed labels: {first_pos}->{second_pos}"
+                )
             image_diffs.append(
                 {
                     "from": first_pos,
                     "to": second_pos,
                     "changed_pixels": changed_pixels,
-                    "confined_to_signal_paths_and_declared_route_labels": True,
+                    "confined_to_signal_paths_with_fixed_label_geometry": True,
                 }
             )
 
@@ -274,6 +331,7 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
                         "middle_valve_on_route",
                         "last_valve_on_route",
                         "nearest_control_valve",
+                        "vessel_suffix_plus_one",
                     )
                 },
                 "process_only_returns_ambiguous_set": all(
@@ -281,14 +339,17 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
                     for row in state_rows
                 ),
                 "states": state_rows,
-                "svg_identical_outside_signal_paths_and_route_valve_labels": True,
-                "permitted_label_adjustments": sorted(allowed_label_tags),
+                "svg_identical_outside_signal_paths": True,
+                "label_geometry_identical": True,
+                "label_signature_sha256": hashlib.sha256(
+                    repr(next(iter(label_signatures.values()))).encode()
+                ).hexdigest(),
                 "pixel_diff_checks": image_diffs,
             }
         )
 
     manifest = {
-        "schema_version": "instrument-signal-families-v1",
+        "schema_version": "instrument-signal-families-v4",
         "generator_source_commit": subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True
         ).stdout.strip(),
@@ -309,19 +370,34 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
                 "middle_valve_on_route",
                 "last_valve_on_route",
                 "nearest_control_valve",
+                "vessel_suffix_plus_one",
             )
+        },
+        "constructor_assignment_distribution": _constructor_position_distribution(),
+        "question_answer_position_distribution": {
+            position: sum(
+                state["position"] == position for family in rows for state in family["states"]
+            )
+            for position in ("first", "middle", "last")
+        },
+        "label_position_baseline": {
+            "families_with_identical_label_geometry": sum(
+                family["label_geometry_identical"] for family in rows
+            ),
+            "family_count": len(rows),
+            "state_specific_label_cue": False,
         },
         "process_only_ambiguity_count": {
             "ambiguous": 3 * sum(family["process_only_returns_ambiguous_set"] for family in rows),
             "total": 3 * len(rows),
         },
-        "intervention": "The controller signal target moves among first, middle and last valves. Tags, process pipes, measurement links, layout hints and question prompts remain identical. The renderer may adjust labels of valves on the selected route to keep signal lines legible; those local label boxes are explicitly included in pixel-difference bounds.",
+        "intervention": "The controller signal target moves among first, middle and last valves. Tags, process pipes, measurement links, layout hints, all label geometry and question prompts remain identical. Labels are placed against the union of all family-state signal routes, and image differences are permitted only along the changed signal path.",
         "families": rows,
     }
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     (output / "README.md").write_text(
-        "# Instrument signal assignment families v1\n\n"
-        "Each family has the same process drawing, equipment tags, measurement links, and exact question text across three states. Only one controller-signal endpoint changes: first, middle, or last valve on the selected route. The oracle answer is recomputed for every state. SVG differences outside signal paths and labels of selected-route valves are rejected; PNG changes are confined to the old/new signal paths plus those explicitly listed valve-label bounds.\n\n"
+        "# Instrument signal assignment families v3\n\n"
+        "Each family has the same two-branch process drawing, equipment tags, measurement links, all label positions, and exact question text across three states. Only one controller-signal endpoint changes: first, middle, or last valve on the selected route. The v2 oracle derives the selected vessel from visible route constraints; it receives no vessel ID argument. SVG differences outside signal paths and PNG differences outside signal strokes are rejected. The manifest includes controlled-valve position frequencies across 256 constructor seeds and shortcut baselines across the rendered intervention states.\n\n"
         "Every state passed the graph, oracle, geometry, SVG typed-relationship, and raster corroboration gates. The raster corroboration remains SVG-guided; independent PNG typed-edge reconstruction and model evaluation are not claimed.\n"
     )
     return manifest

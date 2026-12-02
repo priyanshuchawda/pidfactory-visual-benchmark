@@ -642,6 +642,8 @@ def _place_labels(
     port_points: dict[str, Point],
     font_size: int,
     canvas: Rect,
+    label_clearance_states: tuple[tuple[DiagramGraph, tuple[Segment, ...]], ...] = (),
+    label_clearance_crossings: tuple[CrossingPoint, ...] = (),
 ) -> tuple[tuple[LabelBox, ...], int, tuple[str, ...]]:
     """Choose deterministic label positions with the fewest hard collisions."""
     placed: list[LabelBox] = []
@@ -663,6 +665,7 @@ def _place_labels(
         if crossing.id in declared_crossing_ids:
             marker_box = Rect(crossing.point.x - 6.0, crossing.point.y - 6.0, 12.0, 12.0)
             owners.append((crossing.id, crossing.id, marker_box))
+    clearance_crossings = label_clearance_crossings or crossings
     for owner_id, tag, owner_box in sorted(owners, key=lambda item: item[0]):
         width = estimate_text_width(tag, font_size)
         height = 18.0
@@ -694,10 +697,16 @@ def _place_labels(
                     Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0), padding=_LABEL_PADDING
                 )
             )
-            penalty += _label_segment_penalty(graph, owner_id, anchors, rect, segments)
+            if label_clearance_states:
+                penalty += sum(
+                    _label_segment_penalty(state_graph, owner_id, anchors, rect, state_segments)
+                    for state_graph, state_segments in label_clearance_states
+                )
+            else:
+                penalty += _label_segment_penalty(graph, owner_id, anchors, rect, segments)
             penalty += sum(
                 1
-                for crossing in crossings
+                for crossing in clearance_crossings
                 if rect.overlaps(
                     Rect(
                         crossing.point.x - _CROSSING_LABEL_CLEARANCE,
@@ -726,6 +735,8 @@ def build_geometry(
     svg_height: int,
     font_size: int,
     layout_key: str = "base",
+    label_clearance_states: tuple[tuple[DiagramGraph, tuple[Segment, ...]], ...] = (),
+    label_clearance_crossings: tuple[CrossingPoint, ...] = (),
 ) -> GeometryIR:
     """Build the complete geometry IR for one graph and layout variant."""
     svg_width, svg_height = adaptive_canvas_size(
@@ -911,6 +922,8 @@ def build_geometry(
         port_points,
         font_size,
         canvas,
+        label_clearance_states,
+        label_clearance_crossings,
     )
     diagnostics["label_retries"] = label_retries
     diagnostics["label_conflicts"] = list(label_conflicts)

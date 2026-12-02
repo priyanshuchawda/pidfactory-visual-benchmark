@@ -50,7 +50,7 @@ def build(output: Path = OUTPUT) -> dict[str, object]:
             seed=seed + 1,
             sample_index=index,
             grammar_profile="diagnostic_v3",
-            allowed_programs=("route_instrument_control_valve",),
+            allowed_programs=("route_instrument_control_valve_v2",),
         )
         if question is None:
             raise RuntimeError(f"could not generate instrument question for seed {seed}")

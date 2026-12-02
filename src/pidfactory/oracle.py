@@ -1050,12 +1050,13 @@ def make_route_instrument_control_valve(
         base_arguments: dict[str, Any] = {
             "source_id": sources[0].id,
             "target_id": targets[0].id,
-            "vessel_id": vessel.id,
             "required_ids": [],
             "excluded_ids": [item.id for item in excluded],
         }
         try:
-            base_result = evaluate_oracle(graph, "route_instrument_control_valve", base_arguments)
+            base_result = evaluate_oracle(
+                graph, "route_instrument_control_valve_v2", base_arguments
+            )
         except OracleArgumentError:
             continue
         selected_routes = [
@@ -1080,7 +1081,7 @@ def make_route_instrument_control_valve(
                 "required_ids": [marker_id],
             }
             try:
-                result = evaluate_oracle(graph, "route_instrument_control_valve", arguments)
+                result = evaluate_oracle(graph, "route_instrument_control_valve_v2", arguments)
             except OracleArgumentError:
                 continue
             if result.answer != base_result.answer:
@@ -1096,7 +1097,6 @@ def make_route_instrument_control_valve(
     arguments = {
         "source_id": source.id,
         "target_id": targets[0].id,
-        "vessel_id": vessel.id,
         "required_ids": [route_marker.id],
         "excluded_ids": [item.id for item in excluded],
     }
@@ -1119,7 +1119,7 @@ def make_route_instrument_control_valve(
             "transmitter; follow the typed signal links through the controller to identify "
             "the associated valve."
         ),
-        program="route_instrument_control_valve",
+        program="route_instrument_control_valve_v2",
         arguments=arguments,
         component_ids=result.component_ids,
         edge_ids=result.edge_ids,
