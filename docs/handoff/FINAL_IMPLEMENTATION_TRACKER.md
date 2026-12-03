@@ -4,12 +4,13 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current main checkpoint: `3fdd082dc6e1145c27b91af4fbf602eec1157221`.
-GitHub Actions quality run [47075121985](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47075121985)
+Current implementation checkpoint: `57ea65bf92d3499eba57961d4005a34e07501e6a`.
+GitHub Actions quality run [47076567600](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47076567600)
 completed successfully on this checkpoint, including formatting, Ruff, mypy,
 fast tests, offline CLI integration and package build. The full local release
-suite was last run before this archive commit (361 passed); it has not been
-rerun at the current checkpoint.
+suite was last run before the final benchmark archive; it has not been rerun at
+the current checkpoint. The focused visual-reconstruction and heterogeneous
+instrumentation tests passed 21 tests locally after the compact-label fix.
 
 ## Phase 0 — Repository health
 
