@@ -4,12 +4,12 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current source checkpoint before this evidence update: `7b97e7d115a4827839992b021cb930b8e71f1ab3`.
-GitHub Actions quality run [47076985261](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47076985261)
-completed successfully on that checkpoint. The full local release suite has
-not been rerun at this checkpoint. This update adds a deterministic advanced
-diagnostic candidate and a complete saved-SVG coverage audit; neither is a
-model-evaluation result.
+Current source checkpoint: `d18f580e38833b0ad26544dbcca5abe2838fb6b0`.
+GitHub Actions quality run [47088864173](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47088864173)
+completed successfully on that checkpoint. The full local suite passed 365
+tests in 393.98s after the compact-arrow renderer change. Current work adds a deterministic
+advanced diagnostic candidate, saved-SVG coverage audit, compact-arrow rerender
+probe and local offline evidence browser; none constitutes new model evaluation.
 
 ## Phase 0 — Repository health
 
@@ -175,7 +175,11 @@ model-evaluation result.
   reconstruction and heterogeneous-instrumentation tests passed 22 tests;
   Ruff and mypy passed after this fix. Remote CI for the immediately preceding
   evidence commit passed (run [47087759068](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47087759068));
-  this renderer follow-up still needs its own CI run.
+  the renderer follow-up CI also passed on `d18f580` (run
+  [47088864173](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47088864173)).
+- [x] Full regression suite after the renderer change: 365 passed in 393.98s.
+  The slowest tests were balanced family generation (127.73s) and pair scoring
+  (105.54s); neither was interrupted.
 
 ## Advanced diagnostic candidate
 
@@ -220,8 +224,17 @@ model-evaluation result.
   exact preprocessing. Compute access and authorized human review remain
   external dependencies when unavailable.
 - [ ] Evaluate targeted diagnostic selection on held-out model responses.
-- [ ] Build the lightweight research studio from actual generation and archived
-  evaluation artifacts.
+- [x] Built an initial offline local evidence browser with actual advanced-candidate
+  images/questions, answer reveal, intervention-family navigation, validation
+  details, masked-certificate summaries and historical six-model aggregate
+  results. Build with `uv run python scripts/build_research_studio.py` and serve
+  `runs/research_studio_v1/` locally. Chromium headless smoke populated the task
+  list, image, intervention controls and historical table. The output contains
+  private answers and must remain local.
+- [ ] The evidence browser is not the full requested studio: it does not run
+  generation interactively, show executable alternative-strategy predictions,
+  or replay per-request historical raw model outputs. The consolidated model
+  report only provides aggregates; new candidate results are absent.
 - [x] Update the active README and work plan to reflect the current main
   checkpoint, the validated development dataset, and the distinction between
   historical model results and new-set results. Historical M19 instructions
