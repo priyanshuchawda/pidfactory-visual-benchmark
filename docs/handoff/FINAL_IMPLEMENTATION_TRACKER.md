@@ -4,8 +4,8 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current source checkpoint: `d18f580e38833b0ad26544dbcca5abe2838fb6b0`.
-GitHub Actions quality run [47088864173](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47088864173)
+Current source checkpoint: `14e4729c1fbedda2f7c6a324f25296c1c5be9deb`.
+GitHub Actions quality run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562)
 completed successfully on that checkpoint. The full local suite passed 365
 tests in 393.98s after the compact-arrow renderer change. Current work adds a deterministic
 advanced diagnostic candidate, saved-SVG coverage audit, compact-arrow rerender
