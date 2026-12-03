@@ -4,7 +4,7 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current source checkpoint: `f0d4c3e` (port-aware industrial regional generator).
+Current source checkpoint: `f747ac223a78a5673c54c23ba643adf1051432a1` (port-aware industrial regional generator).
 The previous GitHub Actions quality run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562)
 passed on its earlier `14e4729` checkpoint. The current local full suite passed
 375 tests in 386.80s; remote CI for `f0d4c3e` is pending. Three fresh M1 diagrams
