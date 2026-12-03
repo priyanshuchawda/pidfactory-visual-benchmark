@@ -82,7 +82,14 @@ def _add_polyline(
     )
 
 
-def _add_arrow(drawing: svgwrite.Drawing, start: Point, end: Point) -> None:
+def _add_arrow(
+    drawing: svgwrite.Drawing,
+    start: Point,
+    end: Point,
+    *,
+    head_length: float = 11.0,
+    half_width: float = 5.0,
+) -> None:
     dx, dy = end.x - start.x, end.y - start.y
     length = (dx * dx + dy * dy) ** 0.5
     if length < 1e-6:
@@ -90,12 +97,12 @@ def _add_arrow(drawing: svgwrite.Drawing, start: Point, end: Point) -> None:
     ux, uy = dx / length, dy / length
     px, py = -uy, ux
     tip = end
-    base_x = tip.x - ux * 11
-    base_y = tip.y - uy * 11
+    base_x = tip.x - ux * head_length
+    base_y = tip.y - uy * head_length
     points = [
         (tip.x, tip.y),
-        (base_x + px * 5, base_y + py * 5),
-        (base_x - px * 5, base_y - py * 5),
+        (base_x + px * half_width, base_y + py * half_width),
+        (base_x - px * half_width, base_y - py * half_width),
     ]
     drawing.add(drawing.polygon(points, fill="#111827", **{"data-role": "arrow"}))
 
@@ -341,16 +348,24 @@ def render_svg(
         segments = tuple(pairwise(points))
         before, last = max(segments, key=lambda segment: segment[0].distance_to(segment[1]))
         segment_length = before.distance_to(last)
-        if segment_length >= 18:
-            # The arrowhead is 11 px long. Center it on short segments so its
-            # base and tip stay clear of both endpoints; longer segments place
-            # it slightly downstream of center for a natural flow cue.
-            fraction = 0.5 if segment_length <= 24 else 0.62
+        if segment_length >= 3:
+            # Keep direction visible even on short inline-equipment spans.
+            # Scale the arrowhead to the available segment instead of silently
+            # omitting the direction cue for compact routes.
+            head_length = min(11.0, segment_length * 0.65)
+            half_width = min(5.0, head_length * 0.45)
+            fraction = 0.5 + head_length / (2 * segment_length) if segment_length <= 24 else 0.62
             arrow_tip = Point(
                 before.x + (last.x - before.x) * fraction,
                 before.y + (last.y - before.y) * fraction,
             )
-            _add_arrow(drawing, before, arrow_tip)
+            _add_arrow(
+                drawing,
+                before,
+                arrow_tip,
+                head_length=head_length,
+                half_width=half_width,
+            )
 
     for component in sorted(graph.components, key=lambda item: item.id):
         _component_symbol(

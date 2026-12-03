@@ -161,6 +161,21 @@ model-evaluation result.
   `docs/evidence/research_v4_svg_reconstruction_audit_v1/`. This compares
   reconstructed relationships with the graph only after parsing; it does not
   recompute answers or parse PNG pixels.
+- [x] Inspected the 11 incomplete instrument/control records individually.
+  Ten were caused by rendered process lines with no visible arrowhead on short
+  inline-equipment spans; the remaining case also has ambiguous label-to-symbol
+  association and unresolved endpoints. Updated `render.py` to scale arrowheads
+  to short spans and rerendered the 11 records. The SVG-only parser now exactly
+  reconstructs 10/11 fresh renders; the remaining multi-stage case stays
+  unsupported due to label ambiguity. Evidence and saved PNG/SVG artifacts are
+  in `docs/evidence/svg_compact_arrow_repair_probe_v1/`. Historical source PNGs
+  and the 61/96 audit are unchanged.
+- [x] Added a compact-instrumentation regression requiring one visible arrow per
+  process edge and no arrow-association parser issue. Focused renderer,
+  reconstruction and heterogeneous-instrumentation tests passed 22 tests;
+  Ruff and mypy passed after this fix. Remote CI for the immediately preceding
+  evidence commit passed (run [47087759068](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47087759068));
+  this renderer follow-up still needs its own CI run.
 
 ## Advanced diagnostic candidate
 

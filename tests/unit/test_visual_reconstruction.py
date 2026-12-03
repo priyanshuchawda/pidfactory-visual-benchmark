@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 
 from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
 from pidfactory.domain.patterns import (
+    build_competing_instrumentation,
     build_crossing,
     build_measurement_control,
     build_multi_stage,
@@ -223,6 +224,27 @@ def test_renderer_places_arrows_on_routes_with_a_short_final_segment() -> None:
     )
 
     assert arrow_count == process_edge_count
+
+
+def test_compact_instrumentation_routes_keep_direction_arrows() -> None:
+    graph = build_competing_instrumentation(900, random.Random(0))
+    rendered = render_graph(
+        graph,
+        svg_width=1800,
+        svg_height=1000,
+        font_size=24,
+        png_width=1600,
+        png_height=1000,
+    )
+    root = ET.fromstring(rendered.svg_text)
+    arrow_count = sum(element.attrib.get("data-role") == "arrow" for element in root)
+    process_edge_count = sum(
+        connection.kind.value == "process_pipe" for connection in graph.connections
+    )
+
+    assert arrow_count == process_edge_count
+    reconstruction, _ = audit_svg_typed_graph(graph, rendered.svg_text)
+    assert not any("arrowhead" in issue for issue in reconstruction.issues)
 
 
 def test_erased_png_process_line_fails_raster_corroboration() -> None:

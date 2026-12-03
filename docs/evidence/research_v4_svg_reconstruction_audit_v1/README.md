@@ -20,6 +20,13 @@ association. The full per-task record includes actual image/SVG references,
 expected and recovered visible relationships, missing/extra edges and parser
 issues.
 
+Follow-up inspection found that many short inline-equipment process spans were
+rendered without arrowheads. The renderer now scales arrowheads for these spans.
+The original saved-byte audit above is intentionally immutable; a fresh-render
+probe of the 11 incomplete instrument/control records is recorded separately in
+`../svg_compact_arrow_repair_probe_v1/`. That probe exactly reconstructs 10/11;
+one multi-stage case still has ambiguous visible label association.
+
 ## Files
 
 - `failure_table.csv` — reviewable per-task status and failure details.
