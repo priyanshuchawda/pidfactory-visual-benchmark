@@ -1,5 +1,55 @@
 # Final implementation tracker
 
+## Evaluation transition update — 2026-12-03
+
+- [x] Kept `codex/industrial-cad-final-sprint` as the working branch; no
+  commit or push was made.
+- [x] Froze a 64-request foundational primary package with 8 task records in
+  each of 8 capability labels (48 development, 16 holdout), one unique image
+  per request, private answers outside the model package, and a verified
+  answer-free ZIP. Request SHA-256:
+  `84dbe6812c474efb5d4578a084b5453555df791e428b2a76eecf23e8e45d954d`.
+- [x] Added a deterministic industrial-CAD redraft control pool. It accepted
+  11 of 16 appearance-redraft candidates (68.75%) and rejected five for
+  saved-image issues; these are paired renderings of existing graph instances,
+  not new topology examples.
+- [x] Added a supplementary one-image industrial CAD request and a
+  three-band component-count contact sheet. The bands are descriptive
+  construction complexity, not calibrated model difficulty.
+- [x] Added a response importer with package/request/image fingerprint checks,
+  exact raw-response retention, and separate strict/semantic scores. A
+  synthetic 64-response contract smoke passed; it is explicitly not model
+  evidence.
+- [x] Completed genuine Qwen3-VL-2B-Instruct inference on authorized Colab
+  CPU with pinned revision and incremental fsync: 64/64 responses, all
+  `status=ok`, no missing or infrastructure failures. The client disconnected
+  after 63 rows; the runner resumed after validating fingerprints and completed
+  the last request.
+- [x] Downloaded raw responses and runtime metadata and scored the complete
+  frozen primary package: 40/64 strict and semantic correct (62.5%); response
+  schema compliance 58/64 (90.6%). The holdout score is 13/16, but the holdout
+  is small, development-derived, and has known topology overlap. Results and
+  detailed limitations are in
+  `docs/evidence/final_evaluation_v1/qwen3vl2b_primary64_results.md`.
+- [x] Corrected the Kaggle availability audit: the authenticated CLI uses the
+  existing `~/.kaggle/credentials.json` file and is invoked through `uvx`.
+  Uploaded the allowlisted answer-free package as a private Kaggle dataset and
+  ran InternVL3.5-8B on the same 64 requests using two Tesla T4 GPUs. All 64
+  responses succeeded; strict accuracy was 43/64 and semantic accuracy 47/64.
+  The paired comparison is in
+  `docs/evidence/final_evaluation_v1/multi_model_primary64_comparison.md`.
+- [x] Stopped the idle Colab CPU session after Kaggle GPU execution completed.
+- [x] Completed same-package SmolVLM2-2.2B inference on authorized Kaggle
+  GPUs; all 64 requests returned successfully, with semantic score 27/64
+  (42.2%). Three models now share one frozen request/image package. The result
+  is descriptive because the source set is small and development-derived.
+- [ ] Execute new-set evaluation on the advanced diagnostic package and the
+  CAD appearance controls where resources permit.
+
+Local verification for the newly added evaluation scripts: Ruff format check,
+Ruff lint, mypy on the eight scripts, and `git diff --check` pass. No full
+repository suite was rerun as part of this evaluation-only transition.
+
 Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
@@ -340,4 +390,43 @@ examples, not new model evaluations.
   run. The last Colab check found 0.00 compute units and no active assignments;
   Kaggle CLI and a local NVIDIA GPU were unavailable.
 - No new model inference is claimed by this tracker.
+
+## Reference-guided CAD sprint (working tree after de7a1b4)
+
+- [x] Added the optional `industrial_cad` drafting profile with revised
+  column, vessel, exchanger, pump, and control-valve glyphs. Existing
+  `benchmark_clean` output remains the historical profile.
+- [x] Added pump-module suction/discharge isolation as a new process topology
+  choice and versioned it as `industrial_dense_v3`. `industrial_dense_v2` was
+  restored to its original behavior after a replay check found accidental
+  seed drift. The v2 current-source run subsequently validated (3 tasks, 0
+  pairs).
+- [x] Generated one full v3 image/question/answer package at seed 620, attempt
+  0. It contains 24 components and 32 connections; the answer is independently
+  recomputed, and graph/oracle/geometry/image/visual-quality/raster checks all
+  passed. This is a single validated candidate, not a batch-yield estimate.
+- [x] Redrafted three saved industrial v2 graphs and one existing 33-component
+  dense-process-sheet graph. Saved route/anchor, visual-quality and raster
+  checks passed for the redrafted images. Before/after and symbol sheets are
+  archived under `docs/evidence/industrial_capability_v2_gallery/`.
+- [x] Created `docs/research/industrial_cad_sprint.md` with actual image links,
+  reproduction commands and limitations.
+- [ ] Four process architecture families, parametric module composition,
+  capability-conditioned difficulty, broad generation statistics and D1-D5
+  gallery are still not implemented. The current industrial profile is still
+  mostly fixed regional geometry.
+- [ ] Standard CLI matched-pair generation for the new v3 candidate was not
+  accepted in the one-task probe (`pair_visual_quality`). The standalone
+  validated example script demonstrates a candidate but does not establish
+  reliable batch generation.
+- [ ] No new model inference or human review was performed.
+- [x] Final local checks on this working tree: `uv run ruff format --check .`,
+  `uv run ruff check .`, `uv run mypy src`, `uv build`, and `uv run pytest -q`
+  passed. The full suite reported 380 passed in 434.36 seconds; focused tests
+  for the new profile/topology/configuration reported 20 passed in 1.79
+  seconds.
+- [x] A fixed five-seed, attempt-zero generation probe (seeds 620–624)
+  accepted 1/5 candidates. Seeds 621–623 failed the visual gate for
+  `false_junction`; seed 624 failed for `unrelated_edge_contact`. This is a
+  small exploratory probe, not a general yield estimate.
 

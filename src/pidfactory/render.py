@@ -36,8 +36,12 @@ from pidfactory.errors import RenderError
 from pidfactory.layout.framing import ViewBox, compute_content_view_box
 from pidfactory.layout.geometry import CrossingPoint, GeometryIR, Point, Rect
 
-RenderProfile = Literal["benchmark_clean", "audit_preview"]
-RENDER_PROFILES: tuple[RenderProfile, ...] = ("benchmark_clean", "audit_preview")
+RenderProfile = Literal["benchmark_clean", "audit_preview", "industrial_cad"]
+RENDER_PROFILES: tuple[RenderProfile, ...] = (
+    "benchmark_clean",
+    "audit_preview",
+    "industrial_cad",
+)
 
 SAFETY_NOTICE = "SYNTHETIC — NOT FOR ENGINEERING USE"
 COMPACT_LEGEND: tuple[str, ...] = (
@@ -48,8 +52,14 @@ COMPACT_LEGEND: tuple[str, ...] = (
 )
 
 
-def _stroke_for(kind: EdgeKind) -> tuple[str, float, str]:
+def _stroke_for(
+    kind: EdgeKind, profile: RenderProfile = "benchmark_clean"
+) -> tuple[str, float, str]:
     style = EDGE_STYLE[kind]
+    if profile == "industrial_cad":
+        # Restrained color remains redundant with the distinct line patterns.
+        width = 2.2 if kind is EdgeKind.PROCESS_PIPE else 1.5
+        return str(style["stroke"]), width, str(style["dasharray"])
     return (
         str(style["stroke"]),
         float(str(style["width"])),
@@ -62,8 +72,9 @@ def _add_polyline(
     points: tuple[Point, ...],
     kind: EdgeKind,
     edge_id: str,
+    profile: RenderProfile = "benchmark_clean",
 ) -> None:
-    color, width, dash = _stroke_for(kind)
+    color, width, dash = _stroke_for(kind, profile)
     attributes: dict[str, object] = {
         "fill": "none",
         "stroke": color,
@@ -136,6 +147,7 @@ def _component_symbol(
     component_id: str,
     *,
     orientation: int = 0,
+    profile: RenderProfile = "benchmark_clean",
 ) -> None:
     """Draw an original simplified glyph with no text inside its interior."""
     rendered_bounds = box
@@ -164,42 +176,119 @@ def _component_symbol(
         glyph_attrs["data-terminal-side"] = side
     glyph = drawing.g(**glyph_attrs)
 
+    cad = profile == "industrial_cad"
     if component_type is ComponentType.COLUMN:
-        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=12, ry=12, **common))
-        for fraction in (0.18, 0.34, 0.50, 0.66, 0.82):
-            y = top + box.height * fraction
+        if cad:
+            # A vessel shell with dished ends and visible internal trays.
             glyph.add(
-                drawing.line(
-                    (left + 8, y),
-                    (left + box.width - 8, y),
-                    stroke=stroke,
-                    stroke_width=1.0,
-                    **{"data-role": "column-tray"},
+                drawing.path(
+                    d=(
+                        f"M {left + box.width * 0.2:g} {top:g} "
+                        f"Q {left:g} {top:g} {left:g} {top + 16:g} "
+                        f"L {left:g} {top + box.height - 16:g} "
+                        f"Q {left:g} {top + box.height:g} {left + box.width * 0.2:g} {top + box.height:g} "
+                        f"L {left + box.width * 0.8:g} {top + box.height:g} "
+                        f"Q {left + box.width:g} {top + box.height:g} {left + box.width:g} {top + box.height - 16:g} "
+                        f"L {left + box.width:g} {top + 16:g} "
+                        f"Q {left + box.width:g} {top:g} {left + box.width * 0.8:g} {top:g} Z"
+                    ),
+                    **common,
                 )
             )
+            for fraction in (0.18, 0.32, 0.46, 0.60, 0.74, 0.88):
+                y = top + box.height * fraction
+                glyph.add(
+                    drawing.line(
+                        (left + 5, y),
+                        (left + box.width - 5, y),
+                        stroke=stroke,
+                        stroke_width=1.0,
+                        **{"data-role": "column-tray"},
+                    )
+                )
+        else:
+            glyph.add(drawing.rect((left, top), (box.width, box.height), rx=12, ry=12, **common))
+            for fraction in (0.18, 0.34, 0.50, 0.66, 0.82):
+                y = top + box.height * fraction
+                glyph.add(
+                    drawing.line(
+                        (left + 8, y),
+                        (left + box.width - 8, y),
+                        stroke=stroke,
+                        stroke_width=1.0,
+                        **{"data-role": "column-tray"},
+                    )
+                )
     elif component_type is ComponentType.VESSEL:
-        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))
-        glyph.add(
-            drawing.line(
-                (left + 10, top + 18),
-                (left + box.width - 10, top + 18),
-                stroke=stroke,
-                stroke_width=1,
-                **{"data-role": "glyph-detail"},
+        if cad:
+            # Horizontal drum silhouette with elliptical heads.
+            glyph.add(
+                drawing.path(
+                    d=(
+                        f"M {left + 22:g} {top:g} L {left + box.width - 22:g} {top:g} "
+                        f"Q {left + box.width:g} {top:g} {left + box.width:g} {cy:g} "
+                        f"Q {left + box.width:g} {top + box.height:g} {left + box.width - 22:g} {top + box.height:g} "
+                        f"L {left + 22:g} {top + box.height:g} "
+                        f"Q {left:g} {top + box.height:g} {left:g} {cy:g} "
+                        f"Q {left:g} {top:g} {left + 22:g} {top:g} Z"
+                    ),
+                    **common,
+                )
             )
-        )
+            for fraction in (0.22, 0.78):
+                x = left + box.width * fraction
+                glyph.add(
+                    drawing.line(
+                        (x, top + 3),
+                        (x, top + box.height - 3),
+                        stroke=stroke,
+                        stroke_width=0.8,
+                        **{"data-role": "glyph-detail"},
+                    )
+                )
+        else:
+            glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))
+            glyph.add(
+                drawing.line(
+                    (left + 10, top + 18),
+                    (left + box.width - 10, top + 18),
+                    stroke=stroke,
+                    stroke_width=1,
+                    **{"data-role": "glyph-detail"},
+                )
+            )
     elif component_type is ComponentType.PUMP:
-        glyph.add(drawing.circle((cx, cy), box.width / 2.4, **common))
-        glyph.add(
-            drawing.polygon(
-                [
-                    (cx - box.width / 6, cy - box.height / 5),
-                    (cx - box.width / 6, cy + box.height / 5),
-                    (cx + box.width / 5, cy),
-                ],
-                fill=stroke,
+        radius = min(box.width, box.height) / 2.25 if cad else box.width / 2.4
+        glyph.add(drawing.circle((cx, cy), radius, **common))
+        if cad:
+            glyph.add(
+                drawing.path(
+                    d=f"M {cx - radius * 0.45:g} {cy + radius * 0.55:g} Q {cx + radius * 0.75:g} {cy + radius * 0.55:g} {cx + radius * 0.52:g} {cy - radius * 0.3:g}",
+                    fill="none",
+                    stroke=stroke,
+                    stroke_width=2,
+                )
             )
-        )
+            glyph.add(
+                drawing.line(
+                    (cx - radius, cy + radius + 4),
+                    (cx + radius, cy + radius + 4),
+                    stroke=stroke,
+                    stroke_width=1.4,
+                    **{"data-role": "glyph-detail"},
+                )
+            )
+        else:
+            glyph.add(
+                drawing.polygon(
+                    [
+                        (cx - box.width / 6, cy - box.height / 5),
+                        (cx - box.width / 6, cy + box.height / 5),
+                        (cx + box.width / 5, cy),
+                    ],
+                    fill=stroke,
+                )
+            )
     elif component_type in {ComponentType.VALVE, ComponentType.CONTROL_VALVE}:
         glyph.add(drawing.polygon([(left, top), (left, top + box.height), (cx, cy)], **common))
         glyph.add(
@@ -209,17 +298,83 @@ def _component_symbol(
             )
         )
         if component_type is ComponentType.CONTROL_VALVE:
+            if cad:
+                glyph.add(
+                    drawing.line(
+                        (cx, cy - box.height / 2),
+                        (cx, top - 12),
+                        stroke=stroke,
+                        stroke_width=1.5,
+                        **{"data-role": "glyph-detail"},
+                    )
+                )
+                glyph.add(
+                    drawing.circle(
+                        (cx, top - 21),
+                        10,
+                        fill="#ffffff",
+                        stroke=stroke,
+                        stroke_width=1.5,
+                        **{"data-role": "glyph-detail"},
+                    )
+                )
+                glyph.add(
+                    drawing.line(
+                        (cx - 7, top - 21),
+                        (cx + 7, top - 21),
+                        stroke=stroke,
+                        stroke_width=1,
+                        **{"data-role": "glyph-detail"},
+                    )
+                )
+            else:
+                glyph.add(
+                    drawing.rect(
+                        (cx - 11, top - 14),
+                        (22, 12),
+                        fill="#dbeafe",
+                        stroke="#2563eb",
+                        stroke_width=1.5,
+                    )
+                )
+    elif component_type is ComponentType.EXCHANGER:
+        if cad:
             glyph.add(
                 drawing.rect(
-                    (cx - 11, top - 14),
-                    (22, 12),
-                    fill="#dbeafe",
-                    stroke="#2563eb",
-                    stroke_width=1.5,
+                    (left + 10, top + 5), (box.width - 20, box.height - 10), rx=16, ry=16, **common
                 )
             )
-    elif component_type is ComponentType.EXCHANGER:
-        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
+            for fraction in (0.28, 0.40, 0.52, 0.64, 0.76):
+                x = left + box.width * fraction
+                glyph.add(
+                    drawing.line(
+                        (x, top + 10),
+                        (x, top + box.height - 10),
+                        stroke=stroke,
+                        stroke_width=0.8,
+                        **{"data-role": "glyph-detail"},
+                    )
+                )
+            glyph.add(
+                drawing.line(
+                    (left, cy),
+                    (left + 10, cy),
+                    stroke=stroke,
+                    stroke_width=1.6,
+                    **{"data-role": "glyph-detail"},
+                )
+            )
+            glyph.add(
+                drawing.line(
+                    (left + box.width - 10, cy),
+                    (left + box.width, cy),
+                    stroke=stroke,
+                    stroke_width=1.6,
+                    **{"data-role": "glyph-detail"},
+                )
+            )
+        else:
+            glyph.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
         # Original, simplified dual-circuit exchanger glyph: the solid process
         # pass and amber utility pass are visually separate inside the shell.
         # They indicate two isolated circuits, not heat-transfer performance.
@@ -241,7 +396,7 @@ def _component_symbol(
                     (left + box.width * 0.7, cy + 17),
                 ],
                 fill="none",
-                stroke="#b45309",
+                stroke=stroke if cad else "#b45309",
                 stroke_width=2.0,
                 **{"data-role": "glyph-detail", "data-circuit": "utility"},
             )
@@ -306,7 +461,7 @@ def _draw_crossing(
     drawing: svgwrite.Drawing, crossing: CrossingPoint, profile: RenderProfile
 ) -> None:
     x, y = crossing.point.x, crossing.point.y
-    if profile == "benchmark_clean":
+    if profile in {"benchmark_clean", "industrial_cad"}:
         # Neutral convention: an open marker breaks one line visually. A filled
         # dot elsewhere always means a real junction. No answer-coloured marker.
         drawing.add(
@@ -384,7 +539,7 @@ def render_svg(
     for connection in sorted(graph.connections, key=lambda item: item.id):
         points = geometry.routes.get(connection.id)
         if points:
-            _add_polyline(drawing, points, connection.kind, connection.id)
+            _add_polyline(drawing, points, connection.kind, connection.id, profile)
 
     for connection in sorted(graph.connections, key=lambda item: item.id):
         if connection.kind not in {EdgeKind.PROCESS_PIPE, EdgeKind.UTILITY_PIPE}:
@@ -421,6 +576,7 @@ def render_svg(
             geometry.component_boxes[component.id],
             component.id,
             orientation=component.orientation,
+            profile=profile,
         )
 
     # Invisible, stable port anchors let the verifier check that every saved
@@ -492,7 +648,9 @@ def render_svg(
                 )
 
     has_utility = any(item.kind is EdgeKind.UTILITY_PIPE for item in graph.connections)
-    legend_lines = COMPACT_LEGEND if profile == "benchmark_clean" else LEGEND_TEXT
+    legend_lines = (
+        COMPACT_LEGEND if profile in {"benchmark_clean", "industrial_cad"} else LEGEND_TEXT
+    )
     if has_utility:
         legend_lines = (*legend_lines, "Amber dash-dot: utility circuit")
     legend_y = frame.y + frame.height - 16 * len(legend_lines) - 12
@@ -535,7 +693,7 @@ def render_svg(
     if has_utility:
         legend_kinds.append(EdgeKind.UTILITY_PIPE)
     for index, kind in enumerate(legend_kinds):
-        color, width, dash = _stroke_for(kind)
+        color, width, dash = _stroke_for(kind, profile)
         attrs: dict[str, object] = {
             "stroke": color,
             "stroke-width": width,

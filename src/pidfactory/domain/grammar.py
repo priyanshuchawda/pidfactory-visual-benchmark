@@ -187,6 +187,8 @@ def compose_graph_detailed(
         if grammar_profile == "industrial_dense_v1"
         else (PatternId.INDUSTRIAL_DENSE_V2,)
         if grammar_profile == "industrial_dense_v2"
+        else (PatternId.INDUSTRIAL_DENSE_V3,)
+        if grammar_profile == "industrial_dense_v3"
         else DIAGNOSTIC_PATTERNS
         if grammar_profile == "diagnostic_v3"
         else EXPANDED_PATTERNS
@@ -198,6 +200,7 @@ def compose_graph_detailed(
         "diagnostic_v3",
         "industrial_dense_v1",
         "industrial_dense_v2",
+        "industrial_dense_v3",
     }:
         raise ValueError(f"unknown grammar profile: {grammar_profile}")
     if pattern not in allowed_patterns:
@@ -206,17 +209,37 @@ def compose_graph_detailed(
         )
     if any(operator not in allowed_operators for operator in operators):
         raise ValueError(f"rewrite operator requires an expanded grammar profile: {operators}")
-    if grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"} and rewrite_steps != 0:
+    if (
+        grammar_profile
+        in {
+            "industrial_dense_v1",
+            "industrial_dense_v2",
+            "industrial_dense_v3",
+        }
+        and rewrite_steps != 0
+    ):
         raise ValueError("industrial_dense_v1 uses explicit region composition; rewrites must be 0")
-    rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
+    # The v3 industrial profile extends the v2 constructor with one new module
+    # choice. Reuse its base stream so the added variation does not also move
+    # every historical equipment identity/layout seed.
+    rng_pattern = (
+        PatternId.INDUSTRIAL_DENSE_V2 if pattern is PatternId.INDUSTRIAL_DENSE_V3 else pattern
+    )
+    rng = stage_rng(seed, attempt_index, f"graph:{rng_pattern.value}")
     # Nonsequential base numbers avoid a text-only shortcut from regular
     # tag-number arithmetic across images while keeping replay deterministic.
     base_number = 101 + rng.randrange(0, 9000)
-    if pattern in {PatternId.INDUSTRIAL_DENSE, PatternId.INDUSTRIAL_DENSE_V2}:
+    if pattern in {
+        PatternId.INDUSTRIAL_DENSE,
+        PatternId.INDUSTRIAL_DENSE_V2,
+        PatternId.INDUSTRIAL_DENSE_V3,
+    }:
         expected_profile = (
             "industrial_dense_v1"
             if pattern is PatternId.INDUSTRIAL_DENSE
             else "industrial_dense_v2"
+            if pattern is PatternId.INDUSTRIAL_DENSE_V2
+            else "industrial_dense_v3"
         )
         if grammar_profile != expected_profile:
             raise ValueError(

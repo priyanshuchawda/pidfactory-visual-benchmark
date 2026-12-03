@@ -1489,7 +1489,7 @@ def generate_question(
         if generator is None:
             continue
         if (
-            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2", "industrial_dense_v3"}
             and family is QuestionFamily.INSTRUMENT
         ):
             spec = make_industrial_instrument_question(graph, rng)
@@ -1497,7 +1497,7 @@ def generate_question(
                 return spec
             continue
         if (
-            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2", "industrial_dense_v3"}
             and family is QuestionFamily.PATH
         ):
             spec = make_port_aware_path(

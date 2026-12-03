@@ -4,9 +4,9 @@ Deterministic, graph-grounded P&ID **visual benchmark generator** for synthetic 
 
 > **Safety:** These are original synthetic schematics for benchmarking. They are **not** engineering designs and make no claim of industrial safety, standards certification, or operational validity.
 
-## Current research status — 2026-12-03
+## Current research status — 2026-12-04
 
-Current source checkpoint: [`f747ac2`](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/commit/f747ac223a78a5673c54c23ba643adf1051432a1). PIDFactory has a validated 96-task **foundational development** dataset, a separate 63-request **advanced diagnostic candidate**, and a new opt-in port-aware industrial-style generator profile. The two benchmark packages have no new model results or independent reviewer responses. The advanced candidate is not a frozen final benchmark: some capability groups have small samples, all masked cases are development-only, and its source archives used different protocols.
+The local branch `codex/industrial-cad-final-sprint` is based on [`de7a1b4`](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/commit/de7a1b45ad1fd8208d89c87db203cb7478ada80f) and has uncommitted generator/evaluation changes. PIDFactory retains the validated 96-task **foundational development** dataset, a separate 63-request **advanced diagnostic candidate**, and an opt-in port-aware industrial-style profile. On the frozen 64-request primary package, Qwen3-VL-2B-Instruct scored 40/64 semantically (62.5%), InternVL3.5-8B 47/64 (73.4%), SmolVLM2-2.2B 27/64 (42.2%), Gemma 4 E2B-it 32/64 (50.0%), and Gemma 4 E4B-it 47/64 (73.4%). These are descriptive pilot results with small capability cells and a topology-overlapping holdout, not stable rankings. The advanced candidate has no new model results, and independent human review remains pending. Its masked cases are development-only, and its source archives used different protocols.
 
 - [Current implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md) records completed work, acceptance evidence and open release gates.
 - [Industrial dense v1 M1 evidence](docs/evidence/industrial_dense_v1_m1/README.md): three standard-CLI generated 24-component process sheets, with port-aware route/instrument questions and saved-byte validation. The run accepted 3 in 17 attempts; all examples share one typed topology class. They have no new AI responses.
@@ -19,7 +19,25 @@ Current source checkpoint: [`f747ac2`](https://github.com/priyanshuchawda/pidfac
 - Historical model evaluations cover six configurations and 432 requests on a small four-family dataset ([comparison report](docs/evidence/model_comparison_dev_v4/README.md)). These historical results are not results on the new 96-task dataset.
 - GitHub Actions run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562) passed on the previous `14e4729` checkpoint. The local full suite passes 375 tests in 386.80 seconds on `f747ac2`; Ruff, formatting, mypy and package build also pass. Remote CI for this newer checkpoint is pending.
 
-This snapshot does not claim release readiness. Current gaps include broader shortcut audits, independent branching PNG verification, a common adapter for the advanced request schema, new-set model evaluation, independent human review, and a complete research studio. See the [handoff index](docs/handoff/README.md), [final implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md), [studio instructions](docs/RESEARCH_STUDIO.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [current work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
+This snapshot does not claim release readiness. Current gaps include broader shortcut audits, independent branching PNG verification, a common adapter for the advanced request schema, evaluation of the advanced request set, independent human review, and a complete research studio. See the [handoff index](docs/handoff/README.md), [final implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md), [studio instructions](docs/RESEARCH_STUDIO.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [current work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
+
+### Current evaluation handoff
+
+The generator is frozen for the current evaluation transition. A balanced
+[64-request primary package](docs/evidence/final_evaluation_v1/README.md) is
+prepared, with a separate 63-request advanced diagnostic candidate, 11 paired
+CAD appearance controls, and one new industrial-CAD probe. Qwen3-VL-2B-Instruct
+completed all 64 primary requests at 40/64 semantically correct (62.5%);
+InternVL3.5-8B completed on Kaggle GPUs at 47/64 (73.4%), SmolVLM2-2.2B at
+27/64 (42.2%), Gemma 4 E2B-it at 32/64 (50.0%), and Gemma 4 E4B-it at 47/64
+(73.4%). Results, capability-level scores
+and limitations are in the
+[five-model comparison](docs/evidence/final_evaluation_v1/multi_model_primary64_comparison.md).
+See the [run log](docs/evidence/FINAL_EVALUATION_RUN_LOG.md) for the pinned
+revision, runtime protocol, request hash, raw-response location and scoring
+command. The final package's contact sheets and actual diagrams are linked in
+the handoff. Historical six-model results remain separate from new-set
+evaluation.
 
 ## Start here — contributors and AI agents
 

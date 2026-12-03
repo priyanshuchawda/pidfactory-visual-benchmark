@@ -399,7 +399,8 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
 
         layout_candidates = (
             ("base",)
-            if config.grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            if config.grammar_profile
+            in {"industrial_dense_v1", "industrial_dense_v2", "industrial_dense_v3"}
             else LAYOUT_CANDIDATES
         )
         for layout_key in layout_candidates:
