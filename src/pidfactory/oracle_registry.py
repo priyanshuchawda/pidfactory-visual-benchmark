@@ -21,10 +21,16 @@ from pidfactory.domain.graph import (
     reachable,
     reachable_by_enumeration,
 )
+from pidfactory.domain.port_graph import (
+    enumerate_port_process_paths,
+    find_port_process_path,
+)
 from pidfactory.domain.schema import (
     ComponentType,
     DiagramGraph,
     EdgeKind,
+    PortMedium,
+    PortRole,
     QuestionFamily,
 )
 from pidfactory.oracle import AnswerType, ScalarAnswer
@@ -204,6 +210,40 @@ def _shortest_process_route_length(graph: DiagramGraph, arguments: dict[str, Any
 
 def _exists_path_avoiding(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     return _reachability(graph, arguments, avoid=True)
+
+
+def _port_aware_process_reachable(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
+    """Answer directed reachability between explicit process ports."""
+    source_id = _str_arg(arguments, "source_port_id")
+    target_id = _str_arg(arguments, "target_port_id")
+    ports = graph.port_map()
+    source, target = ports.get(source_id), ports.get(target_id)
+    if (
+        source is None
+        or target is None
+        or source.medium is not PortMedium.PROCESS
+        or target.medium is not PortMedium.PROCESS
+        or source.role is not PortRole.PROCESS_OUT
+        or target.role is not PortRole.PROCESS_IN
+    ):
+        raise OracleArgumentError("reachability endpoints must be process output/input ports")
+    path = find_port_process_path(graph, source_id, target_id)
+    if path is None:
+        return OracleResult(
+            False,
+            AnswerType.BOOLEAN,
+            tuple(sorted({source.component_id, target.component_id})),
+            (),
+            "no port-level directed route exists",
+        )
+    components = {ports[node].component_id for node in path.nodes if node in ports}
+    return OracleResult(
+        True,
+        AnswerType.BOOLEAN,
+        tuple(sorted(components)),
+        path.connection_ids,
+        "port-level route uses internal transitions " + ",".join(path.transition_ids),
+    )
 
 
 def _bounded_inlet_outlet_routes(
@@ -760,6 +800,148 @@ def _route_instrument_control_valve_v2(
     )
 
 
+def _port_aware_route_instrument_control_valve(
+    graph: DiagramGraph, arguments: dict[str, Any]
+) -> OracleResult:
+    """Select a vessel through constrained port routes, then trace its controls.
+
+    The controlled valve need not be physically on the selected process route.
+    This keeps process-only evidence from directly revealing the tag answer.
+    Route enumeration is complete up to a declared bound and fails closed if
+    the graph exceeds it.
+    """
+    if "vessel_id" in arguments:
+        raise OracleArgumentError("the selected vessel is derived; vessel_id is not accepted")
+    source_port_id = _str_arg(arguments, "source_port_id")
+    target_port_id = _str_arg(arguments, "target_port_id")
+    port_map = graph.port_map()
+    source_port = port_map.get(source_port_id)
+    target_port = port_map.get(target_port_id)
+    if (
+        source_port is None
+        or target_port is None
+        or source_port.medium is not PortMedium.PROCESS
+        or source_port.role is not PortRole.PROCESS_OUT
+        or target_port.medium is not PortMedium.PROCESS
+        or target_port.role is not PortRole.PROCESS_IN
+    ):
+        raise OracleArgumentError("route endpoints must be process output/input ports")
+    required = _str_list_arg(arguments, "required_ids", allow_empty=True)
+    excluded = _str_list_arg(arguments, "excluded_ids", allow_empty=True)
+    vessel_after_id = _str_arg(arguments, "vessel_after_id")
+    if set(required) & set(excluded):
+        raise OracleArgumentError("a component cannot be both required and excluded")
+    if vessel_after_id not in required:
+        raise OracleArgumentError("vessel_after_id must be one of the required route components")
+    allowed_types = {
+        ComponentType.COLUMN,
+        ComponentType.VESSEL,
+        ComponentType.PUMP,
+        ComponentType.VALVE,
+        ComponentType.CONTROL_VALVE,
+        ComponentType.EXCHANGER,
+    }
+    for component_id in (*required, *excluded):
+        component = graph.component_map().get(component_id)
+        if component is None or component.type not in allowed_types:
+            raise OracleArgumentError(
+                f"route condition must name process equipment: {component_id}"
+            )
+
+    enumeration = enumerate_port_process_paths(
+        graph, source_port_id, target_port_id, max_paths=4096
+    )
+    if not enumeration.complete:
+        raise OracleArgumentError(
+            "port route enumeration is incomplete: " + enumeration.termination_reason
+        )
+    required_set, excluded_set = set(required), set(excluded)
+    eligible: list[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = []
+    for path in enumeration.paths:
+        owners = tuple(
+            port_map[node].component_id if node in port_map else node for node in path.nodes
+        )
+        owner_set = set(owners)
+        if required_set.issubset(owner_set) and not excluded_set.intersection(owner_set):
+            eligible.append((owners, path.connection_ids, path.transition_ids))
+    if not eligible:
+        raise OracleArgumentError("no port-aware route satisfies the visible conditions")
+    vessel_ids = {
+        component.id for component in graph.components if component.type is ComponentType.VESSEL
+    }
+    selected_vessels: set[str] = set()
+    for owners, _, _ in eligible:
+        anchor_positions = [index for index, owner in enumerate(owners) if owner == vessel_after_id]
+        if not anchor_positions:
+            continue
+        # If a route revisits the required region, use its last occurrence so
+        # the following vessel is unambiguously downstream of that region.
+        anchor_position = anchor_positions[-1]
+        first_downstream_vessel = next(
+            (owner for owner in owners[anchor_position + 1 :] if owner in vessel_ids), None
+        )
+        if first_downstream_vessel is not None:
+            selected_vessels.add(first_downstream_vessel)
+    if len(selected_vessels) != 1:
+        raise OracleArgumentError(
+            "route conditions must select exactly one measured vessel; "
+            f"found {len(selected_vessels)}"
+        )
+    vessel_id = next(iter(selected_vessels))
+
+    measurement_links = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.MEASUREMENT_LINK
+        and graph.endpoint_owner_id(edge.source) == vessel_id
+    ]
+    if len(measurement_links) != 1:
+        raise OracleArgumentError("selected vessel must have exactly one visible transmitter link")
+    transmitter_id = graph.endpoint_owner_id(measurement_links[0].target)
+    first_signals = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.CONTROL_SIGNAL
+        and graph.endpoint_owner_id(edge.source) == transmitter_id
+    ]
+    if len(first_signals) != 1:
+        raise OracleArgumentError("selected transmitter must signal exactly one controller")
+    controller_id = graph.endpoint_owner_id(first_signals[0].target)
+    controller = graph.component_map().get(controller_id)
+    if controller is None or controller.type is not ComponentType.CONTROLLER:
+        raise OracleArgumentError("transmitter signal does not terminate at a controller")
+    second_signals = [
+        edge
+        for edge in graph.connections
+        if edge.kind is EdgeKind.CONTROL_SIGNAL
+        and graph.endpoint_owner_id(edge.source) == controller_id
+    ]
+    if len(second_signals) != 1:
+        raise OracleArgumentError("selected controller must signal exactly one control valve")
+    valve_id = graph.endpoint_owner_id(second_signals[0].target)
+    valve = graph.component_map().get(valve_id)
+    if valve is None or valve.type is not ComponentType.CONTROL_VALVE:
+        raise OracleArgumentError("controller signal does not terminate at a control valve")
+
+    evidence_components = {source_port.component_id, target_port.component_id, *required, *excluded}
+    evidence_components.update(component for owners, _, _ in eligible for component in owners)
+    evidence_components.update((vessel_id, transmitter_id, controller_id, valve_id))
+    evidence_edges = {edge_id for _, connection_ids, _ in eligible for edge_id in connection_ids}
+    evidence_edges.update(
+        edge.id for edge in (measurement_links[0], first_signals[0], second_signals[0])
+    )
+    transition_ids = sorted({item for _, _, items in eligible for item in items})
+    return OracleResult(
+        valve.tag,
+        AnswerType.TAG,
+        tuple(sorted(evidence_components)),
+        tuple(sorted(evidence_edges)),
+        f"selected first downstream vessel {vessel_id} after {vessel_after_id} across "
+        f"{len(eligible)} constrained port route(s); "
+        f"followed measurement and control chain; internal transitions={transition_ids}",
+    )
+
+
 def _marker_has_junction(graph: DiagramGraph, arguments: dict[str, Any]) -> OracleResult:
     marker_id = _str_arg(arguments, "marker_id")
     if marker_id in graph.junction_map():
@@ -782,6 +964,9 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
         QuestionFamily.DIRECT, AnswerType.BOOLEAN, _process_arrow_points_from_to
     ),
     "reachable_process": OracleImpl(QuestionFamily.PATH, AnswerType.BOOLEAN, _reachable_process),
+    "port_aware_process_reachable": OracleImpl(
+        QuestionFamily.PATH, AnswerType.BOOLEAN, _port_aware_process_reachable
+    ),
     "shortest_process_route_length": OracleImpl(
         QuestionFamily.PATH, AnswerType.INTEGER, _shortest_process_route_length
     ),
@@ -823,6 +1008,11 @@ ORACLE_PROGRAMS: dict[str, OracleImpl] = {
     ),
     "route_instrument_control_valve_v2": OracleImpl(
         QuestionFamily.INSTRUMENT, AnswerType.TAG, _route_instrument_control_valve_v2
+    ),
+    "port_aware_route_instrument_control_valve": OracleImpl(
+        QuestionFamily.INSTRUMENT,
+        AnswerType.TAG,
+        _port_aware_route_instrument_control_valve,
     ),
     "marker_has_junction": OracleImpl(
         QuestionFamily.CROSSING, AnswerType.BOOLEAN, _marker_has_junction

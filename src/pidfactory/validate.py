@@ -144,7 +144,17 @@ def validate_graph(
 
     component_ids = [component.id for component in graph.components]
     connection_ids = [connection.id for connection in graph.connections]
-    all_ids = component_ids + [junction.id for junction in graph.junctions] + connection_ids
+    transition_ids = [
+        transition.id
+        for component in graph.components
+        for transition in component.internal_transitions
+    ]
+    all_ids = (
+        component_ids
+        + [junction.id for junction in graph.junctions]
+        + connection_ids
+        + transition_ids
+    )
     checks.append(_check("unique_ids", len(all_ids) == len(set(all_ids)), "duplicate_id"))
 
     tags = [component.tag for component in graph.components] + [
@@ -159,13 +169,16 @@ def validate_graph(
     incompatible: list[str] = []
     incompatible_roles: list[str] = []
     invalid_measurements: list[str] = []
+    incompatible_circuits: list[str] = []
     expected_medium = {
         EdgeKind.PROCESS_PIPE: {"process", "junction"},
+        EdgeKind.UTILITY_PIPE: {"utility"},
         EdgeKind.MEASUREMENT_LINK: {"signal", "junction"},
         EdgeKind.CONTROL_SIGNAL: {"signal"},
     }
     expected_roles = {
         EdgeKind.PROCESS_PIPE: (PortRole.PROCESS_OUT, PortRole.PROCESS_IN),
+        EdgeKind.UTILITY_PIPE: (PortRole.UTILITY_OUT, PortRole.UTILITY_IN),
         EdgeKind.MEASUREMENT_LINK: (PortRole.MEASUREMENT, PortRole.MEASUREMENT),
         EdgeKind.CONTROL_SIGNAL: (PortRole.SIGNAL_OUT, PortRole.SIGNAL_IN),
     }
@@ -185,6 +198,17 @@ def validate_graph(
                     incompatible_roles.append(
                         f"{connection.id}:{endpoint.id}:{port.role.value}!={expected_role.value}"
                     )
+        source_port = graph.port_map().get(connection.source.id)
+        target_port = graph.port_map().get(connection.target.id)
+        if (
+            source_port is not None
+            and target_port is not None
+            and source_port.medium is target_port.medium
+            and source_port.circuit_id is not None
+            and target_port.circuit_id is not None
+            and source_port.circuit_id != target_port.circuit_id
+        ):
+            incompatible_circuits.append(connection.id)
         if connection.kind is EdgeKind.MEASUREMENT_LINK:
             source_owner = graph.endpoint_owner_id(connection.source)
             target_owner = graph.endpoint_owner_id(connection.target)
@@ -215,6 +239,60 @@ def validate_graph(
             not invalid_measurements,
             "invalid_measurement_association",
             str(invalid_measurements),
+        )
+    )
+    checks.append(
+        _check(
+            "connections_preserve_declared_circuits",
+            not incompatible_circuits,
+            "incompatible_circuit",
+            str(sorted(incompatible_circuits)),
+        )
+    )
+
+    invalid_transitions: list[str] = []
+    duplicate_side_offsets: list[str] = []
+    port_map = graph.port_map()
+    allowed_transition_roles = {
+        PortRole.PROCESS_IN: PortRole.PROCESS_OUT,
+        PortRole.UTILITY_IN: PortRole.UTILITY_OUT,
+    }
+    for component in graph.components:
+        offsets_by_side: dict[str, set[float]] = {}
+        for port in component.ports:
+            offsets = offsets_by_side.setdefault(port.side, set())
+            if port.offset in offsets:
+                duplicate_side_offsets.append(f"{component.id}:{port.side}:{port.offset:g}")
+            offsets.add(port.offset)
+        for transition in component.internal_transitions:
+            source_port = port_map.get(transition.source_port_id)
+            target_port = port_map.get(transition.target_port_id)
+            if not (
+                source_port is not None
+                and target_port is not None
+                and source_port.component_id == component.id
+                and target_port.component_id == component.id
+                and source_port.medium is transition.medium
+                and target_port.medium is transition.medium
+                and source_port.circuit_id == transition.circuit_id
+                and target_port.circuit_id == transition.circuit_id
+                and allowed_transition_roles.get(source_port.role) is target_port.role
+            ):
+                invalid_transitions.append(transition.id)
+    checks.append(
+        _check(
+            "internal_transitions_are_typed_and_local",
+            not invalid_transitions,
+            "invalid_internal_transition",
+            str(sorted(invalid_transitions)),
+        )
+    )
+    checks.append(
+        _check(
+            "same_side_ports_have_distinct_attachments",
+            not duplicate_side_offsets,
+            "overlapping_port_offsets",
+            str(sorted(duplicate_side_offsets)),
         )
     )
 
@@ -547,13 +625,19 @@ def validate_image(
             )
         )
 
-        expected_colors = ((17, 24, 39), (21, 128, 61), (37, 99, 235))
+        expected_colors = (
+            (17, 24, 39),
+            (180, 83, 9),
+            (21, 128, 61),
+            (37, 99, 235),
+        )
         required_styles = (
             True if edge_kinds is None else EdgeKind.PROCESS_PIPE in edge_kinds,
+            False if edge_kinds is None else EdgeKind.UTILITY_PIPE in edge_kinds,
             True if edge_kinds is None else EdgeKind.MEASUREMENT_LINK in edge_kinds,
             True if edge_kinds is None else EdgeKind.CONTROL_SIGNAL in edge_kinds,
         )
-        color_counts = [0, 0, 0]
+        color_counts = [0, 0, 0, 0]
         raw_colors = raster.convert("RGB").getcolors(maxcolors=1_000_000)
         colors = raw_colors if raw_colors is not None else []
         for count, color in colors:

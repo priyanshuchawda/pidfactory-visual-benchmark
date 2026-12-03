@@ -469,7 +469,10 @@ def endpoint_point(graph: DiagramGraph, geometry: GeometryIR, endpoint: Endpoint
     port = graph.port_map().get(endpoint.id)
     if port is None or port.component_id not in geometry.component_boxes:
         return None
-    return geometry.component_boxes[port.component_id].port_point(port.side)
+    component = graph.component_map()[port.component_id]
+    return geometry.component_boxes[port.component_id].port_point(
+        port.side, offset=port.offset, orientation=component.orientation
+    )
 
 
 def _shared_graph_endpoint_contact(
@@ -806,7 +809,9 @@ def audit_svg_geometry(
             continue
         port = ports[0]
         expected_side = "right" if component.type is ComponentType.INLET else "left"
-        expected_anchor = geometry.component_boxes[component.id].port_point(port.side)
+        expected_anchor = geometry.component_boxes[component.id].port_point(
+            port.side, offset=port.offset, orientation=component.orientation
+        )
         rendered_anchor = parsed.terminal_anchors.get(component.id)
         bars = parsed.terminal_bars.get(component.id, {})
         if rendered_anchor is None or set(bars) != {"outer", "inner"}:

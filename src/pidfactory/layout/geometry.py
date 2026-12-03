@@ -32,16 +32,33 @@ class Rect:
     def center(self) -> Point:
         return Point(self.x + self.width / 2, self.y + self.height / 2)
 
-    def port_point(self, side: str) -> Point:
+    def port_point(self, side: str, *, offset: float = 0.0, orientation: int = 0) -> Point:
+        """Return an equipment port anchor including its side offset and rotation.
+
+        ``offset`` is normalized to the local side length. The rectangle stores
+        the final axis-aligned bounds; for quarter-turn orientations its logical
+        width and height are therefore swapped before the point is rotated.
+        """
+        logical_width, logical_height = self.width, self.height
+        if orientation in {90, 270}:
+            logical_width, logical_height = self.height, self.width
         if side == "left":
-            return Point(self.x, self.center.y)
-        if side == "right":
-            return Point(self.x + self.width, self.center.y)
-        if side == "top":
-            return Point(self.center.x, self.y)
-        if side == "bottom":
-            return Point(self.center.x, self.y + self.height)
-        raise ValueError(f"unknown port side: {side}")
+            x, y = -logical_width / 2, offset * logical_height
+        elif side == "right":
+            x, y = logical_width / 2, offset * logical_height
+        elif side == "top":
+            x, y = offset * logical_width, -logical_height / 2
+        elif side == "bottom":
+            x, y = offset * logical_width, logical_height / 2
+        else:
+            raise ValueError(f"unknown port side: {side}")
+        if orientation == 90:
+            x, y = -y, x
+        elif orientation == 180:
+            x, y = -x, -y
+        elif orientation == 270:
+            x, y = y, -x
+        return Point(self.center.x + x, self.center.y + y)
 
     def as_list(self) -> list[float]:
         return [self.x, self.y, self.width, self.height]

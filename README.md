@@ -6,9 +6,10 @@ Deterministic, graph-grounded P&ID **visual benchmark generator** for synthetic 
 
 ## Current research status — 2026-12-03
 
-Current source checkpoint: [`14e4729`](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/commit/14e4729c1fbedda2f7c6a324f25296c1c5be9deb). PIDFactory has a validated 96-task **foundational development** dataset and a separate 63-request **advanced diagnostic candidate** assembled from existing intervention, instrumentation, route-reasoning and masked-evidence artifacts. Neither dataset has new model results or independent reviewer responses. The advanced candidate is not a frozen final benchmark: some capability groups have small samples, all masked cases are development-only, and its source archives used different protocols.
+Current source checkpoint: [`f0d4c3e`](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/commit/f0d4c3e). PIDFactory has a validated 96-task **foundational development** dataset, a separate 63-request **advanced diagnostic candidate**, and a new opt-in port-aware industrial-style generator profile. The two benchmark packages have no new model results or independent reviewer responses. The advanced candidate is not a frozen final benchmark: some capability groups have small samples, all masked cases are development-only, and its source archives used different protocols.
 
 - [Current implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md) records completed work, acceptance evidence and open release gates.
+- [Industrial dense v1 M1 evidence](docs/evidence/industrial_dense_v1_m1/README.md): three standard-CLI generated 24-component process sheets, with port-aware route/instrument questions and saved-byte validation. The run accepted 3 in 17 attempts; all examples share one typed topology class. They have no new AI responses.
 - [96-task dataset and validation evidence](docs/evidence/research_v4_common_development_20261203/README.md): nine question-operation families, 96 semantic graph instances, 45 typed topology classes, and five answer-preserving layout variants. Saved-byte validation passed; broader shortcut coverage remains incomplete.
 - [63-request advanced diagnostic candidate](docs/evidence/advanced_diagnostic_v1/README.md): 16 matched direction pairs, signal-assignment states, capability-pilot tasks, a larger witness graph, and three certified masked-evidence cases. This is prepared data, not model evaluation.
 - [Saved-SVG reconstruction audit](docs/evidence/research_v4_svg_reconstruction_audit_v1/README.md): exact typed-relationship reconstruction on 61/96 saved SVGs. It does not parse PNG pixels or independently recompute question answers; incomplete records remain unsupported.
@@ -16,7 +17,7 @@ Current source checkpoint: [`14e4729`](https://github.com/priyanshuchawda/pidfac
 - [Offline research studio instructions](docs/RESEARCH_STUDIO.md): build a local evidence browser for the advanced candidate and historical aggregates. It includes local reference answers and must not be distributed as a blinded or model-facing package.
 - [Blinded review package](docs/evidence/human_review_common_development_v1/README.md): 101 answer-free items are prepared. No human responses have been collected.
 - Historical model evaluations cover six configurations and 432 requests on a small four-family dataset ([comparison report](docs/evidence/model_comparison_dev_v4/README.md)). These historical results are not results on the new 96-task dataset.
-- Latest GitHub Actions quality run passed on `14e4729`: formatting, Ruff, mypy, fast tests, offline CLI integration and package build ([run 47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562)). The local full suite passed 365 tests in 393.98 seconds against the same code, including the renderer follow-up and studio builder.
+- GitHub Actions run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562) passed on the previous `14e4729` checkpoint. The local full suite passes 375 tests in 386.80 seconds on `f0d4c3e`; Ruff, formatting, mypy and package build also pass. Remote CI for this newer checkpoint is pending.
 
 This snapshot does not claim release readiness. Current gaps include broader shortcut audits, independent branching PNG verification, a common adapter for the advanced request schema, new-set model evaluation, independent human review, and a complete research studio. See the [handoff index](docs/handoff/README.md), [final implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md), [studio instructions](docs/RESEARCH_STUDIO.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [current work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
 
@@ -63,6 +64,29 @@ runs/demo/
   report/index.html             local static report with a MOCK DATA banner
 ```
 
+## Industrial-style synthetic diagrams
+
+The opt-in `industrial_dense_v1` profile constructs functional process regions
+instead of padding a serial/parallel tree. It currently composes a separation
+column and vessels, a two-circuit heat exchanger with a process bypass, parallel
+pumps, valves, and three measurement/control chains. Schema v2 keeps distinct
+equipment ports and explicit internal circuit transitions; its route oracle
+traverses port-level process connections and cannot jump between independent
+exchanger circuits.
+
+Generate and validate a small regional network:
+
+```bash
+uv run pidfactory generate --config examples/industrial_dense_v1.yaml --count 3 --out runs/industrial-dense
+uv run pidfactory validate --run runs/industrial-dense
+```
+
+The [M1 archive](docs/evidence/industrial_dense_v1_m1/README.md) contains three
+actual saved PNG/SVG diagrams and their graph-derived questions. This profile is
+an initial supported layout: three-pump variants are not yet accepted reliably,
+and generation yield/compactness still need improvement. Symbols are original
+synthetic graphics, not standards-conforming or operational plant designs.
+
 Run `generate` for a larger, reproducible run:
 
 ```powershell
@@ -95,14 +119,15 @@ Structured failures are printed as JSON with a stable `error.code` and a nonzero
 - Six legacy synthetic pattern families: transfer, split/merge, bypass, measurement/control, exchanger bypass, and explicit line crossing.
 - Typed semantic graph with separate process, measurement and signal edge classes. A crossing coordinate is **not** a junction.
 - Industrial scope is deliberately limited: see [engineering reference and gaps](docs/ENGINEERING_REFERENCE.md) and the [machine-readable rule registry](docs/RULE_TRACEABILITY.json). Current motifs use simplified project-owned symbols; they are not DEXPI exports or ISO/ISA-conforming engineering drawings.
-- Grammar expansion is opt-in: `legacy_v1` preserves the original six motifs and five operators; `expanded_v2` adds multi-stage and asymmetric parallel-equipment graphs, a stage-insertion rewrite, shortest-route counts and branch-length comparison questions. See [M18 grammar expansion](docs/GRAMMAR_EXPANSION.md) and the recorded graph-only comparison.
+- Grammar expansion is opt-in: `legacy_v1` preserves the original six motifs and five operators; `expanded_v2` includes multi-stage and asymmetric parallel-equipment graphs, a six-route dense process-sheet pattern, a stage-insertion rewrite, and additional route questions. See [M18 grammar expansion](docs/GRAMMAR_EXPANSION.md) and the [generated dense-sheet example](docs/evidence/dense_process_sheet_cli_v1/README.md).
 - Project-owned simplified symbols and legend; no proprietary standards figures are copied.
 - Nine executable question families with graph-derived answers: count, tag, direct connection, path/reachability, bypass, branch, instrument, control, and crossing.
 - Four validation layers: semantic graph, SVG geometry + raster QA, fail-closed oracle recomputation, and task/leakage integrity. `validate` checks the actual persisted files and pairs before any regeneration cross-check.
 - Canonical hashing excludes timestamps and run paths. The same seed/config/code/graphics stack reproduces semantic, render and task hashes.
 - Two rendering profiles: `benchmark_clean` (model-facing; compact legend, no pattern/seed/task/answer metadata) and `audit_preview` (diagnostics only).
 - Diversity is reported honestly: `tag_distinct_graph_count` (tag-bearing graph hashes) is **not** the same as `topology_distinct_graph_count` (typed-isomorphism classes). The 30-task baseline had 30 tag-distinct but only 6 topology-distinct graphs; the bounded rewrite grammar raises that to 30 vs 16 at seed 42.
-- The default `legacy_v1` profile keeps the original six seed motifs and five typed rewrite operators. Opt-in `expanded_v2` adds two new motifs and a typed equipment-stage rewrite. Every attempt records preconditions, assumptions, hash-chained provenance and rejection reasons; `--fixed-motifs` reproduces the legacy motifs.
+- The default `legacy_v1` profile keeps the original six seed motifs and five typed rewrite operators. Opt-in `expanded_v2` includes additional multi-stage, parallel, instrumentation and dense-sheet motifs plus a typed equipment-stage rewrite. Every attempt records preconditions, assumptions, hash-chained provenance and rejection reasons; `--fixed-motifs` reproduces the legacy motifs.
+- To generate a dense, multi-train sheet from the standard CLI, use `uv run pidfactory generate --config examples/dense_process_sheet.yaml --out runs/dense-process-sheet` and then `uv run pidfactory validate --run runs/dense-process-sheet`. The generator constructs a typed graph with process alternatives and instrument chains, renders it, and computes the question answer from the graph; it does not place decorative symbols onto a mock background. See the saved [PNG, question and validation evidence](docs/evidence/dense_process_sheet_cli_v1/README.md).
 - Graph and drawing complexity is computed from the final graph/geometry and saved with each task. The 30-task seed-42 run contains 12 hard and 18 moderate diagrams.
 - Placement is topology-aware (process hubs placed first, collision-free lanes). Routing tries four deterministic layouts with adaptive port stubs, obstacle-aware orthogonal candidates and a bounded A* fallback; any graph whose every variant still has a visual violation is rejected as `layout_infeasible`. Accepted tasks persist routing/retry diagnostics in the manifest.
 - Saved SVG bytes are classified for visual quality with typed codes. Authorized port contacts and declared, visibly marked crossings are exempt; everything else is fatal. `visual_quality.json`, generation, `validate` and `verify_run` share the classifier. Crossing markers are matched by position, not ID, because stable declaration IDs are remapped after layout probing.

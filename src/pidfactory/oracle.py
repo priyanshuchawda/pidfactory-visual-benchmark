@@ -341,6 +341,200 @@ def make_path(
     )
 
 
+def make_port_aware_path(
+    graph: DiagramGraph, rng: random.Random, *, target_answer: bool | None = None
+) -> QuestionSpec | None:
+    """Ask about reachability using exact boundary ports and internal circuits."""
+    from pidfactory.domain.schema import PortMedium, PortRole
+    from pidfactory.oracle_registry import evaluate_oracle
+
+    inlets = sorted(
+        (item for item in graph.components if item.type is ComponentType.INLET),
+        key=lambda item: item.id,
+    )
+    outlets = sorted(
+        (item for item in graph.components if item.type is ComponentType.OUTLET),
+        key=lambda item: item.id,
+    )
+    pairs = [
+        (source, source_port, target, target_port)
+        for source in inlets
+        for source_port in source.ports
+        if source_port.medium is PortMedium.PROCESS and source_port.role is PortRole.PROCESS_OUT
+        for target in outlets
+        for target_port in target.ports
+        if target_port.medium is PortMedium.PROCESS and target_port.role is PortRole.PROCESS_IN
+    ]
+    if not pairs:
+        return None
+    rng.shuffle(pairs)
+    candidates: list[tuple[Component, str, Component, str, bool, Any]] = []
+    for source, source_port, target, target_port in pairs:
+        arguments = {
+            "source_port_id": source_port.id,
+            "target_port_id": target_port.id,
+        }
+        result = evaluate_oracle(graph, "port_aware_process_reachable", arguments)
+        if isinstance(result.answer, bool) and (
+            target_answer is None or result.answer is target_answer
+        ):
+            candidates.append(
+                (source, source_port.id, target, target_port.id, result.answer, result)
+            )
+    if not candidates:
+        return None
+    source_component, source_port_id, target_component, target_port_id, answer, result = rng.choice(
+        candidates
+    )
+    return _spec(
+        family=QuestionFamily.PATH,
+        prompt=(
+            f"Following the solid process lines and the equipment's depicted circuit connections, "
+            f"can the route from boundary {source_component.tag} reach boundary {target_component.tag}?"
+        ),
+        answer=answer,
+        answer_type=AnswerType.BOOLEAN,
+        solution=(
+            f"The port-aware process network {'does' if answer else 'does not'} connect "
+            f"{source_component.tag} to {target_component.tag}. Utility, measurement and control relationships "
+            "are not process-route edges."
+        ),
+        program="port_aware_process_reachable",
+        arguments={"source_port_id": source_port_id, "target_port_id": target_port_id},
+        component_ids=result.component_ids,
+        edge_ids=result.edge_ids,
+        difficulty=_difficulty(graph, hops=max(1, len(result.edge_ids))),
+    )
+
+
+def make_industrial_instrument_question(
+    graph: DiagramGraph, rng: random.Random
+) -> QuestionSpec | None:
+    """Build a route-plus-instrument question with two route-valve candidates."""
+    from pidfactory.domain.port_graph import enumerate_port_process_paths
+    from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
+
+    inlets = [item for item in graph.components if item.type is ComponentType.INLET]
+    outlets = [item for item in graph.components if item.type is ComponentType.OUTLET]
+    exchangers = [item for item in graph.components if item.type is ComponentType.EXCHANGER]
+    pumps = [item for item in graph.components if item.type is ComponentType.PUMP]
+    candidates: list[tuple[QuestionSpec, int]] = []
+    for source in inlets:
+        source_port = next(
+            (
+                port
+                for port in source.ports
+                if port.medium.value == "process" and port.role.value == "process_out"
+            ),
+            None,
+        )
+        if source_port is None:
+            continue
+        for target in outlets:
+            target_port = next(
+                (
+                    port
+                    for port in target.ports
+                    if port.medium.value == "process" and port.role.value == "process_in"
+                ),
+                None,
+            )
+            if target_port is None:
+                continue
+            routes = enumerate_port_process_paths(graph, source_port.id, target_port.id)
+            if not routes.complete or not routes.paths:
+                continue
+            for required in exchangers:
+                for excluded in pumps:
+                    arguments: dict[str, object] = {
+                        "source_port_id": source_port.id,
+                        "target_port_id": target_port.id,
+                        "required_ids": [required.id],
+                        "excluded_ids": [excluded.id],
+                        "vessel_after_id": required.id,
+                    }
+                    try:
+                        result = evaluate_oracle(
+                            graph,
+                            "port_aware_route_instrument_control_valve",
+                            arguments,
+                        )
+                    except OracleArgumentError:
+                        continue
+                    if not isinstance(result.answer, str):
+                        continue
+                    required_set, excluded_set = {required.id}, {excluded.id}
+                    eligible_paths = []
+                    for path in routes.paths:
+                        owners = {
+                            graph.port_map()[node].component_id
+                            if node in graph.port_map()
+                            else node
+                            for node in path.nodes
+                        }
+                        if required_set.issubset(owners) and not excluded_set.intersection(owners):
+                            eligible_paths.append((path, owners))
+                    route_control_valves = {
+                        owner
+                        for _, owners in eligible_paths
+                        for owner in owners
+                        if graph.component_map().get(owner) is not None
+                        and graph.component_map()[owner].type is ComponentType.CONTROL_VALVE
+                    }
+                    if len(route_control_valves) < 2:
+                        continue
+                    # Process-only evidence leaves at least two visible control
+                    # valve candidates; the instrument chain must resolve the tag.
+                    prompt = (
+                        f"On a depicted process route from boundary {source.tag} to boundary "
+                        f"{target.tag} that passes through {required.tag} and avoids {excluded.tag}, "
+                        "which control valve is connected to the controller receiving the "
+                        f"measurement from the first vessel downstream of {required.tag} "
+                        "on that route?"
+                    )
+                    spec = _spec(
+                        family=QuestionFamily.INSTRUMENT,
+                        prompt=prompt,
+                        answer=result.answer,
+                        answer_type=AnswerType.TAG,
+                        solution=(
+                            "Filter the depicted directed process routes by the required and "
+                            "excluded equipment, identify the first vessel downstream of the "
+                            "required exchanger on those routes, then follow its measurement "
+                            "and control-signal connections to the displayed control-valve tag."
+                        ),
+                        program="port_aware_route_instrument_control_valve",
+                        arguments=arguments,
+                        component_ids=result.component_ids,
+                        edge_ids=result.edge_ids,
+                        difficulty={
+                            "hops": max(
+                                (
+                                    len(path.connection_ids) + len(path.transition_ids)
+                                    for path, _ in eligible_paths
+                                ),
+                                default=0,
+                            ),
+                            "relevant_branches": len(eligible_paths),
+                            "crossings": 0,
+                            "label_density": len(graph.components) + len(graph.junctions),
+                            "instrument_steps": 3,
+                            "number_of_candidate_answers": len(
+                                [
+                                    item
+                                    for item in graph.components
+                                    if item.type is ComponentType.CONTROL_VALVE
+                                ]
+                            ),
+                            "route_control_valve_candidates": len(route_control_valves),
+                        },
+                    )
+                    candidates.append((spec, len(eligible_paths)))
+    if not candidates:
+        return None
+    return rng.choice(candidates)[0]
+
+
 def make_shortest_route_length(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     """Ask for process-pipe segment count on the shortest depicted route."""
     inlets = _components_of(graph, ComponentType.INLET)
@@ -1129,7 +1323,10 @@ def make_route_instrument_control_valve(
 
 def make_instrument(graph: DiagramGraph, rng: random.Random) -> QuestionSpec | None:
     """Generate a measurement question or a route-to-instrument trace."""
-    if graph.pattern_id is PatternId.COMPETING_INSTRUMENTATION:
+    if graph.pattern_id in {
+        PatternId.COMPETING_INSTRUMENTATION,
+        PatternId.DENSE_PROCESS_SHEET,
+    }:
         return make_route_instrument_control_valve(graph, rng)
     vessels = _components_of(graph, ComponentType.VESSEL)
     transmitters = _components_of(graph, ComponentType.PRESSURE_TRANSMITTER)
@@ -1290,6 +1487,20 @@ def generate_question(
     for family in rotated:
         generator = GENERATORS.get(family)
         if generator is None:
+            continue
+        if grammar_profile == "industrial_dense_v1" and family is QuestionFamily.INSTRUMENT:
+            spec = make_industrial_instrument_question(graph, rng)
+            if spec is not None and (allowed_programs is None or spec.program in allowed_programs):
+                return spec
+            continue
+        if grammar_profile == "industrial_dense_v1" and family is QuestionFamily.PATH:
+            spec = make_port_aware_path(
+                graph,
+                rng,
+                target_answer=(target_boolean_answers or {}).get(family),
+            )
+            if spec is not None and (allowed_programs is None or spec.program in allowed_programs):
+                return spec
             continue
         if grammar_profile in {"expanded_v2", "diagnostic_v3"} and family is QuestionFamily.PATH:
             target_answer = (target_boolean_answers or {}).get(family)

@@ -12,6 +12,7 @@ from collections.abc import Callable
 from itertools import pairwise
 from typing import Literal
 
+from pidfactory.domain.regions import build_industrial_dense_v1
 from pidfactory.domain.schema import (
     Component,
     ComponentType,
@@ -563,6 +564,217 @@ def build_competing_instrumentation(base: int, rng: random.Random) -> DiagramGra
     )
 
 
+def build_dense_process_sheet(base: int, rng: random.Random) -> DiagramGraph:
+    """Build a dense three-train process sheet with independent instrument loops.
+
+    This is a code-generated semantic graph, not a decorative drawing. Three
+    process trains share inlet and discharge equipment. Each train contains a
+    pump, measured vessel, two exchanger/valve bypass routes, two downstream
+    control valves, transmitter, and controller. The controlled valve is
+    sampled independently of its process position.
+    """
+    branch_count = 2 if rng.random() < 0.25 else 3
+    suffixes = iter(rng.sample(range(1000, 10_000), 5 + 12 * branch_count))
+
+    def tag(prefix: str) -> str:
+        return f"{prefix}-{next(suffixes)}"
+
+    inlet_tag, split_tag, merge_tag, outlet_tag = tag("IN"), tag("J"), tag("J"), tag("OUT")
+    common_pump_tag = tag("P")
+    branch_pumps = tuple(tag("P") for _ in range(branch_count))
+    vessels = tuple(tag("V") for _ in range(branch_count))
+    exchangers_a = tuple(tag("E") for _ in range(branch_count))
+    exchangers_b = tuple(tag("E") for _ in range(branch_count))
+    branch_valves_a = tuple(tag("V") for _ in range(branch_count))
+    branch_valves_b = tuple(tag("V") for _ in range(branch_count))
+    controlled_valves = tuple((tag("CV"), tag("CV")) for _ in range(branch_count))
+    transmitters = tuple(tag("PT") for _ in range(branch_count))
+    controllers = tuple(tag("PIC") for _ in range(branch_count))
+    controlled_positions = tuple(rng.randrange(2) for _ in range(branch_count))
+    exchanger_first_a = tuple(bool(rng.randrange(2)) for _ in range(branch_count))
+    exchanger_first_b = tuple(bool(rng.randrange(2)) for _ in range(branch_count))
+    local_split_tags = tuple(tag("JX") for _ in range(branch_count))
+    local_merge_tags = tuple(tag("JX") for _ in range(branch_count))
+    branch_order = list(range(branch_count))
+    rng.shuffle(branch_order)
+
+    inlet = _terminal(inlet_tag, outlet=False)
+    outlet = _terminal(outlet_tag, outlet=True)
+    common_pump = _pump(common_pump_tag)
+    split_id, merge_id = _id(split_tag), _id(merge_tag)
+    local_split_ids = tuple(_id(value) for value in local_split_tags)
+    local_merge_ids = tuple(_id(value) for value in local_merge_tags)
+    junctions = (
+        Junction(id=split_id, tag=split_tag, kind="tee"),
+        Junction(id=merge_id, tag=merge_tag, kind="merge"),
+        *(
+            junction
+            for index in range(branch_count)
+            for junction in (
+                Junction(id=local_split_ids[index], tag=local_split_tags[index], kind="tee"),
+                Junction(id=local_merge_ids[index], tag=local_merge_tags[index], kind="merge"),
+            )
+        ),
+    )
+    components = (
+        inlet,
+        common_pump,
+        outlet,
+        *(_pump(value) for value in branch_pumps),
+        *(_vessel(value) for value in vessels),
+        *(_exchanger(value) for value in exchangers_a),
+        *(_exchanger(value) for value in exchangers_b),
+        *(_valve(value) for value in branch_valves_a),
+        *(_valve(value) for value in branch_valves_b),
+        *(_valve(value, control=True) for pair in controlled_valves for value in pair),
+        *(_transmitter(value) for value in transmitters),
+        *(_controller(value) for value in controllers),
+    )
+
+    connections: list[Connection] = [
+        _pipe(1, _port_endpoint(_id(inlet_tag), "out"), _junction_endpoint(split_id))
+    ]
+    pipe_index = 2
+    signal_index = 1
+    for _lane, branch_index in enumerate(branch_order):
+        pump_id = _id(branch_pumps[branch_index])
+        vessel_id = _id(vessels[branch_index])
+        exchanger_a_id = _id(exchangers_a[branch_index])
+        exchanger_b_id = _id(exchangers_b[branch_index])
+        branch_valve_a_id = _id(branch_valves_a[branch_index])
+        branch_valve_b_id = _id(branch_valves_b[branch_index])
+        cv_ids = tuple(_id(value) for value in controlled_valves[branch_index])
+        local_in, local_out = local_split_ids[branch_index], local_merge_ids[branch_index]
+        process_edges: list[tuple[Endpoint, Endpoint]] = [
+            (_junction_endpoint(split_id), _port_endpoint(pump_id, "suction")),
+            (_port_endpoint(pump_id, "discharge"), _port_endpoint(vessel_id, "in")),
+            (_port_endpoint(vessel_id, "out"), _junction_endpoint(local_in)),
+        ]
+        branch_paths = (
+            (exchanger_a_id, branch_valve_a_id, exchanger_first_a[branch_index]),
+            (exchanger_b_id, branch_valve_b_id, exchanger_first_b[branch_index]),
+        )
+        for exchanger_id, valve_id, exchanger_first in branch_paths:
+            first, second = (
+                (exchanger_id, valve_id) if exchanger_first else (valve_id, exchanger_id)
+            )
+            process_edges.extend(
+                (
+                    (_junction_endpoint(local_in), _port_endpoint(first, "in")),
+                    (_port_endpoint(first, "out"), _port_endpoint(second, "in")),
+                    (_port_endpoint(second, "out"), _junction_endpoint(local_out)),
+                )
+            )
+        process_edges.extend(
+            (
+                (_junction_endpoint(local_out), _port_endpoint(cv_ids[0], "in")),
+                (_port_endpoint(cv_ids[0], "out"), _port_endpoint(cv_ids[1], "in")),
+                (_port_endpoint(cv_ids[1], "out"), _junction_endpoint(merge_id)),
+            )
+        )
+        connections.extend(
+            _pipe(pipe_index + offset, source, target)
+            for offset, (source, target) in enumerate(process_edges)
+        )
+        pipe_index += len(process_edges)
+        transmitter_id = _id(transmitters[branch_index])
+        controller_id = _id(controllers[branch_index])
+        target_valve_id = cv_ids[controlled_positions[branch_index]]
+        connections.extend(
+            (
+                _link(
+                    branch_index + 1,
+                    _port_endpoint(vessel_id, "meas"),
+                    _port_endpoint(transmitter_id, "meas"),
+                ),
+                _signal(
+                    signal_index,
+                    _port_endpoint(transmitter_id, "out"),
+                    _port_endpoint(controller_id, "in"),
+                ),
+                _signal(
+                    signal_index + 1,
+                    _port_endpoint(controller_id, "out"),
+                    _port_endpoint(target_valve_id, "signal"),
+                ),
+            )
+        )
+        signal_index += 2
+    connections.extend(
+        (
+            _pipe(
+                pipe_index,
+                _junction_endpoint(merge_id),
+                _port_endpoint(_id(common_pump_tag), "suction"),
+            ),
+            _pipe(
+                pipe_index + 1,
+                _port_endpoint(_id(common_pump_tag), "discharge"),
+                _port_endpoint(_id(outlet_tag), "in"),
+            ),
+        )
+    )
+
+    hints: dict[str, tuple[float, float]] = {
+        _id(inlet_tag): (95.0, 1010.0),
+        split_id: (330.0, 1010.0),
+        merge_id: (2180.0, 1010.0),
+        _id(common_pump_tag): (2370.0, 1010.0),
+        _id(outlet_tag): (2570.0, 1010.0),
+    }
+    for lane, branch_index in enumerate(branch_order):
+        y = 1010.0 + (lane - (branch_count - 1) / 2) * 620.0
+        instrument_y = y - 285.0
+        local_split_x, local_merge_x = 850.0, 1460.0
+        cv_xs = (1650.0, 1860.0)
+        hints.update(
+            {
+                _id(branch_pumps[branch_index]): (485.0, y),
+                _id(vessels[branch_index]): (665.0, y),
+                local_split_ids[branch_index]: (local_split_x, y),
+                (
+                    _id(exchangers_a[branch_index]),
+                    _id(branch_valves_a[branch_index]),
+                )[0 if exchanger_first_a[branch_index] else 1]: (1050.0, y - 120.0),
+                (
+                    _id(exchangers_a[branch_index]),
+                    _id(branch_valves_a[branch_index]),
+                )[1 if exchanger_first_a[branch_index] else 0]: (1240.0, y - 120.0),
+                (
+                    _id(exchangers_b[branch_index]),
+                    _id(branch_valves_b[branch_index]),
+                )[0 if exchanger_first_b[branch_index] else 1]: (1050.0, y + 120.0),
+                (
+                    _id(exchangers_b[branch_index]),
+                    _id(branch_valves_b[branch_index]),
+                )[1 if exchanger_first_b[branch_index] else 0]: (1240.0, y + 120.0),
+                local_merge_ids[branch_index]: (local_merge_x, y),
+                _id(controlled_valves[branch_index][0]): (cv_xs[0], y),
+                _id(controlled_valves[branch_index][1]): (cv_xs[1], y),
+                _id(transmitters[branch_index]): (665.0, instrument_y),
+                _id(controllers[branch_index]): (
+                    cv_xs[controlled_positions[branch_index]],
+                    instrument_y,
+                ),
+            }
+        )
+    return _finish(
+        pattern=PatternId.DENSE_PROCESS_SHEET,
+        base=base,
+        components=components,
+        junctions=junctions,
+        connections=tuple(connections),
+        hints=hints,
+        assumptions=(
+            f"{branch_count} parallel schematic process trains share a depicted inlet and discharge pump.",
+            "Each train has a nested two-route exchanger bypass, two branch valves and two downstream control valves.",
+            "Green dotted measurement links and blue dashed signal links are typed relationships, not process pipes.",
+            "Controller targets are independently randomized among the valves in each train.",
+            "This synthetic educational drawing does not specify process conditions, equipment states or plant operation.",
+        ),
+    ).with_computed_occupancy()
+
+
 def build_exchanger_bypass(base: int, _rng: random.Random) -> DiagramGraph:
     """Simplified exchanger route with a separate depicted bypass route."""
     inlet, j1, ex, j2, out = (
@@ -960,6 +1172,8 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.BYPASS: build_bypass,
     PatternId.MEASUREMENT_CONTROL: build_measurement_control,
     PatternId.COMPETING_INSTRUMENTATION: build_competing_instrumentation,
+    PatternId.DENSE_PROCESS_SHEET: build_dense_process_sheet,
+    PatternId.INDUSTRIAL_DENSE: build_industrial_dense_v1,
     PatternId.EXCHANGER_BYPASS: build_exchanger_bypass,
     PatternId.CROSSING: build_crossing,
     PatternId.MULTI_STAGE: build_multi_stage,
@@ -982,6 +1196,7 @@ EXPANDED_PATTERNS: tuple[PatternId, ...] = (
     PatternId.MULTI_STAGE,
     PatternId.PARALLEL_EQUIPMENT,
     PatternId.COMPETING_INSTRUMENTATION,
+    PatternId.DENSE_PROCESS_SHEET,
 )
 DIAGNOSTIC_PATTERNS: tuple[PatternId, ...] = (
     *EXPANDED_PATTERNS,

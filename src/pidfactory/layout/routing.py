@@ -67,7 +67,10 @@ def endpoint_point(
         raise ValueError(f"unknown port endpoint: {endpoint.id}")
     if port.component_id not in boxes:
         raise ValueError(f"unknown port owner: {port.component_id}")
-    return boxes[port.component_id].port_point(port.side)
+    component = graph.component_map()[port.component_id]
+    return boxes[port.component_id].port_point(
+        port.side, offset=port.offset, orientation=component.orientation
+    )
 
 
 def _outward(graph: DiagramGraph, endpoint: Endpoint) -> Point | None:
@@ -76,12 +79,20 @@ def _outward(graph: DiagramGraph, endpoint: Endpoint) -> Point | None:
     port = graph.port_map().get(endpoint.id)
     if port is None:
         return None
-    return {
+    vector = {
         "left": Point(-1.0, 0.0),
         "right": Point(1.0, 0.0),
         "top": Point(0.0, -1.0),
         "bottom": Point(0.0, 1.0),
     }[port.side]
+    orientation = graph.component_map()[port.component_id].orientation
+    if orientation == 90:
+        return Point(-vector.y, vector.x)
+    if orientation == 180:
+        return Point(-vector.x, -vector.y)
+    if orientation == 270:
+        return Point(vector.y, -vector.x)
+    return vector
 
 
 def _stub_length(
@@ -831,7 +842,14 @@ def build_geometry(
                 stale = diagnostics["stale_waypoints_discarded"]
                 assert isinstance(stale, list)
                 stale.append(connection.id)
-        for core in _core_candidates(start_anchor, end_anchor, connection.kind, canvas):
+        core_candidates = _core_candidates(start_anchor, end_anchor, connection.kind, canvas)
+        # Region-composed profiles already assign equipment and header lanes.
+        # Keep several deterministic alternates for obstacle clearance, but do
+        # not evaluate the full global canvas lattice for every local edge.
+        # The same hard checks and A* fallback still decide validity.
+        if graph.metadata.get("layout_engine") == "functional_regions_v1":
+            core_candidates = core_candidates[:16]
+        for core in core_candidates:
             candidates.append(_with_stubs(core, start, end, start_anchor, end_anchor))
 
         evaluated = diagnostics["candidate_evaluations"]

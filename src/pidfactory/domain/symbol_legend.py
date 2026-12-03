@@ -20,6 +20,12 @@ EDGE_STYLE: dict[EdgeKind, dict[str, object]] = {
         "dasharray": "",
         "legend": "Process pipe (solid)",
     },
+    EdgeKind.UTILITY_PIPE: {
+        "stroke": "#b45309",
+        "width": 2.4,
+        "dasharray": "10 4 2 4",
+        "legend": "Utility line (amber dash-dot)",
+    },
     EdgeKind.MEASUREMENT_LINK: {
         "stroke": "#15803d",
         "width": 2.0,
@@ -35,6 +41,7 @@ EDGE_STYLE: dict[EdgeKind, dict[str, object]] = {
 }
 
 COMPONENT_CAPTION: dict[ComponentType, str] = {
+    ComponentType.COLUMN: "Separation column (simplified)",
     ComponentType.VESSEL: "Vessel",
     ComponentType.PUMP: "Pump",
     ComponentType.VALVE: "Valve",

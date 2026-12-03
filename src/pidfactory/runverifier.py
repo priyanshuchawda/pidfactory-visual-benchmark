@@ -46,7 +46,14 @@ from pidfactory.validate import validate_image, validate_oracle, validate_task
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _CONTROLLED_DIRS = ("diagrams", "pairs", "graphs", "validations")
 _APPROVED_LINE_ROLES = frozenset(
-    {"crossing", "legend-swatch", "title-divider", "glyph-detail", "terminal-bar"}
+    {
+        "crossing",
+        "legend-swatch",
+        "title-divider",
+        "glyph-detail",
+        "column-tray",
+        "terminal-bar",
+    }
 )
 
 
@@ -256,7 +263,7 @@ def validate_saved_svg(
             )
 
     polylines = [element for element in elements if _local_name(element.tag) == "polyline"]
-    if any(element.get("data-role") != "edge" for element in polylines):
+    if any(element.get("data-role") not in {"edge", "glyph-detail"} for element in polylines):
         problems.append(("extra_graphical_connection", "undeclared polyline in saved SVG"))
     lines = [element for element in elements if _local_name(element.tag) == "line"]
     if any(element.get("data-role") not in _APPROVED_LINE_ROLES for element in lines):
@@ -277,7 +284,9 @@ def validate_saved_svg(
         if len(ports) != 1 or component.id not in geometry.component_boxes:
             problems.append(("visible_terminal_invalid", f"{component.id}: no unique process port"))
             continue
-        anchor = geometry.component_boxes[component.id].port_point(ports[0].side)
+        anchor = geometry.component_boxes[component.id].port_point(
+            ports[0].side, offset=ports[0].offset, orientation=component.orientation
+        )
         outer = next(item for item in bars if item.get("data-terminal-kind") == "outer")
         bar_x = float(outer.get("x1", "nan"))
         bar_top = float(outer.get("y1", "nan"))

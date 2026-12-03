@@ -49,6 +49,7 @@ _EDGE_FIELDS: tuple[str, ...] = (
     "source_medium",
     "target_medium",
     "design_direction",
+    "circuit_id",
 )
 
 
@@ -66,6 +67,89 @@ def _endpoint_semantics(graph: DiagramGraph, endpoint: Any) -> tuple[str, str]:
 def typed_graph(graph: DiagramGraph) -> nx.MultiDiGraph:
     """Project a graph onto its structural, tag-free, ID-free types."""
     result = nx.MultiDiGraph()
+    if graph.schema_version == "2.0":
+        # Multi-port semantics cannot be represented by component-owner
+        # nodes: doing so merges independent exchanger circuits. Preserve
+        # component, port, junction, internal-transition and external-edge
+        # relationships for the versioned regional profile.
+        normalized_circuits: dict[str, str] = {}
+        for component in graph.components:
+            result.add_node(
+                component.id,
+                typ=component.type.value,
+                kind="component",
+                junction_kind="",
+                ports=(),
+                role="",
+                medium="",
+                circuit="",
+            )
+            circuit_numbers: dict[str, int] = {}
+            for port in component.ports:
+                if port.circuit_id is not None:
+                    circuit_numbers.setdefault(port.circuit_id, len(circuit_numbers))
+                    normalized_circuits[port.id] = str(circuit_numbers[port.circuit_id])
+                result.add_node(
+                    port.id,
+                    typ="port",
+                    kind="port",
+                    junction_kind="",
+                    ports=(),
+                    role=port.role.value,
+                    medium=port.medium.value,
+                    circuit=normalized_circuits.get(port.id, ""),
+                )
+                result.add_edge(
+                    component.id,
+                    port.id,
+                    kind="owns_port",
+                    source_role="component",
+                    target_role=port.role.value,
+                    source_medium="",
+                    target_medium=port.medium.value,
+                    design_direction=False,
+                    circuit_id=None,
+                )
+        for junction in graph.junctions:
+            result.add_node(
+                junction.id,
+                typ="junction",
+                kind="junction",
+                junction_kind=junction.kind,
+                ports=(),
+                role="",
+                medium=junction.medium.value,
+                circuit="",
+            )
+        for component in graph.components:
+            for transition in component.internal_transitions:
+                result.add_edge(
+                    transition.source_port_id,
+                    transition.target_port_id,
+                    kind="internal_transition",
+                    source_role="internal",
+                    target_role="internal",
+                    source_medium=transition.medium.value,
+                    target_medium=transition.medium.value,
+                    design_direction=True,
+                    circuit_id=normalized_circuits.get(transition.source_port_id, ""),
+                )
+        for connection in graph.connections:
+            source_role, source_medium = _endpoint_semantics(graph, connection.source)
+            target_role, target_medium = _endpoint_semantics(graph, connection.target)
+            result.add_edge(
+                connection.source.id,
+                connection.target.id,
+                kind=connection.kind.value,
+                source_role=source_role,
+                target_role=target_role,
+                source_medium=source_medium,
+                target_medium=target_medium,
+                design_direction=bool(connection.design_direction),
+                circuit_id=normalized_circuits.get(connection.source.id, ""),
+            )
+        return result
+
     for component in graph.components:
         result.add_node(
             component.id,
@@ -73,6 +157,9 @@ def typed_graph(graph: DiagramGraph) -> nx.MultiDiGraph:
             kind="component",
             junction_kind="",
             ports=tuple(sorted((port.role.value, port.medium.value) for port in component.ports)),
+            role="",
+            medium="",
+            circuit="",
         )
     for junction in graph.junctions:
         result.add_node(
@@ -81,6 +168,9 @@ def typed_graph(graph: DiagramGraph) -> nx.MultiDiGraph:
             kind="junction",
             junction_kind=junction.kind,
             ports=(),
+            role="",
+            medium=junction.medium.value,
+            circuit="",
         )
     for connection in graph.connections:
         source_role, source_medium = _endpoint_semantics(graph, connection.source)
@@ -94,6 +184,7 @@ def typed_graph(graph: DiagramGraph) -> nx.MultiDiGraph:
             source_medium=source_medium,
             target_medium=target_medium,
             design_direction=bool(connection.design_direction),
+            circuit_id=None,
         )
     return result
 
@@ -104,6 +195,9 @@ def _node_match(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
         and first.get("kind") == second.get("kind")
         and first.get("junction_kind") == second.get("junction_kind")
         and first.get("ports") == second.get("ports")
+        and first.get("role") == second.get("role")
+        and first.get("medium") == second.get("medium")
+        and first.get("circuit") == second.get("circuit")
     )
 
 

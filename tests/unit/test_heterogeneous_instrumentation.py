@@ -14,11 +14,11 @@ from pidfactory.domain.instrumentation_contract import (
     instrumentation_evidence_contract,
     instrumentation_strategy_predictions,
 )
-from pidfactory.domain.patterns import build_competing_instrumentation
+from pidfactory.domain.patterns import build_competing_instrumentation, build_dense_process_sheet
 from pidfactory.domain.schema import ComponentType, QuestionFamily
 from pidfactory.oracle import AnswerType, generate_question
 from pidfactory.oracle_registry import OracleArgumentError, evaluate_oracle
-from pidfactory.pipeline import render_graph
+from pidfactory.pipeline import render_graph, validate_artifacts
 from pidfactory.validate import validate_graph, validate_oracle
 from pidfactory.visual_reconstruction import audit_svg_typed_graph
 
@@ -39,6 +39,74 @@ def test_competing_instrumentation_builds_valid_typed_alternatives() -> None:
     source = next(c for c in graph.components if c.type is ComponentType.INLET)
     target = next(c for c in graph.components if c.type is ComponentType.OUTLET)
     assert len(enumerate_process_paths(graph, source.id, target.id)) == 2
+
+
+def test_dense_process_sheet_is_a_valid_multitrain_six_route_diagram() -> None:
+    graph = build_dense_process_sheet(4000, random.Random(42))
+    question = generate_question(
+        graph,
+        (QuestionFamily.INSTRUMENT,),
+        seed=18,
+        sample_index=0,
+        grammar_profile="diagnostic_v3",
+        allowed_programs=("route_instrument_control_valve_v2",),
+    )
+
+    assert validate_graph(graph).ok
+    assert len(graph.components) >= 30
+    assert len(graph.connections) >= 40
+    assert len(graph.junctions) == 8
+    assert len([item for item in graph.components if item.type is ComponentType.VESSEL]) == 3
+    source = next(item for item in graph.components if item.type is ComponentType.INLET)
+    target = next(item for item in graph.components if item.type is ComponentType.OUTLET)
+    assert len(enumerate_process_paths(graph, source.id, target.id)) == 6
+    assert question is not None
+    assert question.program == "route_instrument_control_valve_v2"
+    assert evaluate_oracle(graph, question.program, question.arguments).answer == question.answer
+    assert instrumentation_evidence_contract(graph, question.arguments)["accepted"] is True
+
+    artifacts = render_graph(
+        graph,
+        svg_width=3000,
+        svg_height=2200,
+        font_size=16,
+        png_width=2400,
+        png_height=1800,
+    )
+    reports = validate_artifacts(
+        artifacts,
+        question,
+        png_width=2400,
+        png_height=1800,
+        font_size=16,
+    )
+    assert all(report.ok for report in reports.values())
+
+
+def test_dense_process_sheet_varies_train_count_and_bypass_order_by_seed() -> None:
+    observed_train_counts: set[int] = set()
+    observed_route_signatures: set[tuple[tuple[str, ...], ...]] = set()
+    for seed in range(16):
+        graph = build_dense_process_sheet(6000 + seed * 100, random.Random(seed))
+        source = next(item for item in graph.components if item.type is ComponentType.INLET)
+        target = next(item for item in graph.components if item.type is ComponentType.OUTLET)
+        train_count = len([item for item in graph.components if item.type is ComponentType.VESSEL])
+        observed_train_counts.add(train_count)
+        routes = enumerate_process_paths(graph, source.id, target.id)
+        assert len(routes) == 2 * train_count
+        component_map = graph.component_map()
+        observed_route_signatures.add(
+            tuple(
+                sorted(
+                    tuple(component_map[node].type.value for node in nodes if node in component_map)
+                    for nodes, _ in routes
+                )
+            )
+        )
+        assert validate_graph(graph).ok
+
+    assert observed_train_counts == {2, 3}
+    assert len(observed_route_signatures) > 1
 
 
 def test_controlled_valve_positions_are_not_forced_to_the_middle() -> None:

@@ -376,3 +376,19 @@
 - **Decision:** Export all 96 development tasks and 5 layout variants through the existing blind-review exporter. The package contains neutral IDs, PNGs, questions and answer types. Keep the owner mapping outside the package under the git-ignored `runs/` directory.
 - **Consequence:** A 101-item answer-first package is available at `docs/evidence/human_review_common_development_v1/`. No human responses have been collected, and author inspection does not count as independent review.
 
+## ADR-048 - Add a dense process-sheet pattern to the expanded grammar
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** The standard generator's examples were sparse and mostly simple serial or parallel arrangements. The user requested generated engineering sheets with multiple process subsystems, instrument bubbles, control relationships and competing connections, rather than decorative mock illustrations.
+- **Decision:** Add `dense_process_sheet` to the opt-in `expanded_v2` pattern registry. The builder creates a typed graph of three process trains, each with a nested two-route exchanger/valve alternative, a measured vessel, two downstream control valves, a transmitter and controller. Controller target selection is seeded and independent of valve order. The standard question generator uses the route-derived instrument oracle; the ordinary CLI, renderer, graph checks, saved-artifact checks and paired-layout output remain in use. `legacy_v1` remains unchanged.
+- **Consequence:** One standard CLI run produced 33 components, 48 typed connections, eight junctions and six directed process routes in one accepted attempt. Graph, oracle, geometry, image, visual-quality and raster checks passed, and the subsequent saved-run `validate` command passed on the persisted image and task. The resulting image is a synthetic educational schematic using project-owned glyphs, not a standards-conformant plant drawing. No model response or human review is claimed for this new task.
+
+## ADR-049 - Add a port-aware functional-region profile
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** The existing serial/parallel graph grammar cannot express distinct flow connections through multi-port equipment. Collapsing a multi-port heat exchanger to one component node can incorrectly connect independent circuits. The user requested original generated process sheets composed from functional regions, with both visual complexity and correct ground truth.
+- **Decision:** Add opt-in `industrial_dense_v1` with a schema-v2 port graph, distinct attachment offsets, dimensions/orientation, port media/circuit IDs and explicit internal transitions. Compose separation, exchanger/bypass, parallel-pump and instrumentation regions, then route their visible typed connections with the existing layout/validation stack. The instrument question derives the first vessel downstream of the required exchanger from complete constrained port routes, then traces the visible measurement/control chain. Legacy schema-v1 graph projection and profile behavior remain available.
+- **Consequence:** Three new 24-component images (32 connections each) were saved and passed standard saved-byte validation. The independent-circuit regression demonstrates the owner-node projection's false cross-circuit reachability and the port graph's correct behavior. The recorded run accepted 3 tasks in 17 attempts; 14 candidates failed layout feasibility. The accepted tasks share one typed topology class, use simplified project-owned glyphs, and have no new model responses or human review. This is M1, not general industrial grammar support.
+

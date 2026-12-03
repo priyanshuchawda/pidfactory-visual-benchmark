@@ -4,12 +4,12 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current source checkpoint: `14e4729c1fbedda2f7c6a324f25296c1c5be9deb`.
-GitHub Actions quality run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562)
-completed successfully on that checkpoint. The full local suite passed 365
-tests in 393.98s after the compact-arrow renderer change. Current work adds a deterministic
-advanced diagnostic candidate, saved-SVG coverage audit, compact-arrow rerender
-probe and local offline evidence browser; none constitutes new model evaluation.
+Current source checkpoint: `f0d4c3e` (port-aware industrial regional generator).
+The previous GitHub Actions quality run [47090744562](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47090744562)
+passed on its earlier `14e4729` checkpoint. The current local full suite passed
+375 tests in 386.80s; remote CI for `f0d4c3e` is pending. Three fresh M1 diagrams
+are saved and pass persisted-artifact validation. They are oracle-grounded
+examples, not new model evaluations.
 
 ## Phase 0 — Repository health
 
@@ -209,10 +209,53 @@ probe and local offline evidence browser; none constitutes new model evaluation.
   still need execution adapters and genuine model responses under a common
   protocol. No new model inference is claimed.
 
+## Industrial dense generator — M1
+
+- [x] Added the versioned `industrial_dense_v1` profile to the standard CLI.
+  It composes separation, heat-exchange, parallel-pump and instrumentation
+  regions; the current accepted network has 24 components, 32 connections,
+  four junctions, three instrument chains and two pump trains.
+- [x] Added schema-v2 port offsets, component dimensions/orientation and
+  explicit internal transitions. Port-aware process traversal preserves
+  independent exchanger circuits; a regression demonstrates that the legacy
+  component-owner projection would incorrectly cross them.
+- [x] Added reusable constructors for separation-column, vessel, heat-exchange
+  bypass, parallel-pump and measurement/control modules. The renderer draws the
+  multi-port column, separate exchanger circuit, process headers and distinct
+  measurement/control line styles.
+- [x] Added a route-plus-instrument question whose oracle derives the first
+  vessel downstream of a required exchanger from complete port-level route
+  enumeration. The oracle rejects a hidden `vessel_id`, requires an unambiguous
+  selected vessel and traces the visible measurement/transmitter/controller/
+  valve relationships. A signal-endpoint mutation changes the valve answer
+  while leaving every process pipe unchanged.
+- [x] Fresh standard CLI run at `docs/evidence/industrial_dense_v1_m1/` generated
+  three saved PNG/SVG tasks in 17 attempts; all three pass saved-byte
+  `pidfactory validate`. The questions return tag answers, not model responses.
+- [x] Focused port graph, instrumentation, render-profile and canonical-config
+  tests pass (27 passed); Ruff and mypy pass for the current source tree.
+- [x] Full local regression suite passed after the regional profile and oracle
+  changes: 375 passed in 386.80 seconds. Repository formatting and Ruff pass;
+  mypy passes for 57 source files; `uv build` produced the sdist and wheel.
+- [x] Standard saved-artifact validation passed on the three newly saved M1
+  diagrams. This validates saved graph/SVG/PNG/task contracts; it is not
+  independent pixel-only typed graph reconstruction.
+- [ ] This is a supported M1 regional profile, not yet a broad industrial
+  grammar. Three-train layout candidates are not accepted reliably; 14/17
+  attempts in the recorded run failed layout feasibility. External utility
+  connections, arbitrary module composition, compactness optimization,
+  independent PNG port reconstruction and model evaluation remain open.
+
 ## Remaining release phases
 
-- [ ] Integrate research generation profiles with existing builders, or freeze a
-  clearly documented set of supported workflows.
+- [x] Add and expose a dense multi-train process-sheet pattern through the
+  standard expanded grammar and CLI. The pattern builds nested exchanger/valve
+  alternatives and three typed instrument loops from a semantic graph; a
+  standard CLI run produced and saved 33 components, 48 typed connections,
+  eight junctions and six process routes. `pidfactory validate` passed the
+  persisted run at `docs/evidence/dense_process_sheet_cli_v1/`.
+- [ ] Integrate the remaining research generation mechanisms into a unified
+  profile, or freeze a clearly documented set of supported workflows.
 - [ ] Reproduce outstanding rendering rejections and compact supported layouts.
 - [ ] Run typed SVG reconstruction from the standard acceptance pipeline and
   establish honest pixel-only reconstruction coverage.

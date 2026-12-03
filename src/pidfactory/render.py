@@ -134,8 +134,15 @@ def _component_symbol(
     component_type: ComponentType,
     box: Rect,
     component_id: str,
+    *,
+    orientation: int = 0,
 ) -> None:
     """Draw an original simplified glyph with no text inside its interior."""
+    rendered_bounds = box
+    if orientation in {90, 270}:
+        box = Rect(
+            box.center.x - box.height / 2, box.center.y - box.width / 2, box.height, box.width
+        )
     cx, cy = box.center.x, box.center.y
     left, top = box.x, box.y
     stroke = "#111827"
@@ -147,15 +154,30 @@ def _component_symbol(
     glyph_attrs: dict[str, object] = {
         "data-role": "glyph",
         "data-id": component_id,
-        "data-box": ",".join(f"{value:g}" for value in box.as_list()),
+        "data-box": ",".join(f"{value:g}" for value in rendered_bounds.as_list()),
     }
+    if orientation:
+        glyph_attrs["transform"] = f"rotate({orientation},{cx:g},{cy:g})"
     if component_type in {ComponentType.INLET, ComponentType.OUTLET}:
         anchor, _inner_x, side = _terminal_attachment(component_type, box)
         glyph_attrs["data-terminal-anchor"] = f"{anchor.x:g},{anchor.y:g}"
         glyph_attrs["data-terminal-side"] = side
     glyph = drawing.g(**glyph_attrs)
 
-    if component_type is ComponentType.VESSEL:
+    if component_type is ComponentType.COLUMN:
+        glyph.add(drawing.rect((left, top), (box.width, box.height), rx=12, ry=12, **common))
+        for fraction in (0.18, 0.34, 0.50, 0.66, 0.82):
+            y = top + box.height * fraction
+            glyph.add(
+                drawing.line(
+                    (left + 8, y),
+                    (left + box.width - 8, y),
+                    stroke=stroke,
+                    stroke_width=1.0,
+                    **{"data-role": "column-tray"},
+                )
+            )
+    elif component_type is ComponentType.VESSEL:
         glyph.add(drawing.rect((left, top), (box.width, box.height), rx=18, ry=18, **common))
         glyph.add(
             drawing.line(
@@ -198,7 +220,32 @@ def _component_symbol(
             )
     elif component_type is ComponentType.EXCHANGER:
         glyph.add(drawing.rect((left, top), (box.width, box.height), rx=8, ry=8, **common))
-        glyph.add(drawing.circle((cx, cy), min(box.width, box.height) / 3, **common))
+        # Original, simplified dual-circuit exchanger glyph: the solid process
+        # pass and amber utility pass are visually separate inside the shell.
+        # They indicate two isolated circuits, not heat-transfer performance.
+        glyph.add(
+            drawing.line(
+                (left + 12, cy - 10),
+                (left + box.width - 12, cy - 10),
+                stroke="#111827",
+                stroke_width=2.0,
+                **{"data-role": "glyph-detail", "data-circuit": "process"},
+            )
+        )
+        glyph.add(
+            drawing.polyline(
+                points=[
+                    (left + box.width * 0.3, cy + 17),
+                    (left + box.width * 0.3, cy + 5),
+                    (left + box.width * 0.7, cy + 5),
+                    (left + box.width * 0.7, cy + 17),
+                ],
+                fill="none",
+                stroke="#b45309",
+                stroke_width=2.0,
+                **{"data-role": "glyph-detail", "data-circuit": "utility"},
+            )
+        )
     elif component_type in {ComponentType.INLET, ComponentType.OUTLET}:
         anchor, inner_x, _side = _terminal_attachment(component_type, box)
         glyph.add(
@@ -340,7 +387,7 @@ def render_svg(
             _add_polyline(drawing, points, connection.kind, connection.id)
 
     for connection in sorted(graph.connections, key=lambda item: item.id):
-        if connection.kind is not EdgeKind.PROCESS_PIPE:
+        if connection.kind not in {EdgeKind.PROCESS_PIPE, EdgeKind.UTILITY_PIPE}:
             continue
         points = geometry.routes.get(connection.id, ())
         if len(points) < 2:
@@ -369,7 +416,11 @@ def render_svg(
 
     for component in sorted(graph.components, key=lambda item: item.id):
         _component_symbol(
-            drawing, component.type, geometry.component_boxes[component.id], component.id
+            drawing,
+            component.type,
+            geometry.component_boxes[component.id],
+            component.id,
+            orientation=component.orientation,
         )
 
     # Invisible, stable port anchors let the verifier check that every saved
@@ -440,7 +491,10 @@ def render_svg(
                     )
                 )
 
+    has_utility = any(item.kind is EdgeKind.UTILITY_PIPE for item in graph.connections)
     legend_lines = COMPACT_LEGEND if profile == "benchmark_clean" else LEGEND_TEXT
+    if has_utility:
+        legend_lines = (*legend_lines, "Amber dash-dot: utility circuit")
     legend_y = frame.y + frame.height - 16 * len(legend_lines) - 12
     drawing.add(
         drawing.line(
@@ -477,9 +531,10 @@ def render_svg(
     )
 
     swatch_x = frame.x + frame.width - 210
-    for index, kind in enumerate(
-        (EdgeKind.PROCESS_PIPE, EdgeKind.MEASUREMENT_LINK, EdgeKind.CONTROL_SIGNAL)
-    ):
+    legend_kinds = [EdgeKind.PROCESS_PIPE, EdgeKind.MEASUREMENT_LINK, EdgeKind.CONTROL_SIGNAL]
+    if has_utility:
+        legend_kinds.append(EdgeKind.UTILITY_PIPE)
+    for index, kind in enumerate(legend_kinds):
         color, width, dash = _stroke_for(kind)
         attrs: dict[str, object] = {
             "stroke": color,

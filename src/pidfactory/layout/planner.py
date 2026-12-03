@@ -5,11 +5,12 @@ from __future__ import annotations
 from hashlib import sha256
 from math import ceil
 
-from pidfactory.domain.schema import ComponentType, DiagramGraph
+from pidfactory.domain.schema import Component, ComponentType, DiagramGraph
 from pidfactory.errors import LayoutError
 from pidfactory.layout.geometry import Point, Rect
 
 COMPONENT_SIZE: dict[ComponentType, tuple[float, float]] = {
+    ComponentType.COLUMN: (120.0, 220.0),
     ComponentType.VESSEL: (110.0, 90.0),
     ComponentType.PUMP: (78.0, 58.0),
     ComponentType.VALVE: (66.0, 46.0),
@@ -20,6 +21,17 @@ COMPONENT_SIZE: dict[ComponentType, tuple[float, float]] = {
     ComponentType.PRESSURE_TRANSMITTER: (56.0, 44.0),
     ComponentType.CONTROLLER: (62.0, 44.0),
 }
+
+
+def component_dimensions(component: Component) -> tuple[float, float]:
+    """Return final axis-aligned bounds for an optionally sized component."""
+    component_type = component.type
+    width, height = COMPONENT_SIZE[component_type]
+    width = component.width or width
+    height = component.height or height
+    if component.orientation in {90, 270}:
+        return height, width
+    return width, height
 
 
 def _hints(graph: DiagramGraph) -> dict[str, tuple[float, float]]:
@@ -53,7 +65,7 @@ def adaptive_canvas_size(
         point = hints.get(component.id)
         if point is None:
             continue
-        width, height = COMPONENT_SIZE[component.type]
+        width, height = component_dimensions(component)
         # Reserve component glyph half-extents plus routing and label channels.
         label_half_width = max(50.0, len(component.tag) * 7.5)
         extents.append(
@@ -209,7 +221,7 @@ def plan_boxes(
     )
     boxes: dict[str, Rect] = {}
     for index, component in enumerate(ordered):
-        width, height = COMPONENT_SIZE[component.type]
+        width, height = component_dimensions(component)
         if component.id in hints:
             base_x, base_y = hints[component.id]
         else:
