@@ -1,6 +1,16 @@
 # Work plan and evidence status
 
-As of the implementation baseline f66edd6 (2026-11-30). This supersedes historical TODO status in ROADMAP.md and EXECUTION_PLAN.md, but not their design requirements. No pending gate is automatically closed by this handoff.
+## Current status — 2026-12-03
+
+The active implementation plan is [FINAL_IMPLEMENTATION_TRACKER.md](FINAL_IMPLEMENTATION_TRACKER.md); this document's M19 plan below is retained as historical handoff material and must not be treated as the current checklist.
+
+Current main checkpoint: `3fdd082dc6e1145c27b91af4fbf602eec1157221`. The repository-health CI passed on this commit. The validated development package at [research_v4_common_development_20261203](../evidence/research_v4_common_development_20261203/README.md) contains 96 tasks across nine operation families, 96 graph-hash groups and 45 typed topology classes; it has not been model-evaluated and is not the final benchmark. A 101-item blinded review package is prepared, with independent responses still pending.
+
+Outstanding current gates include broader shortcut audits, answer-changing intervention and certified-answerability coverage, integrated independent visual verification, a final frozen benchmark, new-set model evaluation, human responses, and a usable research studio. Compute access is unavailable in the last recorded check; this does not block local integration, documentation or demo work. See the tracker for detailed evidence and exact limitations.
+
+## Historical M19 handoff — superseded
+
+The following plan was written against baseline `f66edd6` (2026-11-30). It is preserved for historical reproducibility, not as current task status. Its old pending items and claims should be interpreted using the dated evidence below and the current tracker.
 
 ## What has been done
 

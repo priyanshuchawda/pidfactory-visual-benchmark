@@ -1,10 +1,10 @@
-# PIDFactory contributor handoff — M19.3 checkpoint
+# PIDFactory contributor handoff — 2026-12-03
 
 The current release-phase status is tracked in
 [FINAL_IMPLEMENTATION_TRACKER.md](FINAL_IMPLEMENTATION_TRACKER.md). This tracker
 does not replace this historical checkpoint or its evidence rules.
 
-Snapshot: 2026-11-30; implementation baseline `f66edd601aa9956780ed23d1a6c7d3616e449832`, branch `feature/m18-compositional-grammar`. This is a documentation checkpoint, not a release or a claim that pending tests have passed. Resolve the current branch HEAD and read subsequent commits before working. The owner has paused implementation; follow the next task explicitly authorized by the owner.
+Snapshot: 2026-12-03; current main checkpoint `3fdd082dc6e1145c27b91af4fbf602eec1157221`. This is not a release-readiness claim. Read the current [implementation tracker](FINAL_IMPLEMENTATION_TRACKER.md) and [work plan](WORK_PLAN.md) before choosing work. The M19.3 checkpoint below is historical; resolve the current branch HEAD before working.
 
 ## Read in this order
 
@@ -17,11 +17,11 @@ Snapshot: 2026-11-30; implementation baseline `f66edd601aa9956780ed23d1a6c7d3616
 7. [Testing and release acceptance](TEST_RELEASE.md) — economical development checks and extensive final acceptance.
 8. [Evidence and session handoff](EVIDENCE.md) — immutable artifacts, reviewer separation, reporting, and restart procedure.
 
-The project-specific specifications at repository root remain the technical contract: [architecture](../../ARCHITECTURE.md), [task data](../../TASKS_AND_DATA.md), [validation](../../VALIDATION.md), [evaluation](../../EVALUATION.md), [rules](../../RULEBOOK.md), [research](../../RESEARCH.md), [libraries](../../LIBRARIES.md), [CLI acceptance](../../CLI_AND_ACCEPTANCE.md). Some were written before local VLM support. Use this handoff and the current code to distinguish historical plans from actual implementation. Do not silently resolve conflicting specs by weakening validation. Record a decision and obtain owner approval for a breaking change.
+The project-specific specifications at repository root remain the technical contract: [architecture](../../ARCHITECTURE.md), [task data](../../TASKS_AND_DATA.md), [validation](../../VALIDATION.md), [evaluation](../../EVALUATION.md), [rules](../../RULEBOOK.md), [research](../../RESEARCH.md), [libraries](../../LIBRARIES.md), [CLI acceptance](../../CLI_AND_ACCEPTANCE.md). Some predate newer research workflows. Use the current tracker and code to distinguish historical plans from actual implementation. Do not silently resolve conflicting specs by weakening validation. Record a decision and obtain owner approval for a breaking change.
 
 ## Project in one paragraph
 
-PIDFactory creates deterministic synthetic piping and instrumentation diagrams (P&IDs) and visually grounded questions. A typed directed semantic graph is the source of truth, a layout engine renders it to SVG/PNG, executable independent oracle checks derive the answer, validators check graph and actual saved visual bytes, and scoring compares a model response against the reference. Layout-invariant and topology-counterfactual pairs probe robustness. It is a research benchmark, not a plant design or safety certification system. No cloud inference is authorized; real local model inference is already demonstrated.
+PIDFactory creates deterministic synthetic piping and instrumentation diagrams (P&IDs) and visually grounded questions. A typed directed semantic graph is the source of truth, a layout engine renders it to SVG/PNG, executable oracles derive answers, and validators check graph and saved visual bytes. The repository contains a validated 96-task development dataset and historical evaluations of six model configurations on an earlier 24-task/four-family set. The new dataset has not been model-evaluated; independent review responses are pending. It is a research benchmark, not a plant design or safety certification system. The standard CLI's hosted provider adapter is unavailable; historical Colab/Kaggle inference evidence is archived separately.
 
 ## Non-negotiable rules
 

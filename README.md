@@ -4,11 +4,21 @@ Deterministic, graph-grounded P&ID **visual benchmark generator** for synthetic 
 
 > **Safety:** These are original synthetic schematics for benchmarking. They are **not** engineering designs and make no claim of industrial safety, standards certification, or operational validity.
 
+## Current research status — 2026-12-03
+
+Current main checkpoint: [`3fdd082`](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/commit/3fdd082dc6e1145c27b91af4fbf602eec1157221). PIDFactory now has a validated 96-task **development** dataset, source-locked generated diagrams, executable graph-derived answers, a grouped development/holdout split, a deterministic shortcut screen, and a blinded review package. The current dataset is not the final research benchmark: it has no answer-changing intervention families or certified answerability tasks, has not been evaluated by models, and has no independent reviewer responses.
+
+- [Current implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md) records completed work, acceptance evidence and open release gates.
+- [96-task dataset and validation evidence](docs/evidence/research_v4_common_development_20261203/README.md): nine question-operation families, 96 semantic graph instances, 45 typed topology classes, and five answer-preserving layout variants. Saved-byte validation passed; broader shortcut coverage remains incomplete.
+- [Blinded review package](docs/evidence/human_review_common_development_v1/README.md): 101 answer-free items are prepared. No human responses have been collected.
+- Historical model evaluations cover six configurations and 432 requests on a small four-family dataset ([comparison report](docs/evidence/model_comparison_dev_v4/README.md)). These historical results are not results on the new 96-task dataset.
+- Latest GitHub Actions quality run passed on `3fdd082`: formatting, Ruff, mypy, fast tests, offline CLI integration and package build ([run 47075121985](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47075121985)). The full local release suite previously passed 361 tests before the final archive commit; the full suite has not been rerun at `3fdd082`.
+
+This snapshot does not claim release readiness. Current gaps include broader shortcut audits, answer-changing intervention families, certified evidence sufficiency, integrated typed/raster verification, a frozen final benchmark, new-set model evaluation, independent human review, and a complete research studio. See the [handoff index](docs/handoff/README.md), [final implementation tracker](docs/handoff/FINAL_IMPLEMENTATION_TRACKER.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [current work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
+
 ## Start here — contributors and AI agents
 
-Current implementation checkpoint: M19.3 (`f66edd6`, `feature/m18-compositional-grammar`). The owner paused coding; documentation is the handoff. **M19.3 input conditions are implemented, but matched inference has not run** (memory guard blocked the 4B run). Independent blind review and final release acceptance remain pending.
-
-Read the [handoff index](docs/handoff/README.md), [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [work plan](docs/handoff/WORK_PLAN.md), [repository map](docs/handoff/REPOSITORY_MAP.md), [platform guide](docs/handoff/PLATFORMS.md), [model evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), [testing and release gates](docs/handoff/TEST_RELEASE.md), and [evidence protocol](docs/handoff/EVIDENCE.md).
+The rest of this README documents the core CLI and its legacy benchmark behavior. It should not be read as evidence that every newer research capability is integrated into the standard CLI. Older M19 checkpoint descriptions below are historical; consult the tracker for current status.
 
 Windows is the original measured environment. Fedora, Arch and other platforms should add separate OS-specific launchers/configuration and reports; preserve the existing Windows workflows and historical data. Python 3.13 and uv are the shared baseline. The source run under ignored `runs/` is not guaranteed to exist in a clone; retrieve exact historical artifacts from the owner before reproducing frozen experiments. The current package metadata declares a proprietary license; publication requires owner approval.
 
@@ -146,21 +156,21 @@ uv run pidfactory evaluate --run runs/sample --provider local `
 
 Use `--no-pairs` to disable paired requests. Each completed response is saved immediately; `--resume` requires an identical frozen input/model/config fingerprint and skips completed responses. Add `--retry-errors` with `--resume` to retry only request errors. The PowerShell runner snapshots previous responses, metrics and telemetry before a resumed attempt. Local model runs require an explicit model ID, revision, license, and both quantization labels. Sampling and image-token settings are configurable and frozen per run. See [the local VLM evaluation record](docs/LOCAL_VLM_EVALUATION.md) and M19.2 comparison protocol for measured hardware and evidence. A successful `LOCAL` run means real model inference occurred; it does not imply correct answers or continuous 100% GPU utilization.
 
-Cloud-provider evaluation remains unavailable until a provider adapter, privacy review, current pricing controls and explicit network/spend authorization are implemented. The existing guarded placeholder currently fails closed:
+The standard `pidfactory evaluate` CLI's cloud-provider adapter remains a guarded, unavailable placeholder:
 
 ```powershell
 uv run pidfactory evaluate --run runs/sample --provider <provider> --model <model-id> --allow-network --allow-spend --max-usd 1.00
 ```
 
-Without all three flags, the command fails before any network call with `live_provider_not_permitted`. Even with them, the cloud placeholder fails with `live_provider_adapter_unavailable`. No paid calls are part of the recorded local experiment. Never put API keys in command-line arguments or commit `.env` files.
+Without all three flags, the command fails before any network call with `live_provider_not_permitted`. Even with them, the CLI placeholder fails with `live_provider_adapter_unavailable`. Separate historical cloud inference scripts produced archived evaluations for six model configurations (432 requests on four graph families); those scripts and results are not the same as a supported live provider in this CLI and were not run on the new 96-task dataset. Never put API keys in command-line arguments or commit `.env` files.
 
 ## Reported evidence and known gaps
 
 - Verified commands, exit codes, hashes, counts and artifact paths are recorded in `docs/VALIDATION_EVIDENCE.md`.
 - Historical automated evidence and the measured fast test tier are recorded in [validation evidence](docs/VALIDATION_EVIDENCE.md); targeted local VLM regression results are recorded in the M19 evaluation report.
-- A contact sheet for one image per pattern is generated for human audit. The coding agent could not view images directly in this environment, so **human visual sign-off is still required**; automated geometry and raster QA passed but do not certify legibility.
+- Historical contact-sheet and visual repair reviews are not independent answer-first review of the current dataset. The 101-item blind review package is prepared, but **human responses and sign-off are still pending**; automated geometry and raster QA do not certify legibility or question fairness.
 - pyDEXPI is permitted by the owner (`docs/DECISIONS.md`, ADR-001) but is not bundled: the current deterministic, project-owned graph format already satisfies the P0/P1 requirements.
-- Cloud model adapters, human/domain-review coverage, and standards certification are not implemented or claimed. Local VLM smoke and small 2B/4B comparisons are recorded, including initial GPU errors and retries; they are not a leaderboard. The M19.3 matched experiment is frozen but not executed.
+- The current 96-task development dataset has not been model-evaluated. Historical six-model scores are limited to the small earlier benchmark and are not a leaderboard. Domain review and standards certification are not implemented or claimed. See the current status and tracker above for remaining gates.
 
 ## Repository layout
 

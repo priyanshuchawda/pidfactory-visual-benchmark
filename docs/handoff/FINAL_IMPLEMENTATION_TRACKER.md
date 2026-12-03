@@ -4,6 +4,13 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
+Current main checkpoint: `3fdd082dc6e1145c27b91af4fbf602eec1157221`.
+GitHub Actions quality run [47075121985](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47075121985)
+completed successfully on this checkpoint, including formatting, Ruff, mypy,
+fast tests, offline CLI integration and package build. The full local release
+suite was last run before this archive commit (361 passed); it has not been
+rerun at the current checkpoint.
+
 ## Phase 0 — Repository health
 
 - [x] Reproduced the repository-wide formatter failure: 49 files needed formatting.
@@ -148,7 +155,12 @@ contains each completed change. Historical evaluation outputs remain immutable.
 - [ ] Evaluate targeted diagnostic selection on held-out model responses.
 - [ ] Build the lightweight research studio from actual generation and archived
   evaluation artifacts.
-- [ ] Update active documentation and produce the consolidated research report.
+- [x] Update the active README and work plan to reflect the current main
+  checkpoint, the validated development dataset, and the distinction between
+  historical model results and new-set results. Historical M19 instructions
+  remain preserved and clearly marked as superseded.
+- [ ] Produce the consolidated research report from validated benchmark and
+  model evidence.
 - [ ] Complete security, licensing, reproducibility and final release checks.
 
 ## Current external constraints
