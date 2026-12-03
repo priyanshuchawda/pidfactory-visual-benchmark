@@ -4,13 +4,12 @@ Status snapshot: 2026-12-03. This checklist records acceptance evidence, not a
 claim that the repository is release-ready. Use `git log` for the commit that
 contains each completed change. Historical evaluation outputs remain immutable.
 
-Current implementation checkpoint: `57ea65bf92d3499eba57961d4005a34e07501e6a`.
-GitHub Actions quality run [47076567600](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47076567600)
-completed successfully on this checkpoint, including formatting, Ruff, mypy,
-fast tests, offline CLI integration and package build. The full local release
-suite was last run before the final benchmark archive; it has not been rerun at
-the current checkpoint. The focused visual-reconstruction and heterogeneous
-instrumentation tests passed 21 tests locally after the compact-label fix.
+Current source checkpoint before this evidence update: `7b97e7d115a4827839992b021cb930b8e71f1ab3`.
+GitHub Actions quality run [47076985261](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/47076985261)
+completed successfully on that checkpoint. The full local release suite has
+not been rerun at this checkpoint. This update adds a deterministic advanced
+diagnostic candidate and a complete saved-SVG coverage audit; neither is a
+model-evaluation result.
 
 ## Phase 0 — Repository health
 
@@ -154,6 +153,42 @@ instrumentation tests passed 21 tests locally after the compact-label fix.
 - [ ] Extend the parser for the remaining supported diagram states, expose
   supported/unsupported coverage through the standard saved-artifact
   validation pipeline, and continue pixel-only PNG reconstruction separately.
+- [x] Audited all 96 saved SVGs with the SVG-only typed relationship parser.
+  Exact reconstruction succeeded for 61/96 records (63.5%); instrument/control
+  records were exact on 10/21. The other records are explicitly partial or
+  unsupported. Arrow-to-line association is the most frequent parser issue.
+  Per-task missing/extra relationships and parser issues are in
+  `docs/evidence/research_v4_svg_reconstruction_audit_v1/`. This compares
+  reconstructed relationships with the graph only after parsing; it does not
+  recompute answers or parse PNG pixels.
+
+## Advanced diagnostic candidate
+
+- [x] Assembled `docs/evidence/advanced_diagnostic_v1/` from existing validated
+  archives without modifying the foundational 96-task dataset. It contains 63
+  answer-free image requests: 32 direction states (16 matched pairs), 12
+  instrument-signal states, 12 capability-pilot tasks, four questions on one
+  24-equipment graph, and three masked answerability cases.
+- [x] Recomputed current graph validation and oracle results for all 60
+  graph-backed records; checked the three finite masked-evidence certificates;
+  decoded and fingerprinted all images; and rechecked typed SVG reconstruction
+  where the source operation supports it.
+- [x] Kept related intervention and typed-isomorphic groups together. The
+  graph-backed portion has 53 typed topology classes, with 38 development and
+  15 holdout classes and no overlap. The three masked cases and the single
+  witness graph remain development-only, so the suite has no answerability
+  holdout and limited independent coverage for multi-constraint route tasks.
+- [x] Verified the public request allowlist contains no answers or source/family
+  state labels; the private answer mapping remains ignored under `runs/`.
+  Reassembled into a temporary directory and verified every package checksum;
+  the 63-task count and 47/16 split reproduced.
+- [ ] This is a development candidate assembled from archives with different
+  source protocols, not a frozen final benchmark. It has not been model-run or
+  independently human-reviewed. Its small capability strata do not support
+  broad generalization claims.
+- [ ] The complete 96-task evaluation package and the 63-task advanced package
+  still need execution adapters and genuine model responses under a common
+  protocol. No new model inference is claimed.
 
 ## Remaining release phases
 
@@ -186,5 +221,8 @@ instrumentation tests passed 21 tests locally after the compact-label fix.
 - Kaggle CLI and local NVIDIA GPU were unavailable in the checked environment.
 - The blinded human review package is prepared, but independent responses are
   not present.
+- The advanced candidate has an answer-free package, but no new inference was
+  run. The last Colab check found 0.00 compute units and no active assignments;
+  Kaggle CLI and a local NVIDIA GPU were unavailable.
 - No new model inference is claimed by this tracker.
 
