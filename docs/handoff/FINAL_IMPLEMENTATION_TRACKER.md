@@ -106,13 +106,26 @@ contains each completed change. Historical evaluation outputs remain immutable.
   rechecked with the current saved-byte validator and failed on geometry,
   crossing declarations and raster labels. It is historical evidence only and
   is excluded from the new pilot.
-- [ ] A 96-task balanced common candidate was generated in
-  `runs/research_v4_common_candidate_20261203/` (244 attempts, 9 question
-  operations, 45 typed topology classes; no shortcut flags), but saved-byte
-  validation rejected 12 rewritten graphs because marker tag normalization ran
-  after rewrite hashes and was not idempotent across the two neutral-label
-  schemes. Fixed in the current source; focused marker/rewrite/quota suite passed
-  20 tests in 132.32s. Regenerate and revalidate before considering a freeze.
+- [x] Fixed marker-normalization idempotence; focused marker/rewrite/family-quota
+  suite passed 20 tests in 132.32s, and CI passed on
+  `e9c6c8f7616a4e9d6d5a4243b9d0a3613acf9a20`
+  (run [46989936831](https://github.com/priyanshuchawda/pidfactory-visual-benchmark/actions/runs/46989936831)).
+- [x] Replayed the same-seed 96-task balanced common generation after the fix.
+  The source-locked evidence in
+  `docs/evidence/research_v4_common_development_20261203/` contains 96 tasks in
+  9 operation families, 96 graph-hash groups, 45 typed topology classes and 5
+  answer-preserving layout variants. Saved-byte validation passed all 96 tasks
+  and pair variants. The shortcut screen reported no flags; its repeated exact
+  question groups cover 19/101 records and include 2 groups with differing
+  answers. A graph-hash-grouped development/holdout split and 411-file SHA-256
+  inventory are included.
+- [x] Prepared a blinded answer-first package of 101 items at
+  `docs/evidence/human_review_common_development_v1/`; answer mapping is in
+  ignored local `runs/research_v4_common_development_owner_mapping.private.json`.
+  Independent responses have not been collected.
+- [ ] This is a frozen development dataset, not the final research benchmark:
+  answer-changing intervention families, certified answerability, model runs,
+  independent human responses and a broader shortcut audit remain outstanding.
 - [ ] Integrate text, visual and packaging shortcut baselines into dataset
   acceptance, including held-out family splits.
 - [ ] Add positive/negative matched families for crossings, signal assignment,

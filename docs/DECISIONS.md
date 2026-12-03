@@ -360,3 +360,19 @@
 - **Decision:** Treat both supported neutral marker schemes as already normalized in `neutralize_marker_labels`. Preserve existing neutral marker identities when later geometry reconciliation invokes the task-stage normalizer. Add a regression asserting that diagnostic rewrite graphs remain unchanged under the second pass.
 - **Consequence:** Marker normalization no longer mutates graph identity after rewrite provenance is committed. The 96-task candidate generated before this fix remains rejected and must be regenerated; no validity claim is transferred from the old run.
 
+## ADR-046 - Freeze a graph-family-grouped common development set
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** Separate experiment galleries were not a usable common evaluation set. The first balanced 96-task generation exposed a rewrite-provenance defect and failed saved-artifact validation, so it could not be used.
+- **Decision:** After fixing marker-normalization idempotence, replay the same seed and freeze the validated 96-task, nine-operation result as a development dataset. Group the five answer-preserving layout variants with their source graph by semantic graph hash; reserve approximately 20% of graph-hash groups as holdout. Preserve its generation config, validation, shortcut and diversity reports, provenance and artifact hashes.
+- **Consequence:** The replay has 96 graph-hash groups, 45 typed topology classes, 96 accepted questions and 5 additional layout variants; all 96 tasks and 5 pair variants pass saved-byte validation. The holdout is graph-family grouped, but typed topology classes overlap and the set has no answer-changing intervention families, certified answerability, model results or human review. It is not presented as the final validated research benchmark.
+
+## ADR-047 - Prepare blinded answer-first review materials for the development set
+
+- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Context:** Automated graph and rendering validation does not establish that people can read the synthetic diagrams or interpret the questions as intended.
+- **Decision:** Export all 96 development tasks and 5 layout variants through the existing blind-review exporter. The package contains neutral IDs, PNGs, questions and answer types. Keep the owner mapping outside the package under the git-ignored `runs/` directory.
+- **Consequence:** A 101-item answer-first package is available at `docs/evidence/human_review_common_development_v1/`. No human responses have been collected, and author inspection does not count as independent review.
+
