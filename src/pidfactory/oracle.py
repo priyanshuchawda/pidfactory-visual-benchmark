@@ -1488,12 +1488,18 @@ def generate_question(
         generator = GENERATORS.get(family)
         if generator is None:
             continue
-        if grammar_profile == "industrial_dense_v1" and family is QuestionFamily.INSTRUMENT:
+        if (
+            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            and family is QuestionFamily.INSTRUMENT
+        ):
             spec = make_industrial_instrument_question(graph, rng)
             if spec is not None and (allowed_programs is None or spec.program in allowed_programs):
                 return spec
             continue
-        if grammar_profile == "industrial_dense_v1" and family is QuestionFamily.PATH:
+        if (
+            grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            and family is QuestionFamily.PATH
+        ):
             spec = make_port_aware_path(
                 graph,
                 rng,

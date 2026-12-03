@@ -80,6 +80,22 @@ def test_router_rejects_extra_endpoint_contact_between_unrelated_edges() -> None
     assert "unauthorized_endpoint_contact" not in authorized
 
 
+def test_router_can_forbid_unmarked_crossings_for_regional_profiles() -> None:
+    candidate = (Point(10.0, 20.0), Point(30.0, 20.0))
+    committed = (Segment("edge-b", EdgeKind.CONTROL_SIGNAL, Point(20.0, 10.0), Point(20.0, 30.0)),)
+    common = (
+        candidate,
+        "edge-a",
+        EdgeKind.PROCESS_PIPE,
+        committed,
+        {"edge-a": frozenset(), "edge-b": frozenset()},
+        {},
+        Rect(0.0, 0.0, 100.0, 100.0),
+    )
+    assert "unintended_crossing" not in _route_issues(*common)
+    assert "unintended_crossing" in _route_issues(*common, forbid_proper_intersections=True)
+
+
 def test_rewritten_layouts_have_no_component_overlaps() -> None:
     for pattern in LEGACY_PATTERNS:
         for attempt in range(4):

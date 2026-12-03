@@ -24,6 +24,11 @@ LEGACY_GRAMMAR_VERSION = "legacy_v1"
 EXPANDED_GRAMMAR_VERSION = "expanded_v2"
 DIAGNOSTIC_GRAMMAR_VERSION = "diagnostic_v3"
 INDUSTRIAL_GRAMMAR_VERSION = "industrial_dense_v1"
+INDUSTRIAL_GRAMMAR_VERSION_V2 = "industrial_dense_v2"
+INDUSTRIAL_GRAMMAR_VERSIONS = {
+    INDUSTRIAL_GRAMMAR_VERSION,
+    INDUSTRIAL_GRAMMAR_VERSION_V2,
+}
 
 
 class GeneratorConfig(BaseModel):
@@ -35,9 +40,9 @@ class GeneratorConfig(BaseModel):
     seed: int = Field(default=42, ge=0)
     count: int = Field(default=10, ge=1, le=1000)
     max_attempts: int = Field(default=200, ge=1, le=10_000)
-    grammar_profile: Literal["legacy_v1", "expanded_v2", "diagnostic_v3", "industrial_dense_v1"] = (
-        "legacy_v1"
-    )
+    grammar_profile: Literal[
+        "legacy_v1", "expanded_v2", "diagnostic_v3", "industrial_dense_v1", "industrial_dense_v2"
+    ] = "legacy_v1"
     patterns: tuple[PatternId, ...] = LEGACY_PATTERNS
     families: tuple[QuestionFamily, ...] = tuple(QuestionFamily)
     image_width: int = Field(default=1600, ge=800, le=4096)
@@ -133,11 +138,16 @@ class GeneratorConfig(BaseModel):
                 and "target_capabilities" not in self.model_fields_set
             ):
                 object.__setattr__(self, "target_capabilities", PRIORITY_CAPABILITIES)
-        if self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION:
+        if self.grammar_profile in INDUSTRIAL_GRAMMAR_VERSIONS:
+            industrial_pattern = (
+                PatternId.INDUSTRIAL_DENSE
+                if self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION
+                else PatternId.INDUSTRIAL_DENSE_V2
+            )
             if self.patterns == LEGACY_PATTERNS and not (
                 self.patterns_explicit or "patterns" in self.model_fields_set
             ):
-                object.__setattr__(self, "patterns", (PatternId.INDUSTRIAL_DENSE,))
+                object.__setattr__(self, "patterns", (industrial_pattern,))
             if "families" not in self.model_fields_set:
                 object.__setattr__(self, "families", (QuestionFamily.INSTRUMENT,))
             for field_name, default_value in (
@@ -150,13 +160,13 @@ class GeneratorConfig(BaseModel):
                 if field_name not in self.model_fields_set:
                     object.__setattr__(self, field_name, default_value)
             if self.max_components < 23:
-                raise ValueError("industrial_dense_v1 requires max_components >= 23")
+                raise ValueError(f"{self.grammar_profile} requires max_components >= 23")
             for field_name in ("rewrite_steps_min", "rewrite_steps_max"):
                 if field_name not in self.model_fields_set:
                     object.__setattr__(self, field_name, 0)
                 elif getattr(self, field_name) != 0:
                     raise ValueError(
-                        "industrial_dense_v1 uses explicit regional topology; rewrites must be 0"
+                        f"{self.grammar_profile} uses explicit regional topology; rewrites must be 0"
                     )
             if self.target_capabilities or self.target_programs or self.target_path_lengths:
                 raise ValueError(
@@ -213,13 +223,18 @@ class GeneratorConfig(BaseModel):
                 raise ValueError(
                     "diagnostic rewrite operators require grammar_profile='diagnostic_v3'"
                 )
-        elif self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION:
-            if self.patterns != (PatternId.INDUSTRIAL_DENSE,):
+        elif self.grammar_profile in INDUSTRIAL_GRAMMAR_VERSIONS:
+            expected_pattern = (
+                PatternId.INDUSTRIAL_DENSE
+                if self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION
+                else PatternId.INDUSTRIAL_DENSE_V2
+            )
+            if self.patterns != (expected_pattern,):
                 raise ValueError(
-                    "industrial_dense_v1 currently supports only industrial_dense_v1 pattern"
+                    f"{self.grammar_profile} currently supports only {expected_pattern.value} pattern"
                 )
             if self.rewrite_steps_min != 0 or self.rewrite_steps_max != 0:
-                raise ValueError("industrial_dense_v1 requires rewrite_steps_min=max=0")
+                raise ValueError(f"{self.grammar_profile} requires rewrite_steps_min=max=0")
         if (
             self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION
             and self.target_capabilities

@@ -217,8 +217,10 @@ def separation_column_region(base: int) -> RegionModule:
     )
 
 
-def heat_exchange_region(base: int) -> RegionModule:
-    """Two independent exchanger circuits with a process bypass interface."""
+def heat_exchange_region(base: int, *, bypass_mode: str = "valved") -> RegionModule:
+    """Two independent exchanger circuits with a valved or open bypass."""
+    if bypass_mode not in {"valved", "open"}:
+        raise ValueError("bypass_mode must be 'valved' or 'open'")
     process = PortMedium.PROCESS
     utility = PortMedium.UTILITY
     hx_id = f"E{base}"
@@ -293,6 +295,34 @@ def heat_exchange_region(base: int) -> RegionModule:
     merge = Junction(id=merge_id, tag=f"J-{base}-B", kind="merge")
     # Interface edges are included here so a region can be composed by wiring
     # its input/output to other modules without changing its internal routes.
+    bypass_connections = (
+        (
+            Connection(
+                id=f"L-{base}-BP-OPEN",
+                kind=EdgeKind.PROCESS_PIPE,
+                source=Endpoint(kind="junction", id=split_id),
+                target=Endpoint(kind="junction", id=merge_id),
+                service="open process bypass",
+            ),
+        )
+        if bypass_mode == "open"
+        else (
+            Connection(
+                id=f"L-{base}-BP-A",
+                kind=EdgeKind.PROCESS_PIPE,
+                source=Endpoint(kind="junction", id=split_id),
+                target=_endpoint(f"{bypass_id}.in"),
+                service="process bypass",
+            ),
+            Connection(
+                id=f"L-{base}-BP-B",
+                kind=EdgeKind.PROCESS_PIPE,
+                source=_endpoint(f"{bypass_id}.out"),
+                target=Endpoint(kind="junction", id=merge_id),
+                service="process bypass",
+            ),
+        )
+    )
     connections = (
         Connection(
             id=f"L-{base}-HX-A",
@@ -301,24 +331,18 @@ def heat_exchange_region(base: int) -> RegionModule:
             target=_endpoint(f"{hx_id}.p_in"),
             service="exchanger process circuit",
         ),
-        Connection(
-            id=f"L-{base}-BP-A",
-            kind=EdgeKind.PROCESS_PIPE,
-            source=Endpoint(kind="junction", id=split_id),
-            target=_endpoint(f"{bypass_id}.in"),
-            service="process bypass",
-        ),
-        Connection(
-            id=f"L-{base}-BP-B",
-            kind=EdgeKind.PROCESS_PIPE,
-            source=_endpoint(f"{bypass_id}.out"),
-            target=Endpoint(kind="junction", id=merge_id),
-            service="process bypass",
-        ),
+        *bypass_connections,
     )
+    module_hints: dict[str, tuple[float, float]] = {
+        hx_id: (1080, 465),
+        split_id: (895, 535),
+        merge_id: (1275, 535),
+    }
+    if bypass_mode == "valved":
+        module_hints[bypass_id] = (1080, 650)
     return RegionModule(
         name="heat_exchange",
-        components=(exchanger, bypass),
+        components=(exchanger,) if bypass_mode == "open" else (exchanger, bypass),
         junctions=(split, merge),
         connections=connections,
         interfaces={
@@ -327,12 +351,7 @@ def heat_exchange_region(base: int) -> RegionModule:
             "utility_in": _endpoint(f"{hx_id}.u_in"),
             "utility_out": _endpoint(f"{hx_id}.u_out"),
         },
-        layout_hints={
-            hx_id: (1080, 465),
-            bypass_id: (1080, 650),
-            split_id: (895, 535),
-            merge_id: (1275, 535),
-        },
+        layout_hints=module_hints,
     )
 
 
@@ -513,7 +532,15 @@ def instrumentation_chain_region(
     )
 
 
-def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
+def _build_industrial_dense(
+    base: int,
+    rng: random.Random,
+    *,
+    pump_count: int,
+    bypass_mode: str,
+    profile: str,
+    pattern_id: PatternId,
+) -> DiagramGraph:
     """Compose separation, exchanger, parallel-pump and control regions.
 
     The topology varies in which of two measurement chains controls the shared
@@ -522,11 +549,7 @@ def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
     not depend on drawing position.
     """
     separation = separation_column_region(base)
-    heat = heat_exchange_region(base + 20)
-    # M1 freezes the validated two-train layout. The module constructor can
-    # build a third train, but current line/label routing has not yet passed
-    # the visual acceptance gates for that denser variant.
-    pump_count = 2
+    heat = heat_exchange_region(base + 20, bypass_mode=bypass_mode)
     pumps = parallel_pump_region(base + 40, pump_count=pump_count)
     components = [*separation.components, *heat.components, *pumps.components]
     junctions = [*separation.junctions, *heat.junctions, *pumps.junctions]
@@ -953,7 +976,7 @@ def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
     }
     return DiagramGraph(
         id=f"industrial-dense-{base:04d}",
-        pattern_id=PatternId.INDUSTRIAL_DENSE,
+        pattern_id=pattern_id,
         schema_version="2.0",
         components=tuple(components),
         junctions=tuple(junctions),
@@ -968,7 +991,7 @@ def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
         profile=DRAWING_PROFILE,
         legend_version=SYMBOL_LEGEND_VERSION,
         metadata={
-            "grammar_profile": "industrial_dense_v1",
+            "grammar_profile": profile,
             "layout_engine": "functional_regions_v1",
             "region_names": list(region_bounds),
             "region_bounds": region_bounds,
@@ -982,6 +1005,46 @@ def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
                 "instrumentation",
             ],
             "parallel_pump_train_count": pump_count,
-            "topology_variation": "two parallel pump trains plus randomized control targets",
+            "topology_variation": (
+                f"{pump_count} parallel pump trains; {bypass_mode} exchanger bypass; "
+                "randomized control targets"
+            ),
         },
     ).with_computed_occupancy()
+
+
+def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
+    """Build the frozen v1 two-pump, valved-bypass architecture."""
+    graph = _build_industrial_dense(
+        base,
+        rng,
+        pump_count=2,
+        bypass_mode="valved",
+        profile="industrial_dense_v1",
+        pattern_id=PatternId.INDUSTRIAL_DENSE,
+    )
+    return graph.model_copy(
+        update={
+            "metadata": {
+                **graph.metadata,
+                "topology_variation": "two parallel pump trains plus randomized control targets",
+            }
+        }
+    )
+
+
+def build_industrial_dense_v2(base: int, rng: random.Random) -> DiagramGraph:
+    """Build a validated v2 topology with an independently selected bypass."""
+    # Three-train modules are constructible, but their current saved-image
+    # layouts fail visual validation. Keep the production profile on the
+    # validated two-train frontier until a three-train layout passes.
+    pump_count = 2
+    bypass_mode = rng.choice(("valved", "open"))
+    return _build_industrial_dense(
+        base,
+        rng,
+        pump_count=pump_count,
+        bypass_mode=bypass_mode,
+        profile="industrial_dense_v2",
+        pattern_id=PatternId.INDUSTRIAL_DENSE_V2,
+    )

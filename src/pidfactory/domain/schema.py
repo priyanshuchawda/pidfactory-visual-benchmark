@@ -57,6 +57,7 @@ class PatternId(StrEnum):
     COMPETING_INSTRUMENTATION = "competing_instrumentation"
     DENSE_PROCESS_SHEET = "dense_process_sheet"
     INDUSTRIAL_DENSE = "industrial_dense_v1"
+    INDUSTRIAL_DENSE_V2 = "industrial_dense_v2"
     EXCHANGER_BYPASS = "exchanger_bypass"
     CROSSING = "crossing"
     MULTI_STAGE = "multi_stage"

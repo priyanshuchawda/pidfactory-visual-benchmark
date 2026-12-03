@@ -195,6 +195,8 @@ def _route_issues(
     edge_junctions: dict[str, frozenset[Point]],
     boxes: dict[str, Rect],
     canvas: Rect,
+    *,
+    forbid_proper_intersections: bool = False,
 ) -> tuple[str, ...]:
     """Return hard-constraint violation codes for one candidate route."""
     if len(points) < 2:
@@ -220,7 +222,11 @@ def _route_issues(
                 issues.append("collinear_overlap")
                 continue
             contact = classify_segment_contact(segment, other, tolerance=_HARD_HIT_TOLERANCE)
-            if contact is None or contact.kind == "proper_intersection":
+            if contact is None:
+                continue
+            if contact.kind == "proper_intersection":
+                if forbid_proper_intersections:
+                    issues.append("unintended_crossing")
                 continue
             shared_junction = any(
                 contact.point.distance_to(point) < 1e-6
@@ -407,6 +413,8 @@ def _astar_core(
     edge_id: str,
     edge_junctions: dict[str, frozenset[Point]],
     canvas: Rect,
+    *,
+    forbid_proper_intersections: bool = False,
 ) -> tuple[tuple[Point, ...] | None, int]:
     """Bounded A* fallback; returns the core path and number of expanded nodes."""
     xs, ys = _grid_values(start, end, boxes, committed, canvas)
@@ -456,9 +464,12 @@ def _astar_core(
             if collinear_overlap(move, other):
                 return None
             contact = classify_segment_contact(move, other, tolerance=_HARD_HIT_TOLERANCE)
-            if contact is None or contact.kind == "proper_intersection":
-                if contact is not None:
-                    intersections += 1
+            if contact is None:
+                continue
+            if contact.kind == "proper_intersection":
+                if forbid_proper_intersections:
+                    return None
+                intersections += 1
                 continue
             shared_junction = any(
                 contact.point.distance_to(point) < 1e-6
@@ -829,13 +840,23 @@ def build_geometry(
         end_anchor = _anchor(end, _outward(graph, connection.target), boxes, canvas, pair_distance)
         committed = tuple(segments)
         candidates: list[tuple[Point, ...]] = []
+        forbid_proper_intersections = graph.metadata.get("layout_engine") == (
+            "functional_regions_v1"
+        )
 
         custom = waypoints.get(connection.id)
         if custom:
             core = _waypoint_candidate(start_anchor, end_anchor, custom, connection.kind)
             hinted = _with_stubs(core, start, end, start_anchor, end_anchor)
             if not _route_issues(
-                hinted, connection.id, connection.kind, committed, edge_junctions, boxes, canvas
+                hinted,
+                connection.id,
+                connection.kind,
+                committed,
+                edge_junctions,
+                boxes,
+                canvas,
+                forbid_proper_intersections=forbid_proper_intersections,
             ):
                 candidates.append(hinted)
             else:
@@ -844,10 +865,12 @@ def build_geometry(
                 stale.append(connection.id)
         core_candidates = _core_candidates(start_anchor, end_anchor, connection.kind, canvas)
         # Region-composed profiles already assign equipment and header lanes.
-        # Keep several deterministic alternates for obstacle clearance, but do
-        # not evaluate the full global canvas lattice for every local edge.
-        # The same hard checks and A* fallback still decide validity.
-        if graph.metadata.get("layout_engine") == "functional_regions_v1":
+        # Keep local process edges cheap, while giving long signal routes the
+        # full bounded lane set before invoking the more expensive A* search.
+        if (
+            graph.metadata.get("layout_engine") == "functional_regions_v1"
+            and connection.kind is not EdgeKind.CONTROL_SIGNAL
+        ):
             core_candidates = core_candidates[:16]
         for core in core_candidates:
             candidates.append(_with_stubs(core, start, end, start_anchor, end_anchor))
@@ -858,7 +881,14 @@ def build_geometry(
         scored: list[tuple[int, int, tuple[str, ...], tuple[Point, ...]]] = []
         for index, candidate in enumerate(candidates):
             issues = _route_issues(
-                candidate, connection.id, connection.kind, committed, edge_junctions, boxes, canvas
+                candidate,
+                connection.id,
+                connection.kind,
+                committed,
+                edge_junctions,
+                boxes,
+                canvas,
+                forbid_proper_intersections=forbid_proper_intersections,
             )
             score = _route_score(
                 candidate,
@@ -884,6 +914,7 @@ def build_geometry(
                 connection.id,
                 edge_junctions,
                 canvas,
+                forbid_proper_intersections=forbid_proper_intersections,
             )
         else:
             fallback, expansions = None, 0
@@ -900,6 +931,7 @@ def build_geometry(
                 edge_junctions,
                 boxes,
                 canvas,
+                forbid_proper_intersections=forbid_proper_intersections,
             )
             if len(fallback_issues) < best_issues:
                 points = fallback_route

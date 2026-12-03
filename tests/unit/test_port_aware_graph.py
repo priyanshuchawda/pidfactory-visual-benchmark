@@ -6,6 +6,7 @@ from pidfactory.diversity import topology_classes
 from pidfactory.domain.grammar import compose_graph_detailed
 from pidfactory.domain.graph import reachable
 from pidfactory.domain.port_graph import find_port_process_path, port_process_reachable
+from pidfactory.domain.regions import heat_exchange_region
 from pidfactory.domain.schema import (
     Component,
     ComponentType,
@@ -143,6 +144,55 @@ def test_port_graph_does_not_cross_independent_exchanger_circuits() -> None:
     assert path is not None
     assert path.connection_ids == ("L1", "L2")
     assert path.transition_ids == ("IT-E100-SHELL",)
+
+
+def test_open_bypass_module_keeps_exchanger_circuits_separate() -> None:
+    region = heat_exchange_region(731, bypass_mode="open")
+    assert {component.id for component in region.components} == {"E731"}
+    assert any(connection.id == "L-731-BP-OPEN" for connection in region.connections)
+    transitions = region.components[0].internal_transitions
+    assert {
+        (transition.source_port_id, transition.target_port_id) for transition in transitions
+    } == {
+        ("E731.p_in", "E731.p_out"),
+        ("E731.u_in", "E731.u_out"),
+    }
+
+
+def test_industrial_dense_v1_remains_frozen_and_v2_varies_modules() -> None:
+    v1 = compose_graph_detailed(
+        PatternId.INDUSTRIAL_DENSE,
+        seed=620,
+        attempt_index=0,
+        rewrite_steps=0,
+        grammar_profile="industrial_dense_v1",
+    ).graph
+    assert v1.metadata["parallel_pump_train_count"] == 2
+    assert v1.metadata["grammar_profile"] == "industrial_dense_v1"
+    assert (
+        v1.metadata["topology_variation"]
+        == "two parallel pump trains plus randomized control targets"
+    )
+
+    variants: set[tuple[int, str]] = set()
+    for attempt in range(12):
+        graph = compose_graph_detailed(
+            PatternId.INDUSTRIAL_DENSE_V2,
+            seed=620,
+            attempt_index=attempt,
+            rewrite_steps=0,
+            grammar_profile="industrial_dense_v2",
+        ).graph
+        variant = graph.metadata["topology_variation"]
+        assert isinstance(variant, str)
+        variants.add(
+            (
+                int(graph.metadata["parallel_pump_train_count"]),
+                variant.split(";", maxsplit=1)[1].strip(),
+            )
+        )
+        assert graph.metadata["parallel_pump_train_count"] == 2
+    assert len(variants) > 1
 
 
 def test_port_aware_topology_classes_preserve_internal_circuit_transitions() -> None:

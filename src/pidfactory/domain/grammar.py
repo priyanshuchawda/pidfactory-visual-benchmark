@@ -185,6 +185,8 @@ def compose_graph_detailed(
         if grammar_profile == "legacy_v1"
         else (PatternId.INDUSTRIAL_DENSE,)
         if grammar_profile == "industrial_dense_v1"
+        else (PatternId.INDUSTRIAL_DENSE_V2,)
+        if grammar_profile == "industrial_dense_v2"
         else DIAGNOSTIC_PATTERNS
         if grammar_profile == "diagnostic_v3"
         else EXPANDED_PATTERNS
@@ -195,6 +197,7 @@ def compose_graph_detailed(
         "expanded_v2",
         "diagnostic_v3",
         "industrial_dense_v1",
+        "industrial_dense_v2",
     }:
         raise ValueError(f"unknown grammar profile: {grammar_profile}")
     if pattern not in allowed_patterns:
@@ -203,15 +206,22 @@ def compose_graph_detailed(
         )
     if any(operator not in allowed_operators for operator in operators):
         raise ValueError(f"rewrite operator requires an expanded grammar profile: {operators}")
-    if grammar_profile == "industrial_dense_v1" and rewrite_steps != 0:
+    if grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"} and rewrite_steps != 0:
         raise ValueError("industrial_dense_v1 uses explicit region composition; rewrites must be 0")
     rng = stage_rng(seed, attempt_index, f"graph:{pattern.value}")
     # Nonsequential base numbers avoid a text-only shortcut from regular
     # tag-number arithmetic across images while keeping replay deterministic.
     base_number = 101 + rng.randrange(0, 9000)
-    if pattern is PatternId.INDUSTRIAL_DENSE:
-        if grammar_profile != "industrial_dense_v1":
-            raise ValueError("industrial_dense_v1 pattern requires its versioned grammar profile")
+    if pattern in {PatternId.INDUSTRIAL_DENSE, PatternId.INDUSTRIAL_DENSE_V2}:
+        expected_profile = (
+            "industrial_dense_v1"
+            if pattern is PatternId.INDUSTRIAL_DENSE
+            else "industrial_dense_v2"
+        )
+        if grammar_profile != expected_profile:
+            raise ValueError(
+                f"{pattern.value} pattern requires grammar_profile='{expected_profile}'"
+            )
         base = BUILDERS[pattern](base_number, rng).with_computed_occupancy()
     elif pattern is PatternId.SERIAL_CHAIN:
         base = build_serial_chain(

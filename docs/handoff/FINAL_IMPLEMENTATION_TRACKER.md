@@ -246,6 +246,50 @@ examples, not new model evaluations.
   connections, arbitrary module composition, compactness optimization,
   independent PNG port reconstruction and model evaluation remain open.
 
+## Reference-guided industrial generation — first structural v2 probe
+
+- [x] Added `docs/research/industrial_reference_profile.md` after inspecting
+  the DEXPI reference XML/SVG and reviewing SynthPID, PID2Graph, pyDEXPI, ELK,
+  and libavoid. The note distinguishes physical equipment from ports, piping
+  nodes, junctions and instrumentation objects; no external code or drawing
+  asset was imported.
+- [x] Added `industrial_dense_v2`, preserving the frozen v1 two-pump,
+  valved-bypass output contract. V2 varies a real module choice: two/three pump
+  trains and open/valved exchanger bypass. The first saved probe contains four
+  accepted PNG/SVG/graph examples and two exact typed topology classes.
+- [x] Saved the initial actual-output contact sheet at
+  `docs/evidence/industrial_capability_v2_gallery/contact_sheet.png`, with
+  source images and graphs under `structural_v2/`. The first fixed-seed run
+  accepted 4/6 requested tasks in 36 attempts (11.1% yield); three accepted
+  graphs use an open bypass and one uses a valved bypass. All accepted image
+  records report successful saved-artifact validation.
+- [x] Stabilized the v2 sampler on the validated two-pump frontier and reran
+  seed 620 from the current source. It accepted 3/3 tasks in 4 attempts (75%
+  yield), with one layout rejection, two exact typed topology classes, and
+  zero fatal saved-image findings. Independent `pidfactory validate` passed on
+  `structural_v2_current/` (3 tasks, 0 pair variants). The small sample does
+  not establish a general yield rate.
+- [x] Added `contact_sheet_current.png` with three frozen v1 images beside the
+  three current v2 images. The contact sheet is an artifact preview, not a
+  claim of four independent industrial architecture families.
+- [x] Diagnosed repeated M1 rejections as fixed signal-corridor contacts, not
+  14 distinct graph defects. The regional router now treats unmarked proper
+  intersections as hard constraints and searches the full bounded candidate
+  lane set for control signals. Re-rendering the saved v1 diagram 6064 through
+  this path passed the saved-SVG visual audit with zero fatal findings.
+- [x] Full local test suite passed after the router and profile changes: 378
+  tests in 394.10 seconds. After the final sampler clamp, focused industrial
+  tests (19), formatting, Ruff, mypy, and `uv build` passed again.
+- [ ] Three-pump layout remains unsupported: a direct saved-artifact probe
+  found a signal route through a vessel and a pump-branch/header contact. It
+  was rejected, not included in the accepted gallery. More routing work is
+  needed before pump-count diversity can be claimed.
+- [ ] The v2 probe has only two structural classes and one architecture family.
+  Capability-conditioned witness generation, D1–D5 bands, balanced
+  difficulty, multi-layer duplicate selection and the 15-image gallery remain
+  unimplemented. The current contact sheet must not be presented as proof of
+  broad architecture diversity.
+
 ## Remaining release phases
 
 - [x] Add and expose a dense multi-train process-sheet pattern through the

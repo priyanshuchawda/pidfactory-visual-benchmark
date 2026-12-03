@@ -398,7 +398,9 @@ def generate_run(config: GeneratorConfig, out_dir: Path) -> RunResult:
         ) = None
 
         layout_candidates = (
-            ("base",) if config.grammar_profile == "industrial_dense_v1" else LAYOUT_CANDIDATES
+            ("base",)
+            if config.grammar_profile in {"industrial_dense_v1", "industrial_dense_v2"}
+            else LAYOUT_CANDIDATES
         )
         for layout_key in layout_candidates:
             candidate_graph, crossing_status = prepare_graph_geometry(
