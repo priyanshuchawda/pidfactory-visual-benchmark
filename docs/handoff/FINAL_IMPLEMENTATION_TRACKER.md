@@ -138,6 +138,22 @@ rerun at the current checkpoint.
 - [ ] Add positive/negative matched families for crossings, signal assignment,
   missing evidence and answer-preserving changes.
 
+### Follow-up verification probe
+
+- [x] Lowered the SVG label-recognition floor from 15 to 12 logical units so
+  the default 14-unit diagnostic renderer is considered by the independent SVG
+  reconstructor. Added a regression using a saved-style 14-unit transfer graph;
+  the reconstructed typed graph matches.
+- [x] Probed all 21 `instrument`/`control` task records in the archived 96-task
+  development dataset. Exact typed SVG reconstruction succeeded on 10/21;
+  the other 11 remain incomplete because of arrow-association or label
+  ambiguity. This is a parser-coverage probe, not a PNG reconstruction result
+  or an independent-sample performance estimate. Reproduce by loading each
+  task's saved graph/SVG and calling `audit_svg_typed_graph`.
+- [ ] Extend the parser for the remaining supported diagram states, expose
+  supported/unsupported coverage through the standard saved-artifact
+  validation pipeline, and continue pixel-only PNG reconstruction separately.
+
 ## Remaining release phases
 
 - [ ] Integrate research generation profiles with existing builders, or freeze a

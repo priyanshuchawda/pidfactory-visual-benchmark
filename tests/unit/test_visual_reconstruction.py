@@ -10,9 +10,15 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageDraw
 
 from pidfactory.domain.interventions import AllOf, VariableGate, make_dependency_intervention_family
-from pidfactory.domain.patterns import build_crossing, build_measurement_control, build_multi_stage
+from pidfactory.domain.patterns import (
+    build_crossing,
+    build_measurement_control,
+    build_multi_stage,
+    build_transfer,
+)
 from pidfactory.pipeline import render_graph
 from pidfactory.visual_reconstruction import (
+    audit_svg_typed_graph,
     reconstruct_process_graph,
     verify_png_raster_support,
     verify_svg_process_graph,
@@ -86,6 +92,23 @@ def test_svg_reconstruction_recovers_graph_without_ids_or_metadata() -> None:
     assert len(audit.reconstruction.process_edges) == sum(
         edge.kind.value == "process_pipe" for edge in graph.connections
     )
+
+
+def test_typed_svg_reconstruction_accepts_default_fourteen_unit_labels() -> None:
+    graph = build_transfer(900, random.Random(0))
+    rendered = render_graph(
+        graph,
+        svg_width=1600,
+        svg_height=1000,
+        font_size=14,
+        png_width=1280,
+        png_height=800,
+    )
+
+    recovered, matches = audit_svg_typed_graph(graph, rendered.svg_text)
+
+    assert matches, recovered.issues
+    assert recovered.complete
 
 
 def test_visual_crossing_does_not_become_a_reconstructed_junction() -> None:

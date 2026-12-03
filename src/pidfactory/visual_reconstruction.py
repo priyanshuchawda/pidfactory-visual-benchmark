@@ -367,7 +367,10 @@ def reconstruct_process_graph(svg_text: str) -> ReconstructedProcessGraph:
     for element in root.iter():
         if _tag(element) != "text" or not element.text:
             continue
-        if _number(element, "font-size", 0) < 15:
+        # The default clean renderer uses 14-unit labels. Keeping the OCR-free
+        # SVG label pass below that documented size made otherwise supported
+        # diagnostic_v3 diagrams appear to have no visible nodes.
+        if _number(element, "font-size", 0) < 12:
             continue
         text = element.text.strip()
         if not text or text.upper().startswith("SHEET-"):
