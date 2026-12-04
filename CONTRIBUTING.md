@@ -1,10 +1,12 @@
 # Contributing to PIDFactory
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
 Read [AGENTS.md](AGENTS.md) and the [current handoff](docs/handoff/README.md). This repository is currently proprietary in package metadata; contribution or publication does not grant a new license. Obtain maintainer authorization before public release, redistribution or large external data/model uploads.
 
 ## Start and coordinate
 
-1. Read the current [work plan](docs/handoff/WORK_PLAN.md), actual source and test files. Verify Git status, current SHA and intended base; the M19.3 feature branch is ahead of the original main checkpoint.
+1. Read the current [work plan](docs/handoff/WORK_PLAN.md), actual source and test files. Verify Git status, current SHA and intended base; resolve the current main and feature-branch state rather than assuming a historical checkpoint is current.
 2. Agree on a real issue/task and observable acceptance criteria, explicit non-goals, compute budget and permissions. Discuss major design, data, security, licensing or shared platform changes first.
 3. Use a dedicated short-lived branch or worktree for each contributor/agent. Preserve uncommitted changes. Never push straight to main, force-push, reset, delete, merge or publish without explicit authorization.
 4. Keep changes focused. Python 3.13, uv lock, typed interfaces, deterministic graphs, independent truth, fail-closed validation and original scoped symbols are core contracts. Use small meaningful Conventional Commits.

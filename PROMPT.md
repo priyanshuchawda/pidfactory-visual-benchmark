@@ -1,6 +1,10 @@
-# MASTER BUILD PROMPT — Graph-Grounded P&ID Visual Task Factory
+# Engineering mission and implementation specification
 
-You are the **lead autonomous engineering and evaluation agent**. Build a **real, runnable, fully tested Python repository** for the Innodata AI Hackathon 2026, Track 2: Visual Task Factory. You have access to this instruction pack. Read `AGENTS.md`, `RESEARCH.md`, `RULEBOOK.md`, `ARCHITECTURE.md`, `TASKS_AND_DATA.md`, `VALIDATION.md`, `EVALUATION.md`, `LIBRARIES.md`, `CLI_AND_ACCEPTANCE.md`, and `ROADMAP.md` before you begin. Treat this pack as a design specification and do not claim that this pack itself is a functioning application.
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
+PIDFactory is a runnable, tested graph-grounded visual benchmark factory. This engineering specification describes its design objectives and acceptance contracts. Read the [product vision](docs/VISION.md), [documentation index](docs/README.md), and the technical references before modifying the system. Proposed functionality is not evidence of implementation.
 
 ## Your mission
 
@@ -80,9 +84,9 @@ G. Provide final summary with exact paths, commands executed, test outcomes, cou
 
 ## Evaluation standards / prioritization
 
-The official Track 2 weighting is implementation/repeatability **25%**, validity **25%**, meaningful variation **20%**, originality/engineering judgment **15%**, practical impact/communication **15%**. Optimize for valid reproducibility, coverage, and diagnostic information, not a flashy GUI, raw image count, or artificial model failures.
+Prioritize reproducible implementation, independent validity, meaningful variation, engineering judgment and diagnostic utility over raw image count or cosmetic complexity.
 
-**Priority order:** P0 working reproducible factory + independent validity; P1 meaningful variation, counterfactual evidence and benchmarking; P2 optional API adapters and static report; P3 optional adaptive stress testing or polished GUI. Adaptation to model performance is **not mandated** by Track 2.
+**Priority order:** P0 working reproducible factory + independent validity; P1 meaningful variation, counterfactual evidence and benchmarking; P2 optional API adapters and static report; P3 optional adaptive stress testing or polished GUI. Adaptive experiments are optional and must remain distinct from fixed benchmark evaluation.
 
 ## Definition of done (must be demonstrated, not just described)
 
@@ -94,4 +98,4 @@ The official Track 2 weighting is implementation/repeatability **25%**, validity
 - The evaluator correctly scores `correct`, `incorrect`, `abstain`, `invalid_response`, `request_error`, and `unscorable` separately.
 - `pytest`, static checks, CLI smoke tests, seed replay, artifacts, docs and risk disclosures all pass or their failures are explicitly reported.
 
-**Begin implementing now. Do not spend the whole work period writing plans.** Continue autonomously through build, tests, fixing and documentation. Where the pack suggests an ideal feature that's not feasible, preserve the P0 vertical slice and document the trade-off. Do not ask for details already specified. Ask the user only for genuinely necessary secrets/permissions for optional live API evaluation; otherwise proceed offline.
+Use the current source, work plan and evidence to select a focused engineering change. Implement, test, inspect and document the result. Where the pack suggests an ideal feature that's not feasible, preserve the P0 vertical slice and document the trade-off. Do not ask for details already specified. Ask the user only for genuinely necessary secrets/permissions for optional live API evaluation; otherwise proceed offline.

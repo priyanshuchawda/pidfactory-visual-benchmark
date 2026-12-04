@@ -1,4 +1,8 @@
-# Architecture — deterministic typed-graph P&ID factory
+# System architecture
+
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
 
 ## 1. Architectural separation (do not collapse)
 
@@ -26,7 +30,7 @@ Config + Seed + Source/Rule Profile
 
 `Graph` is not a rendered picture. `Geometry IR` contains segments, object bbox, label bbox, port coords, junction markers, z-order, legend. `Oracle` is not text generation. `Validator` is not the generator calling itself. `ModelRunner` cannot see ground-truth metadata. Store each artifact separately.
 
-## 2. Suggested package modules (actual implementation may refine)
+## 2. Reference module design (historical specification; actual source may differ)
 
 ```
 src/pidfactory/

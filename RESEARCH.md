@@ -1,17 +1,16 @@
-# Research dossier — official rules, industrial standards, benchmark precedents
+# Research references and engineering context
+
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
 
 **Research date: 2026-11-23.** Research links below were located and checked from official publisher/project pages where possible. Page structure, versions, and prices may change. Coding agent: reopen primary documentation, record exact versions and access dates, and distinguish what has been verified from what is an engineering proposal.
 
-## 1. Primary hackathon brief — requirements versus optional ideas
+## 1. Methodological foundations
 
-- Official event: https://hack2skill.com/event/innodata
-- Track 2: choose image family and real-world visual understanding problem; programmatically generate images, questions and answers; establish ground truth **independently of the model being evaluated**; show **image evidence sufficient for every answer**; evaluate advanced multimodal models and investigate their strengths/weaknesses.
-- **Official rubric:** 25% repeatable working implementation, 25% validity/validation evidence, 20% meaningful variation (relationships/reasoning, not cosmetic changes), 15% originality/engineering judgment, 15% practical impact and communication.
-- Submission: runnable source, clean repo, generated sample outputs, automated validation evidence, model results, architecture explanation and demonstration. The user's Nov 19, 2026 event explainer transcript adds a mandatory organizer deck and public repository/demo link; verify latest submission portal rules before final submission.
-- **Not required:** a trained image model, autonomous AI-generated Python for every picture, an adaptive feedback loop that changes questions after each model response, industrial CAD certification or a polished GUI. Adaptive stress testing may be added after a reliable controlled benchmark.
-- **Sensitive credential warning:** an unusual event FAQ sentence appeared to suggest including API keys. DO NOT put genuine credentials in code or a public repo. Use `.env.example`, environment variables and local secrets only.
+PIDFactory targets reusable, seed-driven generation of synthetic diagrams and questions with independently established answers, sufficient visual evidence, meaningful variation, and controlled multimodal evaluation. Key engineering criteria are repeatability, task validity, structural diversity and diagnostic usefulness. A trained generator, industrial certification, or interactive GUI is not required to establish the core methodology.
 
-## 2. Innodata's own visual benchmark precedents
+Keep credentials out of source, documentation, and model-facing packages. Use local secrets or environment variables.
+
+## 2. Visual benchmark precedents and industry context
 
 1. **Beyond the Caption** (published Sept 17, 2026): https://innodata.com/visual-reasoning-vlm-benchmark/ — describes seed-driven generation, six reasoning categories (rotation, reflection, matrix, counting, spatial, analogy), correct answers known by construction, carefully selected distractors, balanced answers, and analysis of failure modes. Important methodological transfer: reproducible variations, diagnostic contrasts, image-grounded truth, not sheer image quantity. The public article does not publish its full internal source code or cost accounting.
 2. **Visual Reasoning dataset catalog:** https://innodata.com/off-the-shelf-datasets/catalog/visual-reasoning/ — image_ref/question/answer/solution style records, synthetic visual reasoning, avoiding text-only shortcuts. A company offering is not an official required data schema; our extension is documented in `TASKS_AND_DATA.md`.
@@ -55,9 +54,9 @@
 
 ## 6. Documented facts vs our proposed features
 
-**Documented:** Innodata scores variation and validity heavily. Some benchmark items are known by construction. P&ID drawing and instrument conventions exist. DEXPI is open. pyDEXPI provides components for P&ID model work, subject to its license.
+**Documented:** Established synthetic visual benchmark methods emphasize meaningful variation and construction-derived reference answers. P&ID drawing and instrument conventions exist. DEXPI is open. pyDEXPI provides components for P&ID model work, subject to its license.
 
-**Our engineering proposal:** Port-typed graph grammar, independent geometry-to-semantics checker, paired counterfactual questions, performance breakpoints and a reproducible stratified evaluation harness. These are not stated proprietary Innodata requirements; they are our implementation choices to satisfy the published challenge.
+**Our engineering proposal:** Port-typed graph grammar, independent geometry-to-semantics checker, paired counterfactual questions, performance breakpoints and a reproducible stratified evaluation harness. These are PIDFactory's engineering choices; consult the linked sources for their actual scope.
 
 ## 7. Research to perform before claiming completeness
 

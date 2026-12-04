@@ -1,5 +1,9 @@
 # Evaluation protocol — fair VLM comparison, leakage control, model diagnostics and cost
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 ## 1. What is being evaluated
 
 **Primary endpoint:** visual understanding of valid synthetic P&ID diagrams under clearly documented image dimensions, conventions and question programs. Never market this as certification for real plant safety, operational decision-making or full engineering competence.
@@ -9,7 +13,7 @@
 - Text-only control: question with NO image. Assess linguistic priors/leakage, not primary accuracy.
 - Privileged graph-text diagnostic: the correct graph representation supplied to model. This isolates downstream reasoning under ideal evidence, but it is **not** an image benchmark result.
 - Paired layout and counterfactual conditions: measure invariance/sensitivity.
-- Optional adaptive stress track: new tasks target observed weaknesses; separate dataset and metrics. Not mandated by Track 2.
+- Optional adaptive stress track: new tasks target observed weaknesses; separate dataset and metrics. Keep adaptive results separate from fixed benchmark results.
 
 ## 2. Model adapter contract
 

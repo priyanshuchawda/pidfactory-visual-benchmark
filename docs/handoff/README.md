@@ -1,8 +1,10 @@
-# PIDFactory contributor handoff — 2026-12-03
+# Contributor handoff and engineering records
 
 The current release-phase status is tracked in
 [FINAL_IMPLEMENTATION_TRACKER.md](FINAL_IMPLEMENTATION_TRACKER.md). This tracker
 does not replace this historical checkpoint or its evidence rules.
+
+For the product narrative and demonstrated capabilities, start with the [documentation home](../README.md) and [research evidence](../RESULTS.md). This page preserves a dated engineering checkpoint; do not interpret it as the current branch state.
 
 Snapshot: 2026-12-03; current implementation checkpoint `57ea65bf92d3499eba57961d4005a34e07501e6a` (CI passed in run 47076567600). This is not a release-readiness claim. Read the current [implementation tracker](FINAL_IMPLEMENTATION_TRACKER.md) and [work plan](WORK_PLAN.md) before choosing work. The M19.3 checkpoint below is historical; resolve the current branch HEAD before working.
 

@@ -1,10 +1,12 @@
 # PIDFactory research positioning
 
+[Documentation home](README.md) · [Research evidence](RESULTS.md)
+
 This document separates established methods from current implementation and proposed work. It does not claim novelty, model performance or industrial certification.
 
 ## Established methods relevant to this project
 
-- **Hackathon acceptance target:** Innodata Track 2 asks for a reusable pipeline that generates synthetic images, questions and independently verified answers, then evaluates multimodal models; it emphasizes genuine visual understanding, sufficient image evidence and meaningful variation. [Official Track 2 brief](https://hack2skill.com/event/innodata)
+- **Design objective:** reusable generation of graph-grounded synthetic diagrams, questions and independently verified answers, with meaningful controlled variation and sufficient visible evidence.
 
 - **Executable question programs and diagnostic labels:** CLEVR represents natural-language questions with functional programs, enabling precise operation labels and bias analysis. PIDFactory already stores executable oracle program/arguments; capability labels should describe intended probes without pretending one item isolates one capability. [CLEVR](https://cs.stanford.edu/people/jcjohns/clevr/)
 - **Structured scene/graph semantics, balance and diagnosis:** GQA provides scene graphs, structured question semantics, reduced answer priors, and diagnosis by question type, answer type, reasoning steps and difficulty. Family quotas in PIDFactory do not yet guarantee Boolean answer balance. [GQA](https://cs.stanford.edu/people/dorarad/gqa/)
@@ -14,11 +16,11 @@ This document separates established methods from current implementation and prop
 - **Visual evidence localization:** DRAGON predicts evidence boxes for supporting diagram elements and stresses that answer accuracy alone does not prove visual grounding. PIDFactory stores selected graph IDs and node-region boxes today; route, arrow, line and negative-evidence regions are not yet fully annotated. [DRAGON](https://arxiv.org/abs/2604.25231)
 - **P&ID graph extraction and QA already exist in prior work:** PID2Graph provides P&IDs paired with graph structures; PIDQA builds graph-backed P&ID question answering. Therefore, “P&ID graphs + questions” is not by itself a novelty claim. PID2Graph’s released data is 9.3 GB and lists CC BY-SA 4.0; this project does not download or incorporate it in this phase. [PID2Graph](https://zenodo.org/records/14803338), [PIDQA](https://www.mdpi.com/2504-4990/7/2/39)
 
-## Current PIDFactory implementation (verified 2026-12-01)
+## Historical implementation checkpoint (2026-12-01)
 
 The repository has typed graph generation, bounded rewrites, executable questions, graph diversity metrics, independent oracle recomputation, rendering and saved-byte checks, layout/counterfactual pairs, blind export and local model-evaluation interfaces. M19.3 was prepared but not executed because its original source run is unavailable. This continuation adds a 15-capability taxonomy, pattern and oracle-program allowlists, requested capability as the primary task label, and explicit rejection of `distractor_resistance` until an operation exists. It retains the motif-first generator and legacy profiles; it is not yet constructive capability-first synthesis.
 
-## Proposed contribution and limits
+## Research contribution and limits
 
 The proposed contribution is an engineering-diagram diagnostic factory that binds a requested capability to feasible graph structures, executable operations, answer classes, visual controls, paired experiments, and saved evidence. This is a proposed combination and engineering contribution, not a claim that its ingredients are new.
 
