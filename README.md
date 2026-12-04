@@ -56,6 +56,21 @@ The semantic graph models equipment, ports, junctions and typed connections. The
 
 The foundational generator supports nine executable question families. Advanced diagnostics extend the research scope through separately packaged experiments; not all research capabilities are integrated into the standard CLI.
 
+## A reasoning task, not just image recognition
+
+[![Generated route and instrumentation task](docs/evidence/industrial_capability_v2_gallery/structural_v2_current/diagrams/industrial-dense-1390.png)](docs/evidence/industrial_capability_v2_gallery/structural_v2_current/diagrams/industrial-dense-1390.png)
+
+> On a depicted process route from boundary IN-3346 to boundary OUT-6716 that passes through E-4384 and avoids P-4946, which control valve is connected to the controller receiving the measurement from the first vessel downstream of E-4384 on that route?
+
+This actual generated task requires constrained process traversal, vessel identification, measurement association and control-signal tracing. A tag reader alone cannot establish the answer.
+
+<details>
+<summary>Graph-derived reference answer and provenance</summary>
+
+**Reference answer:** `CV-1129`. This is an executable oracle result, not a model prediction. Inspect the [task records](docs/evidence/industrial_capability_v2_gallery/structural_v2_current/tasks.jsonl) and [generation evidence](docs/evidence/industrial_capability_v2_gallery/README.md). No model response was collected for this particular task.
+
+</details>
+
 ## Explore the generated data
 
 | Collection | Demonstrated scope |

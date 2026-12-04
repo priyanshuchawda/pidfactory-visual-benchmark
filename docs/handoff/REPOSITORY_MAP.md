@@ -34,12 +34,12 @@ Semantic graph is coordinate-independent. Process pipes, measurement association
 ## Root documents
 
 - `README.md`: public-facing project overview, install, CLI, evaluation and status.
-- `AGENTS.md`: canonical coding-agent policy; `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `rules/rules/engineering.mdc` are agent-specific pointers. `AI_PROMPT.md` is a reusable starter. `AGENTSS.md` is a historical companion, not a competing policy.
+- `AGENTS.md`: canonical coding-agent policy; `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `rules/rules/engineering.mdc` are agent-specific pointers. `AI_PROMPT.md` is a reusable starter. The former secondary policy is retained in the [historical archive](../archive/README.md), not as a competing policy.
 - `CONTRIBUTING.md`: human/agent branch, review, testing, platform and evidence rules.
-- `PROMPT.md`: original project mission; `REVIEW_PROMPT.md`: adversarial review.
+- `PROMPT.md`: engineering mission and implementation specification; `REVIEW_PROMPT.md`: adversarial review.
 - `ARCHITECTURE.md`, `TASKS_AND_DATA.md`, `RULEBOOK.md`, `VALIDATION.md`, `EVALUATION.md`, `CLI_AND_ACCEPTANCE.md`: technical specifications and acceptance requirements.
-- `RESEARCH.md`, `LIBRARIES.md`, `ROADMAP.md`: research basis, dependency choices, historical goals. Current status is in [WORK_PLAN](WORK_PLAN.md).
-- `PIDFACTORY_NEXT_AGENT_AFTER_VISUAL_REVIEW.md`, `PIDFACTORY_VISUAL_REVIEW_20_IMAGES.md`, `PIDFACTORY_VISUAL_AUDIT_AND_NEXT_AGENT_PACK.zip`: historical review material; do not give to a blind reviewer.
+- `RESEARCH.md`, `LIBRARIES.md`, `ROADMAP.md`: research basis, dependency choices, product direction. Current status is in [WORK_PLAN](WORK_PLAN.md).
+- [Historical review records](../evidence/visual_repair_bundle/source_review/) and [archived review bundle](../archive/README.md): historical review material; do not give to a blind reviewer.
 - `pyproject.toml`: package, Python >=3.13,<3.14, runtime/development requirements, Ruff, strict mypy, pytest markers. `uv.lock`: reproducible resolved dependencies. `.python-version`, `.editorconfig`, `.gitignore`, `.env.example`: environment and hygiene. Metadata declares proprietary license.
 
 ## GitHub governance and automation
