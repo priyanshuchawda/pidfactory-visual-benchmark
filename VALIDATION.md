@@ -1,5 +1,9 @@
 # Validation and testing protocol — prove task integrity independently
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 **Goal:** One wrong reference answer or visually ambiguous line junction can invalidate a supposedly hard benchmark question. Do NOT only run `graph.validate()` and trust it. We need separate evidence that (i) structured graph is internally consistent, (ii) SVG represents that graph, (iii) final PNG communicates the same relationships legibly, (iv) graph-derived answer is correct for the question, and (v) question truly requires seeing the image.
 
 ## 1. Four mandatory validation layers
@@ -92,7 +96,7 @@
 
 ## 5. Acceptance gates and metrics
 
-These are **engineering targets** to pursue, not organizer-required thresholds or guarantees:
+These are **engineering targets** to pursue, not certified thresholds or guarantees:
 
 - P0: 100% of saved `accepted` tasks must have all supported *mandatory* validators `passed` (none `skipped` silently).
 - P0: all negative fixtures must fail with the intended code; at least one geometry-breaking fixture tested against final SVG.

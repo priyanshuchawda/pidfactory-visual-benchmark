@@ -1,5 +1,9 @@
 # CLI contract, cross-platform execution and verifiable acceptance tests
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 > Historical CLI design/acceptance contract; the CLI is now implemented. Use [current README](README.md), [evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md), current `pidfactory --help`, and [release matrix](docs/handoff/TEST_RELEASE.md) for current commands. Full tests are release gates, not routine per-edit commands; local VLM support is implemented but cloud providers remain unavailable.
 
 The **real** project built by the agent must expose `pidfactory` and `python -m pidfactory` entry points. This document is a contract for the coding agent; commands below will **not run from this handoff pack alone**.
@@ -89,7 +93,7 @@ Do **not** hash entire manifests naively if they include timestamps/path differe
 - A synthetic mock response giving correct answer and a mock response giving wrong answer, producing different scored states.
 - An actual `report/index.html` viewable by local browser and clear **MOCK DATA** banner.
 
-These numbers are project-defined demonstration minima, not hackathon-imposed quantities.
+These numbers are project-defined verification targets, not evidence of a completed run.
 
 ## 6. End-of-run agent report format
 

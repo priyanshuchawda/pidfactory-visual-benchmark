@@ -46,7 +46,7 @@ Analyze actual M19.1–M19.3 errors: tag localization, adjacent versus upstream 
 
 ## P1 M20 — release acceptance and scientific report
 
-Follow [TEST_RELEASE](TEST_RELEASE.md). On a clean checkout run full release tests once at candidate SHA, separate cross-platform smoke and deterministic replay, validate saved bytes, audit image answerability, run human/domain review, check rule traceability, license/security and reproducibility. Archive exact manifests, evaluation settings, logs and results with hashes. Run fixed, balanced model comparisons only after a validated freeze; no false leaderboard or certification claims. Publish HTML/JSON/CSV report, sample artifacts, reproducible commands, limitations, and an honest demo. Owner must approve license and publication. Organizer requirements/deadlines in historical ROADMAP are unverified current; check the official portal before submission.
+Follow [TEST_RELEASE](TEST_RELEASE.md). On a clean checkout run full release tests once at candidate SHA, separate cross-platform smoke and deterministic replay, validate saved bytes, audit image answerability, run human/domain review, check rule traceability, license/security and reproducibility. Archive exact manifests, evaluation settings, logs and results with hashes. Run fixed, balanced model comparisons only after a validated freeze; no false leaderboard or certification claims. Publish HTML/JSON/CSV report, sample artifacts, reproducible commands, limitations, and an honest demo. Owner must approve license and publication. Use the product roadmap for direction and the current maintainer-approved release criteria for delivery.
 
 ## P2 optional future work — not release blockers unless owner selects
 

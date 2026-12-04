@@ -1,5 +1,9 @@
 # Python stack, official documentation and dependency strategy
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 **Target runtime:** Python **3.13** (mature, mainstream ecosystem) on Windows PowerShell as the primary developer setup. Python 3.14 is the current feature release at research time but should not be the minimum if dependencies/Windows builds are less convenient. Official versions: https://www.python.org/doc/versions/ . Include a Python >=3.13,<3.15 project constraint if 3.14 works in CI, or restrict to 3.13 if incompatibility is observed.
 
 ## Required / preferred dependencies
@@ -39,7 +43,7 @@ Do not pin exact versions from memory. Query PyPI/current release notes, choose 
 - **Diffusion or generative-image APIs per drawing:** nondeterministic symbols/connectivity and per-image cost; could be an optional stress-test visual transformation only after oracle integrity is preserved.
 - **LLM to decide correctness of its own tasks:** creates circular evaluation and inconsistent answers. Use executable oracles and independent checks.
 - **OCR as proof of image correctness:** OCR may help local diagnostics but cannot certify graph connectivity and can introduce its own errors.
-- **Full CAD / GUI editor:** distracting scope for an evaluation hackathon; CLI + static report first.
+- **Full CAD / GUI editor:** outside the core evaluation scope; prioritize the CLI and static report.
 - **Graphviz-only orthogonal edge routing without port geometry tests:** its documented `splines=ortho` limitations can break required semantics: https://graphviz.org/docs/attrs/splines/
 
 ## Windows setup constraints

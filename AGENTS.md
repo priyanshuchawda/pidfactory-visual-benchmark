@@ -1,5 +1,7 @@
 # AGENTS.md — Repository-wide instructions for coding agents
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
 ## Identity and order of authority
 
 You are implementing a P&ID **visual benchmark generator**, not a physical process design tool. `PROMPT.md` is the mission; this file is the day-to-day operating policy. Read `RESEARCH.md`, `RULEBOOK.md`, `ARCHITECTURE.md`, `TASKS_AND_DATA.md`, `VALIDATION.md`, `EVALUATION.md`, `LIBRARIES.md`, `CLI_AND_ACCEPTANCE.md`, and `ROADMAP.md` before editing.
@@ -8,7 +10,7 @@ If specs conflict: user instructions > safety/credential protection > validity a
 
 ## Current handoff and platform contract
 
-Read [docs/handoff/README.md](docs/handoff/README.md) and [WORK_PLAN](docs/handoff/WORK_PLAN.md) first for current status. Baseline f66edd6; inspect current branch HEAD. The owner paused coding at M19.3. Do only the next authorized task. Current source and the handoff's current-state/test guidance take precedence over historical plans; preserve technical validity requirements.
+Read [docs/handoff/README.md](docs/handoff/README.md) and [WORK_PLAN](docs/handoff/WORK_PLAN.md) first for current status. Resolve the current branch HEAD and consult the current tracker before choosing work. Historical checkpoints are not the active branch state. Do only the next authorized task. Current source and the handoff's current-state/test guidance take precedence over historical plans; preserve technical validity requirements.
 
 - Protect historical evidence and existing Windows launchers. For Fedora, Arch, Linux, macOS or other hardware, add new platform-specific files, configs and reports, do not replace existing files or global defaults. Shared portability fixes require explicit justification, approval and regression evidence. See [platform policy](docs/handoff/PLATFORMS.md).
 - Keep runs, weights and credentials outside tracked source; use fresh output directories. Ignored historical runs are not guaranteed in a clone. Require exact hashes before replay; never substitute a regenerated dataset for a frozen one.

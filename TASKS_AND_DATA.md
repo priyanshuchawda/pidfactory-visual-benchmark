@@ -1,5 +1,9 @@
 # Question taxonomy, controlled variation, reference answers, and task schema
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 ## 1. Scientific target
 
 Test visual understanding of simplified, engineering-grounded P&IDs **as depicted**, not full plant design safety. A model should see the image and question alone; image evidence must determine the answer. Negative answers must be derivable from an unambiguous complete visual scope, not missing unknown design data.
@@ -55,7 +59,7 @@ Use strongly typed answers: Boolean, integer, one tag, unordered tag set, ordere
 
 ## 6. Proposed serialized task format
 
-Use one JSON object per JSONL line. A **minimal example** is in `examples/task.schema.example.json`. `image_ref`, `question`, `answer`, `solution` are consistent with Innodata's public dataset catalog; the other fields are our additions, not official required keys. Do not send oracle, answer, evidence, or graph metadata to the evaluated model.
+Use one JSON object per JSONL line. A **minimal example** is in `examples/task.schema.example.json`. `image_ref`, `question`, `answer`, `solution` are common visual question-answering fields; the remaining fields capture PIDFactory-specific provenance and validation contracts. Do not send oracle, answer, evidence, or graph metadata to the evaluated model.
 
 Recommended fields:
 

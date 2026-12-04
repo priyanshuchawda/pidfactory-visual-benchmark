@@ -20,7 +20,7 @@
 
 - **Date:** 2026-11-23
 - **Status:** Accepted
-- **Context:** The source specs were written for a hackathon, but the user clarified this is a company project.
+- **Context:** The initial specifications emphasized a bounded prototype; the project adopts a durable product and research engineering baseline.
 - **Decision:** Preserve the specs' P0/P1 technical gates because they protect validity and reproducibility. Raise engineering baseline with lockfile, CI, static checks, typed boundaries, security scanning, negative tests, documented evidence, and honest scope. Do not claim industrial certification or model results that were not actually produced.
 - **Consequence:** Extra polish is acceptable only after the offline factory, validators, negative fixtures, and paired tests are green.
 

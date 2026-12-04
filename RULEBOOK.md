@@ -1,5 +1,9 @@
 # P&ID rule catalogue for synthetic visual evaluation — source-traceable, scoped
 
+[Documentation home](docs/README.md) · [Product vision](docs/VISION.md)
+
+> This document defines design and acceptance contracts, including proposed capabilities. For demonstrated behavior, use the current source and [research evidence](docs/RESULTS.md); do not interpret every specification as implemented.
+
 This file lists **candidate checks**, not a verbatim reproduction of ISO/ISA standards and NOT a certification standard. A rule marked `M` is mandatory **for this factory's declared v1 scope**, not universally mandated by industry. `C` is conditional on a selected pattern/convention, `E` requires external engineering/design-basis evidence, `B` is a benchmark-specific constraint. Every implemented rule must log a structured `rule_id`, scope, provenance, version, pass/fail/skip and reason. Read `RESEARCH.md` for source URLs.
 
 **Source short names:** `ISO-10628`=ISO 10628-1/-2; `ISA-5.1`=ANSI/ISA-5.1:2024; `ISO-15519`=ISO 15519-1/-2; `DEXPI`=DEXPI Specification 2.0.1; `OWNER`=published SA Water TS112 and Water Corporation DS81 (illustrative owner-specific practice, NOT global law); `DESIGN`=external process/pressure/safety engineering; `FACTORY`=our own reproducible benchmark acceptance policy.
@@ -190,7 +194,7 @@ This file lists **candidate checks**, not a verbatim reproduction of ISO/ISA sta
 | VIS-18 | No title block, text or filename leaks the reference answer | B |
 | VIS-19 | At least one human-reviewed sample per pattern/visual profile before calling it verified | B |
 
-## K. Question, answer, and benchmark requirements (Innodata official event; FACTORY)
+## K. Question, answer, and benchmark integrity (FACTORY)
 
 | ID | Candidate check | Level |
 |---|---|---|
@@ -225,7 +229,7 @@ This file lists **candidate checks**, not a verbatim reproduction of ISO/ISA sta
 | CTRL-03 | ISA-5.1/ISO-15519 conceptual distinction | direct signal edge must not make physical reachability true | edge-type filtered oracle |
 | INST-02 | ISA-5.1 / chosen tag profile | conflicting function/loop tags rejected | tag-validation error |
 | VIS-12 | our benchmark requirement | rerender same graph, test invariance of reference answers | pair manifest and answer hashes |
-| QA-10 | hackathon validity requirement | deliberate broken SVG connection must cause rejection | validation failure report |
+| QA-10 | saved-artifact validity requirement | deliberate broken SVG connection must cause rejection | validation failure report |
 | SAFE-05 | engineering/design scope (IEC 61511) | safety claim question rejected as unsupported | `unsupported_external_evidence` |
 
 ## Explicit NOT universal or not checkable from drawing alone
