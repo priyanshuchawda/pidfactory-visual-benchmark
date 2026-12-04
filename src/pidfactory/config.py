@@ -25,9 +25,16 @@ EXPANDED_GRAMMAR_VERSION = "expanded_v2"
 DIAGNOSTIC_GRAMMAR_VERSION = "diagnostic_v3"
 INDUSTRIAL_GRAMMAR_VERSION = "industrial_dense_v1"
 INDUSTRIAL_GRAMMAR_VERSION_V2 = "industrial_dense_v2"
+INDUSTRIAL_GRAMMAR_VERSION_V3 = "industrial_dense_v3"
 INDUSTRIAL_GRAMMAR_VERSIONS = {
     INDUSTRIAL_GRAMMAR_VERSION,
     INDUSTRIAL_GRAMMAR_VERSION_V2,
+    INDUSTRIAL_GRAMMAR_VERSION_V3,
+}
+INDUSTRIAL_PATTERN_BY_VERSION = {
+    INDUSTRIAL_GRAMMAR_VERSION: PatternId.INDUSTRIAL_DENSE,
+    INDUSTRIAL_GRAMMAR_VERSION_V2: PatternId.INDUSTRIAL_DENSE_V2,
+    INDUSTRIAL_GRAMMAR_VERSION_V3: PatternId.INDUSTRIAL_DENSE_V3,
 }
 
 
@@ -41,7 +48,12 @@ class GeneratorConfig(BaseModel):
     count: int = Field(default=10, ge=1, le=1000)
     max_attempts: int = Field(default=200, ge=1, le=10_000)
     grammar_profile: Literal[
-        "legacy_v1", "expanded_v2", "diagnostic_v3", "industrial_dense_v1", "industrial_dense_v2"
+        "legacy_v1",
+        "expanded_v2",
+        "diagnostic_v3",
+        "industrial_dense_v1",
+        "industrial_dense_v2",
+        "industrial_dense_v3",
     ] = "legacy_v1"
     patterns: tuple[PatternId, ...] = LEGACY_PATTERNS
     families: tuple[QuestionFamily, ...] = tuple(QuestionFamily)
@@ -50,7 +62,7 @@ class GeneratorConfig(BaseModel):
     svg_width: int = Field(default=1200, ge=600, le=4096)
     svg_height: int = Field(default=750, ge=400, le=4096)
     font_size: int = Field(default=14, ge=12, le=24)
-    image_profile: Literal["benchmark_clean", "audit_preview"] = "benchmark_clean"
+    image_profile: Literal["benchmark_clean", "audit_preview", "industrial_cad"] = "benchmark_clean"
     debug_overlays: bool = False
     rewrite_steps_min: int = Field(default=1, ge=0, le=8)
     rewrite_steps_max: int = Field(default=3, ge=0, le=8)
@@ -139,11 +151,7 @@ class GeneratorConfig(BaseModel):
             ):
                 object.__setattr__(self, "target_capabilities", PRIORITY_CAPABILITIES)
         if self.grammar_profile in INDUSTRIAL_GRAMMAR_VERSIONS:
-            industrial_pattern = (
-                PatternId.INDUSTRIAL_DENSE
-                if self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION
-                else PatternId.INDUSTRIAL_DENSE_V2
-            )
+            industrial_pattern = INDUSTRIAL_PATTERN_BY_VERSION[self.grammar_profile]
             if self.patterns == LEGACY_PATTERNS and not (
                 self.patterns_explicit or "patterns" in self.model_fields_set
             ):
@@ -170,7 +178,7 @@ class GeneratorConfig(BaseModel):
                     )
             if self.target_capabilities or self.target_programs or self.target_path_lengths:
                 raise ValueError(
-                    "industrial_dense_v1 does not yet support diagnostic target quotas"
+                    f"{self.grammar_profile} does not yet support diagnostic target quotas"
                 )
         if self.grammar_profile == DIAGNOSTIC_GRAMMAR_VERSION:
             if self.target_programs and not self.target_capabilities:
@@ -224,11 +232,7 @@ class GeneratorConfig(BaseModel):
                     "diagnostic rewrite operators require grammar_profile='diagnostic_v3'"
                 )
         elif self.grammar_profile in INDUSTRIAL_GRAMMAR_VERSIONS:
-            expected_pattern = (
-                PatternId.INDUSTRIAL_DENSE
-                if self.grammar_profile == INDUSTRIAL_GRAMMAR_VERSION
-                else PatternId.INDUSTRIAL_DENSE_V2
-            )
+            expected_pattern = INDUSTRIAL_PATTERN_BY_VERSION[self.grammar_profile]
             if self.patterns != (expected_pattern,):
                 raise ValueError(
                     f"{self.grammar_profile} currently supports only {expected_pattern.value} pattern"

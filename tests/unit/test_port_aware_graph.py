@@ -6,7 +6,7 @@ from pidfactory.diversity import topology_classes
 from pidfactory.domain.grammar import compose_graph_detailed
 from pidfactory.domain.graph import reachable
 from pidfactory.domain.port_graph import find_port_process_path, port_process_reachable
-from pidfactory.domain.regions import heat_exchange_region
+from pidfactory.domain.regions import heat_exchange_region, parallel_pump_region
 from pidfactory.domain.schema import (
     Component,
     ComponentType,
@@ -193,6 +193,45 @@ def test_industrial_dense_v1_remains_frozen_and_v2_varies_modules() -> None:
         )
         assert graph.metadata["parallel_pump_train_count"] == 2
     assert len(variants) > 1
+    assert all("randomized control targets" in item[1] for item in variants)
+
+    v3_variants: set[str] = set()
+    for attempt in range(24):
+        graph = compose_graph_detailed(
+            PatternId.INDUSTRIAL_DENSE_V3,
+            seed=620,
+            attempt_index=attempt,
+            rewrite_steps=0,
+            grammar_profile="industrial_dense_v3",
+        ).graph
+        variant = graph.metadata["topology_variation"]
+        assert isinstance(variant, str)
+        v3_variants.add(variant)
+        v2_graph = compose_graph_detailed(
+            PatternId.INDUSTRIAL_DENSE_V2,
+            seed=620,
+            attempt_index=attempt,
+            rewrite_steps=0,
+            grammar_profile="industrial_dense_v2",
+        ).graph
+        assert graph.id == v2_graph.id
+    assert any("suction-side pump isolation" in item for item in v3_variants)
+    assert any("discharge-side pump isolation" in item for item in v3_variants)
+
+
+def test_pump_region_supports_distinct_suction_and_discharge_isolation_topologies() -> None:
+    suction = parallel_pump_region(810, valve_position="suction")
+    discharge = parallel_pump_region(810, valve_position="discharge")
+
+    suction_first = next(edge for edge in suction.connections if edge.id == "L-810-P1-A")
+    discharge_first = next(edge for edge in discharge.connections if edge.id == "L-810-P1-A")
+    assert suction_first.target.id == "XV821.in"
+    assert discharge_first.target.id == "P811.in"
+
+    suction_chain = next(edge for edge in suction.connections if edge.id == "L-810-P1-B")
+    discharge_chain = next(edge for edge in discharge.connections if edge.id == "L-810-P1-B")
+    assert (suction_chain.source.id, suction_chain.target.id) == ("XV821.out", "P811.in")
+    assert (discharge_chain.source.id, discharge_chain.target.id) == ("P811.out", "XV821.in")
 
 
 def test_port_aware_topology_classes_preserve_internal_circuit_transitions() -> None:

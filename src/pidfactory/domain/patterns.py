@@ -12,7 +12,11 @@ from collections.abc import Callable
 from itertools import pairwise
 from typing import Literal
 
-from pidfactory.domain.regions import build_industrial_dense_v1, build_industrial_dense_v2
+from pidfactory.domain.regions import (
+    build_industrial_dense_v1,
+    build_industrial_dense_v2,
+    build_industrial_dense_v3,
+)
 from pidfactory.domain.schema import (
     Component,
     ComponentType,
@@ -1175,6 +1179,7 @@ BUILDERS: dict[PatternId, Builder] = {
     PatternId.DENSE_PROCESS_SHEET: build_dense_process_sheet,
     PatternId.INDUSTRIAL_DENSE: build_industrial_dense_v1,
     PatternId.INDUSTRIAL_DENSE_V2: build_industrial_dense_v2,
+    PatternId.INDUSTRIAL_DENSE_V3: build_industrial_dense_v3,
     PatternId.EXCHANGER_BYPASS: build_exchanger_bypass,
     PatternId.CROSSING: build_crossing,
     PatternId.MULTI_STAGE: build_multi_stage,

@@ -110,7 +110,9 @@ def generate(
     out: Path = typer.Option(Path("runs/sample"), "--out"),
     max_attempts: int | None = typer.Option(None, "--max-attempts", min=1),
     image_profile: str = typer.Option(
-        None, "--image-profile", help="benchmark_clean or audit_preview"
+        None,
+        "--image-profile",
+        help="benchmark_clean, audit_preview, or industrial_cad",
     ),
     debug_overlays: bool | None = typer.Option(None, "--debug-overlays/--no-debug-overlays"),
     rewrite_steps_min: int | None = typer.Option(None, "--rewrite-steps-min", min=0),

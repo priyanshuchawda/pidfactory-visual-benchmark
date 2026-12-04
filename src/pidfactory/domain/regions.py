@@ -355,10 +355,14 @@ def heat_exchange_region(base: int, *, bypass_mode: str = "valved") -> RegionMod
     )
 
 
-def parallel_pump_region(base: int, *, pump_count: int = 2) -> RegionModule:
-    """Shared suction/discharge headers with two or three pump trains."""
+def parallel_pump_region(
+    base: int, *, pump_count: int = 2, valve_position: str = "discharge"
+) -> RegionModule:
+    """Shared suction/discharge headers with configurable train isolation."""
     if pump_count not in {2, 3}:
         raise ValueError("parallel pump module currently supports two or three trains")
+    if valve_position not in {"suction", "discharge"}:
+        raise ValueError("valve_position must be 'suction' or 'discharge'")
     process = PortMedium.PROCESS
     suction_id, discharge_id = f"J{base}-PS", f"J{base}-PD"
     pumps: list[Component] = []
@@ -399,7 +403,7 @@ def parallel_pump_region(base: int, *, pump_count: int = 2) -> RegionModule:
                     valve_id, "out", PortRole.PROCESS_OUT, process, "right", circuit_id="process"
                 ),
             ),
-            role="pump discharge isolation valve",
+            role=f"pump {valve_position} isolation valve",
             transitions=(
                 InternalTransition(
                     id=f"T-{base}-XV{index}",
@@ -412,33 +416,40 @@ def parallel_pump_region(base: int, *, pump_count: int = 2) -> RegionModule:
         )
         pumps.append(pump)
         valves.append(valve)
+        first_id, second_id = (
+            (pump_id, valve_id) if valve_position == "discharge" else (valve_id, pump_id)
+        )
         connections.extend(
             (
                 Connection(
                     id=f"L-{base}-P{index}-A",
                     kind=EdgeKind.PROCESS_PIPE,
                     source=Endpoint(kind="junction", id=suction_id),
-                    target=_endpoint(f"{pump_id}.in"),
+                    target=_endpoint(f"{first_id}.in"),
                     service="parallel pump suction",
                 ),
                 _edge(
                     f"L-{base}-P{index}-B",
                     EdgeKind.PROCESS_PIPE,
-                    f"{pump_id}.out",
-                    f"{valve_id}.in",
+                    f"{first_id}.out",
+                    f"{second_id}.in",
                     service="parallel pump discharge",
                 ),
                 Connection(
                     id=f"L-{base}-P{index}-C",
                     kind=EdgeKind.PROCESS_PIPE,
-                    source=_endpoint(f"{valve_id}.out"),
+                    source=_endpoint(f"{second_id}.out"),
                     target=Endpoint(kind="junction", id=discharge_id),
                     service="parallel pump discharge",
                 ),
             )
         )
-        hints[pump_id] = (1655, y)
-        hints[valve_id] = (1785, y)
+        if valve_position == "discharge":
+            hints[pump_id] = (1655, y)
+            hints[valve_id] = (1785, y)
+        else:
+            hints[valve_id] = (1580, y)
+            hints[pump_id] = (1725, y)
     return RegionModule(
         name="parallel_pumps",
         components=tuple([*pumps, *valves]),
@@ -537,6 +548,7 @@ def _build_industrial_dense(
     rng: random.Random,
     *,
     pump_count: int,
+    pump_valve_position: str,
     bypass_mode: str,
     profile: str,
     pattern_id: PatternId,
@@ -550,7 +562,9 @@ def _build_industrial_dense(
     """
     separation = separation_column_region(base)
     heat = heat_exchange_region(base + 20, bypass_mode=bypass_mode)
-    pumps = parallel_pump_region(base + 40, pump_count=pump_count)
+    pumps = parallel_pump_region(
+        base + 40, pump_count=pump_count, valve_position=pump_valve_position
+    )
     components = [*separation.components, *heat.components, *pumps.components]
     junctions = [*separation.junctions, *heat.junctions, *pumps.junctions]
     connections = [*separation.connections, *heat.connections, *pumps.connections]
@@ -1007,7 +1021,7 @@ def _build_industrial_dense(
             "parallel_pump_train_count": pump_count,
             "topology_variation": (
                 f"{pump_count} parallel pump trains; {bypass_mode} exchanger bypass; "
-                "randomized control targets"
+                f"{pump_valve_position}-side pump isolation; randomized control targets"
             ),
         },
     ).with_computed_occupancy()
@@ -1019,6 +1033,7 @@ def build_industrial_dense_v1(base: int, rng: random.Random) -> DiagramGraph:
         base,
         rng,
         pump_count=2,
+        pump_valve_position="discharge",
         bypass_mode="valved",
         profile="industrial_dense_v1",
         pattern_id=PatternId.INDUSTRIAL_DENSE,
@@ -1040,11 +1055,39 @@ def build_industrial_dense_v2(base: int, rng: random.Random) -> DiagramGraph:
     # validated two-train frontier until a three-train layout passes.
     pump_count = 2
     bypass_mode = rng.choice(("valved", "open"))
+    graph = _build_industrial_dense(
+        base,
+        rng,
+        pump_count=pump_count,
+        pump_valve_position="discharge",
+        bypass_mode=bypass_mode,
+        profile="industrial_dense_v2",
+        pattern_id=PatternId.INDUSTRIAL_DENSE_V2,
+    )
+    return graph.model_copy(
+        update={
+            "metadata": {
+                **graph.metadata,
+                "topology_variation": (
+                    f"{pump_count} parallel pump trains; {bypass_mode} exchanger bypass; "
+                    "randomized control targets"
+                ),
+            }
+        }
+    )
+
+
+def build_industrial_dense_v3(base: int, rng: random.Random) -> DiagramGraph:
+    """Versioned structural variation with suction/discharge isolation choice."""
+    pump_count = 2
+    bypass_mode = rng.choice(("valved", "open"))
+    pump_valve_position = rng.choice(("suction", "discharge"))
     return _build_industrial_dense(
         base,
         rng,
         pump_count=pump_count,
+        pump_valve_position=pump_valve_position,
         bypass_mode=bypass_mode,
-        profile="industrial_dense_v2",
-        pattern_id=PatternId.INDUSTRIAL_DENSE_V2,
+        profile="industrial_dense_v3",
+        pattern_id=PatternId.INDUSTRIAL_DENSE_V3,
     )
