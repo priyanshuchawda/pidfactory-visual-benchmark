@@ -10,9 +10,9 @@ This guide separates generated data, automated verification, genuine model infer
 | --- | --- | --- |
 | [Foundational development](evidence/research_v4_common_development_20261203/README.md) | 96 accepted tasks from 244 attempts; 45 typed topology classes; 5 layout variants | Saved-artifact validation passed; limited shortcut screen; not a fully independently reviewed benchmark |
 | [Primary 64](evidence/final_evaluation_v1/README.md) | 64 unique image-question requests, 8 capability groups | Frozen pilot workload derived from the foundational set |
-| [Advanced diagnostic candidate](evidence/advanced_diagnostic_v1/README.md) | 63 requests, 16 matched direction pairs; graph-backed splits have zero typed-topology overlap | Prepared research package; masked cases and the large shared witness are development-only; no new inference |
-| [Industrial capability gallery](evidence/industrial_capability_v2_gallery/README.md) | Current v2 run: 3 accepted from 4 attempts, 23 components each, 2 typed topology classes | Structural generation demonstration, not new model measurements |
-| [CAD appearance controls](evidence/final_evaluation_v1/cad_style_controls_frozen/README.md) | 11 matched pairs | Same underlying graph/question across appearance conditions; no new model measurements |
+| [Advanced diagnostic candidate](evidence/advanced_diagnostic_v1/README.md) | 63 requests, 16 matched direction pairs; graph-backed splits have zero typed-topology overlap | Construction-only study; masked cases and the large shared witness are development-only |
+| [Industrial capability gallery](evidence/industrial_capability_v2_gallery/README.md) | Archived v2 run: 3 accepted from 4 attempts, 23 components each, 2 typed topology classes | Structural generation study, not an inference experiment |
+| [CAD appearance controls](evidence/final_evaluation_v1/cad_style_controls_frozen/README.md) | 11 matched pairs | Matched graph/question across appearance conditions; construction-only study |
 
 ## Frozen primary model experiment
 
@@ -34,7 +34,7 @@ The [evaluation run log](evidence/FINAL_EVALUATION_RUN_LOG.md) records request h
 - [Automated verification history](VALIDATION_EVIDENCE.md): recorded tests and CLI checks, tied to their original checkpoints.
 - [SVG reconstruction audit](evidence/research_v4_svg_reconstruction_audit_v1/README.md): exact typed-relationship reconstruction on 61/96 SVGs; not independent PNG interpretation or answer verification.
 - [Compact-arrow probe](evidence/svg_compact_arrow_repair_probe_v1/README.md): 10/11 previously incomplete cases reconstruct exactly from freshly rendered SVGs after repair.
-- [Blind review package](evidence/human_review_common_development_v1/README.md): 101 answer-free items prepared; independent responses have not been collected.
+- [Blind review package](evidence/human_review_common_development_v1/README.md): 101 answer-free items; the archive contains review inputs rather than reviewer responses.
 - [Evidence browser](RESEARCH_STUDIO.md): local inspection interface containing owner-side answers, not a model-facing export.
 
 ## Interpretation

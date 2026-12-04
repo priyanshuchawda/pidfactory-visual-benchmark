@@ -57,4 +57,4 @@ Inspect before editing: git status --short --branch, git log -5 --oneline, git d
 - Windows workflow preserved? What was actually tested?
 ```
 
-At next session, read AGENTS, README, handoff index, work plan and actual changed files; do not rely solely on conversation memory. See [existing multi-agent process](../14-AGENT-SESSION-HANDOFF.md).
+At next session, read AGENTS, README, handoff index, work plan and actual changed files; do not rely solely on conversation memory. See the [contribution guide](../../CONTRIBUTING.md) for the active workflow.

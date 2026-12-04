@@ -1,6 +1,6 @@
 # Repository and implementation map
 
-This map describes the tree at f66edd6. Use git and the source itself to verify changes since then. Do not create duplicate implementations under new names to avoid learning existing abstractions. OS-specific additions are the exception: isolate them without replacing existing launchers.
+The source tree is the authoritative implementation. Use this map to locate the relevant modules and artifact contracts.
 
 ## Data flow and invariants
 
@@ -34,9 +34,8 @@ Semantic graph is coordinate-independent. Process pipes, measurement association
 ## Root documents
 
 - `README.md`: public-facing project overview, install, CLI, evaluation and status.
-- `AGENTS.md`: canonical coding-agent policy; `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `rules/rules/engineering.mdc` are agent-specific pointers. `AI_PROMPT.md` is a reusable starter. The former secondary policy is retained in the [historical archive](../archive/README.md), not as a competing policy.
+- `AGENTS.md`: canonical coding-agent policy; `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and `rules/rules/engineering.mdc` are agent-specific pointers. The former secondary policy is retained in the [historical archive](../archive/README.md), not as a competing policy.
 - `CONTRIBUTING.md`: human/agent branch, review, testing, platform and evidence rules.
-- `PROMPT.md`: engineering mission and implementation specification; `REVIEW_PROMPT.md`: adversarial review.
 - `ARCHITECTURE.md`, `TASKS_AND_DATA.md`, `RULEBOOK.md`, `VALIDATION.md`, `EVALUATION.md`, `CLI_AND_ACCEPTANCE.md`: technical specifications and acceptance requirements.
 - `RESEARCH.md`, `LIBRARIES.md`, `ROADMAP.md`: research basis, dependency choices, product direction. Current status is in [WORK_PLAN](WORK_PLAN.md).
 - [Historical review records](../evidence/visual_repair_bundle/source_review/) and [archived review bundle](../archive/README.md): historical review material; do not give to a blind reviewer.
@@ -63,9 +62,9 @@ A feature branch push does not itself guarantee CI execution. Do not claim branc
 
 ## Documentation and evidence directory
 
-`docs/01-ISSUE-TO-MERGE.md` through `14-AGENT-SESSION-HANDOFF.md` are general engineering practice, code, architecture, testing, security, automation, CI/releases, operations, delivery, decisions, anti-patterns, sources, contracts and session handoff. `docs/ADR.template.md`, `PROJECT_BRIEF.template.md`, `TASK_PLAN.template.md` are templates.
+Superseded general engineering playbooks and prompts are available in the [historical archive](../archive/README.md). `docs/ADR.template.md`, `PROJECT_BRIEF.template.md`, `TASK_PLAN.template.md` are templates.
 
-Project-specific: [DECISIONS](../DECISIONS.md), [EXECUTION_PLAN](../EXECUTION_PLAN.md), [LIBRARY_NOTICES](../LIBRARY_NOTICES.md), [ENGINEERING_REFERENCE](../ENGINEERING_REFERENCE.md), [RULE_TRACEABILITY](../RULE_TRACEABILITY.json), [TESTING_STRATEGY](../TESTING_STRATEGY.md), [VALIDATION_EVIDENCE](../VALIDATION_EVIDENCE.md), [GRAMMAR_EXPANSION](../GRAMMAR_EXPANSION.md), [LOCAL_VLM_EVALUATION](../LOCAL_VLM_EVALUATION.md), [MODEL_COMPARISON_M19_2](../MODEL_COMPARISON_M19_2.md), [VULKAN_STABILITY_M19_2_1](../VULKAN_STABILITY_M19_2_1.md), [VISUAL_REASONING_ANALYSIS](../VISUAL_REASONING_ANALYSIS.md). `docs/evidence/` holds selected historical images, hash records, review bundles and frozen manifests; do not overwrite them.
+Project-specific: [DECISIONS](../DECISIONS.md), [LIBRARY_NOTICES](../LIBRARY_NOTICES.md), [ENGINEERING_REFERENCE](../ENGINEERING_REFERENCE.md), [RULE_TRACEABILITY](../RULE_TRACEABILITY.json), [TESTING_STRATEGY](../TESTING_STRATEGY.md), [VALIDATION_EVIDENCE](../VALIDATION_EVIDENCE.md), [GRAMMAR_EXPANSION](../GRAMMAR_EXPANSION.md), [LOCAL_VLM_EVALUATION](../LOCAL_VLM_EVALUATION.md), [MODEL_COMPARISON_M19_2](../MODEL_COMPARISON_M19_2.md), [VULKAN_STABILITY_M19_2_1](../VULKAN_STABILITY_M19_2_1.md), [VISUAL_REASONING_ANALYSIS](../VISUAL_REASONING_ANALYSIS.md). `docs/evidence/` holds selected historical images, hash records, review bundles and frozen manifests; do not overwrite them.
 
 ## Saved run contract (generated, normally ignored)
 
