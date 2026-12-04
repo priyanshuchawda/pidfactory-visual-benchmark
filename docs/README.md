@@ -43,7 +43,7 @@ The documentation is organized by purpose. Read the overview and the guides rele
 - [Architecture decisions](DECISIONS.md), [dependency notices](LIBRARY_NOTICES.md), [dependency strategy](../LIBRARIES.md)
 - [Engineering playbook](#engineering-playbook) and [templates](#templates)
 
-The [implementation tracker](handoff/FINAL_IMPLEMENTATION_TRACKER.md) and [work plan](handoff/WORK_PLAN.md) are internal engineering records, not the product narrative. Historical prompts and visual review records remain at their existing paths to avoid breaking references.
+The [implementation tracker](handoff/FINAL_IMPLEMENTATION_TRACKER.md) and [work plan](handoff/WORK_PLAN.md) are internal engineering records, not the product narrative. Historical policies and review bundles are indexed in the [archive](archive/README.md); the original visual review and continuation records are preserved in the [evidence archive](evidence/visual_repair_bundle/source_review/).
 
 ### Engineering playbook
 
