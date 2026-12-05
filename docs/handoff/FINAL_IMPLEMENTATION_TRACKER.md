@@ -430,3 +430,60 @@ examples, not new model evaluations.
   `false_junction`; seed 624 failed for `unrelated_edge_contact`. This is a
   small exploratory probe, not a general yield estimate.
 
+## Reduced parallel-lane coupling (local working tree)
+
+- [x] Added `industrial_region_network_v4`, which allocates process branches
+  independently from instrument-chain count. Multiple instrument chains can
+  occupy one longer process train, and regional stages can be serial transfers
+  rather than requiring another complete fan-out/fan-in lane.
+- [x] Preserved the exact component budgets while generating 16 saved PNG/SVG
+  examples at 25, 50, 100 and 150 semantic components in
+  `docs/evidence/industrial_region_network_gallery_v10/`. The answer-free
+  package contains 16 requests; answers remain in the private mapping.
+- [x] All accepted artifacts passed graph, oracle, geometry, image, raster and
+  visual-quality gates. Saved PNG/SVG hashes match the manifest. The fixed
+  gallery used 17 attempts, accepted 16 (94.12%), and took 125.29 seconds;
+  one candidate was rejected for `wrong_attachment_or_port_side`.
+- [x] Added regression coverage that higher instrument density does not force
+  one process lane per chain. The focused suite reported 21 passed; Ruff and
+  mypy passed for the changed implementation files.
+- [ ] This reduces repeated lanes but does not yet produce reference-level
+  industrial composition. The generated images still use a staged serpentine
+  skeleton with long serial equipment trains. The four architecture labels
+  still have only four process-only topology classes per scale in this gallery.
+  Multi-source/multi-product process graphs, explicit functional module
+  composition, and more varied region layout remain open; component count and
+  route count must not be presented as a substitute for those properties.
+
+## PID2Graph-seeded redraw bridge (local working tree)
+
+- [x] Added `pidfactory.domain.pid2graph_seed` to read PID2Graph GraphML
+  annotation graphs, validate bounding boxes, retain source hashes, and record
+  the undirected annotation semantics. Connector and arrow chains are
+  contracted, crossings are barriers, and edge class is assigned by majority
+  along each contracted path. No process direction is inferred.
+- [x] Added an original SVG redraw path that keeps the seed's object positions
+  with deterministic small jitter, routes from seed connector waypoints, draws
+  supported classes using PIDFactory glyphs, and assigns neutral tags. The
+  answer-free count request is separated from the private key and graph.
+- [x] Generated three full-resolution PNG/SVG redraws, per-image requests,
+  keys, provenance and a contact sheet under
+  `docs/evidence/pid2graph_seed_redraw_v1/`. The sources contain 437/433,
+  320/308 and 280/279 annotation nodes/edges. The collapsed redraws contain
+  102/52, 41/15 and 73/46 physical objects/links, plus 35, 59 and 15 arrow
+  markers. Questions are visible-symbol counts; no model inference was run.
+- [x] Added source attribution and CC BY-SA 4.0 terms for this evidence folder.
+  This folder's licensing does not alter the repository's root license.
+- [x] Focused tests: 6 passed. Ruff and mypy passed for the new module and
+  script. This bridge is separate from the legacy process `DiagramGraph` and
+  its port-aware route oracle.
+- [x] Replayed all three diagrams from the checked-in GraphML seeds into
+  `/tmp`; each PNG and SVG SHA-256 exactly matched the archived output.
+- [ ] The redraw is an initial seed-based path, not yet synthesis of new
+  process semantics. PID2Graph does not supply port roles, independent circuit
+  transitions, or directed flow. Most routes follow seed connector geometry;
+  direct object links use a simple Manhattan bend. The redraw has no recovered
+  source text, full line-type model, or independent pixel-to-graph verification.
+  It is not yet an integrated process `DiagramGraph` and must not be used to
+  claim route-reasoning coverage or general P&ID generation.
+

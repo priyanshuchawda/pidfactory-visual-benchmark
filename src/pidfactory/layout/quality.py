@@ -808,7 +808,7 @@ def audit_svg_geometry(
             )
             continue
         port = ports[0]
-        expected_side = "right" if component.type is ComponentType.INLET else "left"
+        expected_side = port.side
         expected_anchor = geometry.component_boxes[component.id].port_point(
             port.side, offset=port.offset, orientation=component.orientation
         )

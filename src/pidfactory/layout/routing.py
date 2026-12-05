@@ -159,6 +159,22 @@ def _orthogonal_between(
     return _dedupe([start, Point(middle_x, start.y), Point(middle_x, end.y), end])
 
 
+def _procedural_train_route(start: Point, end: Point, kind: EdgeKind) -> tuple[Point, ...]:
+    """Route the authored lanes and headers without the general candidate search.
+
+    The industrial-scale grammar constrains process edges to aligned train or
+    header segments and places instrument edges in reserved row corridors.
+    This fast path is intentionally private to that grammar. Saved-artifact
+    validation still checks all resulting contacts and labels.
+    """
+    if abs(start.x - end.x) < 1e-6 or abs(start.y - end.y) < 1e-6:
+        return _dedupe([start, end])
+    if kind is EdgeKind.CONTROL_SIGNAL:
+        return _dedupe([start, Point(end.x, start.y), end])
+    middle_x = (start.x + end.x) / 2.0
+    return _dedupe([start, Point(middle_x, start.y), Point(middle_x, end.y), end])
+
+
 def _segments(points: tuple[Point, ...], edge_id: str, kind: EdgeKind) -> tuple[Segment, ...]:
     return tuple(
         Segment(edge_id=edge_id, kind=kind, start=first, end=second)
@@ -838,6 +854,28 @@ def build_geometry(
             start, _outward(graph, connection.source), boxes, canvas, pair_distance
         )
         end_anchor = _anchor(end, _outward(graph, connection.target), boxes, canvas, pair_distance)
+        layout_engine = graph.metadata.get("layout_engine")
+        if layout_engine in {
+            "procedural_train_header_v1",
+            "industrial_region_network_v1",
+            "industrial_region_network_v2",
+            "industrial_region_network_v3",
+            "industrial_region_network_v4",
+        }:
+            custom = waypoints.get(connection.id)
+            if custom and layout_engine in {
+                "industrial_region_network_v1",
+                "industrial_region_network_v2",
+                "industrial_region_network_v3",
+                "industrial_region_network_v4",
+            }:
+                core = _waypoint_candidate(start_anchor, end_anchor, custom, connection.kind)
+                points = _with_stubs(core, start, end, start_anchor, end_anchor)
+            else:
+                points = _procedural_train_route(start, end, connection.kind)
+            routes[connection.id] = points
+            segments.extend(_segments(points, connection.id, connection.kind))
+            continue
         committed = tuple(segments)
         candidates: list[tuple[Point, ...]] = []
         forbid_proper_intersections = graph.metadata.get("layout_engine") == (
