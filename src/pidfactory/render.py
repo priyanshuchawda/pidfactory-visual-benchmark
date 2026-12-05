@@ -118,7 +118,11 @@ def _add_arrow(
     drawing.add(drawing.polygon(points, fill="#111827", **{"data-role": "arrow"}))
 
 
-def _terminal_attachment(component_type: ComponentType, box: Rect) -> tuple[Point, float, str]:
+def _terminal_attachment(
+    component_type: ComponentType,
+    box: Rect,
+    side: str | None = None,
+) -> tuple[Point, float, str]:
     """Return the visible bar that a terminal's process line must touch.
 
     A double bar is an off-page process boundary. The *outer* bar is the public
@@ -127,15 +131,15 @@ def _terminal_attachment(component_type: ComponentType, box: Rect) -> tuple[Poin
     inside the symbol. This keeps the visible stroke and the logical port
     anchor identical instead of relying on an invisible box boundary.
     """
-    if component_type is ComponentType.INLET:
+    if side is None:
+        side = "right" if component_type is ComponentType.INLET else "left"
+    if side == "right":
         outer_x = box.x + box.width
         inner_x = outer_x - 6.0
-        side = "right"
-    elif component_type is ComponentType.OUTLET:
+    elif side == "left":
         outer_x = box.x
         inner_x = outer_x + 6.0
-        side = "left"
-    else:  # pragma: no cover - guarded by callers
+    else:  # pragma: no cover - guarded by schema validation
         raise RenderError("unknown_terminal_type", f"Not a terminal: {component_type}")
     return Point(outer_x, box.center.y), inner_x, side
 
@@ -147,6 +151,7 @@ def _component_symbol(
     component_id: str,
     *,
     orientation: int = 0,
+    terminal_side: str | None = None,
     profile: RenderProfile = "benchmark_clean",
 ) -> None:
     """Draw an original simplified glyph with no text inside its interior."""
@@ -171,7 +176,7 @@ def _component_symbol(
     if orientation:
         glyph_attrs["transform"] = f"rotate({orientation},{cx:g},{cy:g})"
     if component_type in {ComponentType.INLET, ComponentType.OUTLET}:
-        anchor, _inner_x, side = _terminal_attachment(component_type, box)
+        anchor, _inner_x, side = _terminal_attachment(component_type, box, terminal_side)
         glyph_attrs["data-terminal-anchor"] = f"{anchor.x:g},{anchor.y:g}"
         glyph_attrs["data-terminal-side"] = side
     glyph = drawing.g(**glyph_attrs)
@@ -402,7 +407,7 @@ def _component_symbol(
             )
         )
     elif component_type in {ComponentType.INLET, ComponentType.OUTLET}:
-        anchor, inner_x, _side = _terminal_attachment(component_type, box)
+        anchor, inner_x, _side = _terminal_attachment(component_type, box, terminal_side)
         glyph.add(
             drawing.line(
                 (anchor.x, top),
@@ -576,6 +581,7 @@ def render_svg(
             geometry.component_boxes[component.id],
             component.id,
             orientation=component.orientation,
+            terminal_side=(component.ports[0].side if component.ports else None),
             profile=profile,
         )
 

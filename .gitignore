@@ -33,6 +33,11 @@ output/
 outputs/
 *.log
 
+# Owner-only answer mappings and answer-bearing task records stay out of Git.
+docs/evidence/**/private/
+docs/evidence/**/private_answer.json
+docs/evidence/industrial_scale_gallery_*/tasks/
+
 # Editors and OS
 .vscode/
 .idea/
