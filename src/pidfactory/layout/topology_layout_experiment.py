@@ -42,7 +42,7 @@ def force_layout_hints(
             if connection.target.kind == "junction"
             else ports[connection.target.id].component_id
         )
-        pair = tuple(sorted((source, target)))
+        pair = (source, target) if source <= target else (target, source)
         edges[pair] = edges.get(pair, 0.0) + weight
 
     seed = int.from_bytes(sha256(graph.id.encode("utf-8")).digest()[:4], "big")
