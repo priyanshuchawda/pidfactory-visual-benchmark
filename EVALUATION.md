@@ -16,7 +16,7 @@ The [request contract](src/pidfactory/model_io.py) also carries the response sch
 
 ## Execution
 
-The standard CLI supports a deterministic mock adapter, a local llama.cpp adapter, and bounded OpenAI/Gemini image-question smoke adapters. Mock responses exercise the scoring contract and are never model measurements. Separate research runners support frozen-package experiments; follow their package-specific manifests and scoring instructions. Cloud calls require explicit `--allow-network --allow-spend --max-usd`, 1–3 explicit task IDs, `--no-pairs`, and a key from the ignored project `.env` file or process environment. The current cloud smoke adapters are limited to `gpt-4o-mini` and `gemini-2.5-flash-lite` with published per-token cost estimates; no retries are automatic.
+The standard CLI supports a deterministic mock adapter, a local llama.cpp adapter, and OpenAI/Gemini image-question adapters. Mock responses exercise the scoring contract and are never model measurements. Separate research runners support frozen-package experiments; follow their package-specific manifests and scoring instructions. Cloud calls require `--allow-network` and a key from the ignored project `.env` file or process environment. By default they attempt every source task and declared pair; `--task-id` and `--pair-id` optionally select subsets. Paid GPT-5.5 additionally requires `--allow-spend`; `--max-usd` is optional. Gemini uses `gemini-3.8-flash` at low thinking level under an assumed Free Tier profile and rejects spend flags; the CLI cannot verify the Google project billing tier. A failed request is recorded and later requests continue. The CLI applies no default total experiment timeout or output-token ceiling.
 
 ```sh
 uv run pidfactory evaluate --run runs/sample --provider mock --out runs/sample/evaluations/mock
@@ -25,7 +25,7 @@ uv run pidfactory report --run runs/sample
 
 For real local inference, see [usage](docs/USAGE.md) and the [evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md).
 
-Before paid inference, read the [small cloud VLM smoke guide](docs/CLOUD_VLM_SMOKE.md). It documents the image transfer, model IDs, pricing references, key setup and per-provider spend limit. Do not send proprietary plant drawings.
+Before cloud inference, read the [small cloud VLM smoke guide](docs/CLOUD_VLM_SMOKE.md). It documents image transfer, model IDs, pricing, key setup, spend controls and Free Tier data-use limits. Do not send proprietary plant drawings.
 
 ## Scoring
 

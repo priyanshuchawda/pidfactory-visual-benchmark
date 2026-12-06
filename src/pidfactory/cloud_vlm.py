@@ -56,6 +56,31 @@ def _parse_answer(raw: str) -> tuple[object | None, str]:
     return answer, "ok"
 
 
+def _openai_compatible_schema(value: Any) -> Any:
+    """Translate JSON Schema const keywords to the supported single-value enum form."""
+    if isinstance(value, dict):
+        result = {key: _openai_compatible_schema(item) for key, item in value.items()}
+        if "const" in result:
+            constant = result.pop("const")
+            result.setdefault(
+                "type",
+                "null"
+                if constant is None
+                else "boolean"
+                if isinstance(constant, bool)
+                else "integer"
+                if isinstance(constant, int)
+                else "number"
+                if isinstance(constant, float)
+                else "string",
+            )
+            result["enum"] = [constant]
+        return result
+    if isinstance(value, list):
+        return [_openai_compatible_schema(item) for item in value]
+    return value
+
+
 class _CloudVLMAdapter(LiveProviderAdapter):
     """Shared budget gate, request construction and response normalization."""
 
@@ -64,6 +89,7 @@ class _CloudVLMAdapter(LiveProviderAdapter):
     provider_name: str
     default_model: str
     api_name: str
+    billable = True
     input_price_per_million = 0.0
     output_price_per_million = 0.0
 
@@ -74,15 +100,15 @@ class _CloudVLMAdapter(LiveProviderAdapter):
         api_key: str,
         allow_network: bool,
         allow_spend: bool,
-        max_usd: float,
+        max_usd: float | None,
         request_timeout: float = 120.0,
         temperature: float = 0.0,
-        max_tokens: int = 96,
+        max_tokens: int | None = None,
         transport: JsonTransport = _urlopen_transport,
     ) -> None:
         if not api_key.strip():
             raise ProviderError("provider_credentials_missing", "Cloud API key is not configured.")
-        if request_timeout <= 0 or max_tokens < 1 or temperature < 0:
+        if request_timeout <= 0 or (max_tokens is not None and max_tokens < 1) or temperature < 0:
             raise ProviderError("provider_settings_invalid", "Invalid cloud request settings.")
         super().__init__(
             provider=self.provider_name,
@@ -90,6 +116,7 @@ class _CloudVLMAdapter(LiveProviderAdapter):
             allow_network=allow_network,
             allow_spend=allow_spend,
             max_usd=max_usd,
+            billable=self.billable,
         )
         if self.model != self.default_model:
             raise ProviderError(
@@ -101,7 +128,9 @@ class _CloudVLMAdapter(LiveProviderAdapter):
         self.request_timeout = request_timeout
         self.temperature = temperature
         self.max_tokens = max_tokens
-        self.generation_settings = {"temperature": temperature, "max_tokens": max_tokens}
+        self.generation_settings: dict[str, Any] = {"temperature": temperature}
+        if max_tokens is not None:
+            self.generation_settings["max_output_tokens"] = max_tokens
         self.prompt_version = "v1"
         self._transport = transport
 
@@ -115,10 +144,12 @@ class _CloudVLMAdapter(LiveProviderAdapter):
             "structured_output_mode": self.structured_output_mode,
             "prompt_version": self.prompt_version,
             "generation_settings": dict(self.generation_settings),
+            "billable": self.billable,
             "pricing_usd_per_million_tokens": {
                 "input": self.input_price_per_million,
                 "output": self.output_price_per_million,
             },
+            "billing_tier_note": getattr(self, "billing_tier_note", None),
             "credential_value_recorded": False,
         }
 
@@ -136,7 +167,7 @@ class _CloudVLMAdapter(LiveProviderAdapter):
         if request.input_condition.value != "image_question" or request.image_bytes is None:
             raise ProviderError(
                 "cloud_image_input_required",
-                "This bounded cloud smoke run only accepts validated image-question requests.",
+                "Cloud inference only accepts validated image-question requests.",
             )
         body = json.dumps(self._request_body(request), separators=(",", ":")).encode("utf-8")
         started = time.perf_counter()
@@ -178,9 +209,10 @@ class _CloudVLMAdapter(LiveProviderAdapter):
                 "image_bytes": len(request.image_bytes),
                 "image_preprocessing": "original validated PNG bytes; no client resize",
                 "prompt_version": self.prompt_version,
-                "provider_model_returned": payload.get("model")
-                or payload.get("modelVersion"),
-                "provider_usage_metadata_available": bool(usage.get("input") or usage.get("output")),
+                "provider_model_returned": payload.get("model") or payload.get("modelVersion"),
+                "provider_usage_metadata_available": bool(
+                    usage.get("input") or usage.get("output")
+                ),
             },
         )
 
@@ -189,23 +221,37 @@ class _CloudVLMAdapter(LiveProviderAdapter):
 
 
 class OpenAIResponsesAdapter(_CloudVLMAdapter):
-    """OpenAI GPT-4o mini Responses API adapter."""
+    """OpenAI GPT-5.5 Responses API adapter."""
 
     provider_name = "openai"
-    default_model = "gpt-4o-mini"
+    label = "OPENAI_PAID_API"
+    default_model = "gpt-5.5"
     api_name = "responses"
     structured_output_mode = "strict_json_schema"
     endpoint = "https://api.openai.com/v1/responses"
-    input_price_per_million = 0.15
-    output_price_per_million = 0.60
+    input_price_per_million = 5.0
+    output_price_per_million = 30.0
+
+    def __init__(self, *, reasoning_effort: str = "low", **kwargs: Any) -> None:
+        if reasoning_effort not in {"none", "low", "medium", "high", "xhigh"}:
+            raise ProviderError(
+                "provider_settings_invalid",
+                "GPT-5.5 reasoning effort must be none, low, medium, high, or xhigh.",
+            )
+        self.reasoning_effort = reasoning_effort
+        super().__init__(**kwargs)
+        self.generation_settings = {"reasoning_effort": reasoning_effort}
+        if self.max_tokens is not None:
+            self.generation_settings["max_output_tokens"] = self.max_tokens
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
 
     def _request_body(self, request: ModelFacingRequest) -> dict[str, Any]:
         image = base64.b64encode(request.image_bytes or b"").decode("ascii")
-        return {
+        body = {
             "model": self.model,
+            "reasoning": {"effort": self.reasoning_effort},
             "input": [
                 {
                     "role": "user",
@@ -224,13 +270,14 @@ class OpenAIResponsesAdapter(_CloudVLMAdapter):
                     "type": "json_schema",
                     "name": "pidfactory_answer",
                     "strict": True,
-                    "schema": request.response_schema,
+                    "schema": _openai_compatible_schema(request.response_schema),
                 }
             },
-            "temperature": self.temperature,
-            "max_output_tokens": self.max_tokens,
             "store": False,
         }
+        if self.max_tokens is not None:
+            body["max_output_tokens"] = self.max_tokens
+        return body
 
     def _extract_text_and_usage(self, payload: dict[str, Any]) -> tuple[str, dict[str, int]]:
         output: list[str] = []
@@ -249,15 +296,29 @@ class OpenAIResponsesAdapter(_CloudVLMAdapter):
 
 
 class GeminiGenerateContentAdapter(_CloudVLMAdapter):
-    """Google Gemini 2.5 Flash-Lite generateContent adapter."""
+    """Google Gemini 3.8 Flash, Google Developer API Free Tier profile."""
 
     provider_name = "gemini"
-    default_model = "gemini-2.5-flash-lite"
+    label = "GEMINI_FREE_TIER_ASSUMED"
+    default_model = "gemini-3.8-flash"
     api_name = "generateContent"
     structured_output_mode = "json_mime_type_with_local_strict_parser"
-    endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
-    input_price_per_million = 0.10
-    output_price_per_million = 0.40
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+    )
+    billable = False
+    input_price_per_million = 0.0
+    output_price_per_million = 0.0
+    billing_tier_note = (
+        "Assumes Google Gemini Developer API Free Tier; account/project tier is not verifiable here. "
+        "Free-tier content may be used to improve Google products."
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.generation_settings = {"thinking_level": "low"}
+        if self.max_tokens is not None:
+            self.generation_settings["max_output_tokens"] = self.max_tokens
 
     def _headers(self) -> dict[str, str]:
         return {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
@@ -272,13 +333,15 @@ class GeminiGenerateContentAdapter(_CloudVLMAdapter):
             },
             {"text": self._prompt(request)},
         ]
+        generation_config: dict[str, Any] = {
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingLevel": "LOW"},
+        }
+        if self.max_tokens is not None:
+            generation_config["maxOutputTokens"] = self.max_tokens
         return {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {
-                "temperature": self.temperature,
-                "maxOutputTokens": self.max_tokens,
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": generation_config,
         }
 
     def _extract_text_and_usage(self, payload: dict[str, Any]) -> tuple[str, dict[str, int]]:
