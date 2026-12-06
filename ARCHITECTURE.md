@@ -19,8 +19,11 @@ flowchart TD
     Validate -->|Reject| Failure[Rejection record]
     Package --> Verify[Saved-run verifier]
     Verify --> Export[ModelFacingRequest]
-    Export --> Infer[Model provider]
-    Infer --> Score[Scorer and report]
+    Export --> Infer[Isolated inference gateway]
+    Infer --> Cloud[OpenAI / Gemini APIs]
+    Infer --> Local[llama.cpp / mock]
+    Cloud --> Score[Scorer and report]
+    Local --> Score
     Package --> Score
 ```
 
@@ -42,8 +45,12 @@ Junctions are explicit semantic objects. Visual crossings are geometric events a
 | Generation | [pipeline.py](src/pidfactory/pipeline.py), [tasks.py](src/pidfactory/tasks.py) | Bounded generation, quality checks, persistence and manifests |
 | Validation | [validate.py](src/pidfactory/validate.py), [runverifier.py](src/pidfactory/runverifier.py) | Independent checks on graph, geometry, task and saved bytes |
 | Controlled variants | [pairs.py](src/pidfactory/pairs.py), [answerability.py](src/pidfactory/answerability.py) | Paired layout/topology variants and finite evidence-sufficiency analysis |
-| Inference boundary | [model_io.py](src/pidfactory/model_io.py), [local_vlm.py](src/pidfactory/local_vlm.py) | Answer-free requests and local model execution |
+| Inference boundary | [model_io.py](src/pidfactory/model_io.py), [local_vlm.py](src/pidfactory/local_vlm.py) | Answer-free requests and local model execution; see [cloud provider guide](docs/CLOUD_VLM_SMOKE.md) for OpenAI and Gemini |
 | Evaluation | [evaluate.py](src/pidfactory/evaluate.py), [report.py](src/pidfactory/report.py) | Response states, pair scoring and reports |
+
+## Cloud inference and operational controls
+
+The documented cloud workflow supports OpenAI Responses and Gemini Developer API image-question requests, explicit network opt-in, isolated contexts, incremental response persistence, resume with unchanged inputs, and local HTML reports. OpenAI paid calls require explicit spend authorization; optional budget guards and provider-specific billing constraints are described in the [cloud guide](docs/CLOUD_VLM_SMOKE.md). Provider errors are recorded separately from reasoning failures. Credentials remain outside benchmark artifacts.
 
 ## Artifact and trust boundaries
 
