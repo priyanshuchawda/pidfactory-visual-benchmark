@@ -28,6 +28,12 @@ All five configurations completed 64 requests with zero infrastructure failures 
 
 The [evaluation run log](evidence/FINAL_EVALUATION_RUN_LOG.md) records request hashes, pinned revisions, scoring and artifact availability. The [historical six-model comparison](evidence/model_comparison_dev_v4/README.md) used another protocol and must remain separate.
 
+## Supplemental targeted API probes (kept separate from the primary benchmark)
+
+A small earlier hard-set probe scored GPT-5.5 18/20 and Gemini 3.1 Flash-Lite 12/20. A separate three-question run reported GPT-5.5 at 3/3 and Gemini 3.8 Flash at 2/3; its three mirrored image variants yielded 5/6 and 4/6 respectively when each original and mirror is scored as a separate state. See the [cross-run diagnostic summary](evidence/model_diagnostic_cross_run_v1/README.md) and its charts.
+
+These selected samples are not pooled into the frozen primary-64 comparison. The Gemini versions differ. The later GPT report does not include a pinned snapshot or request fingerprint, and its referenced images were not included in the downloaded report, so the nominal 21/23 GPT main-question total is not a benchmark estimate. The mirror states are related examples, not independent questions. The new report also records only 3 accepted generated diagrams from 13 attempts and covers crossing/path questions rather than instrumentation-heavy tasks.
+
 ## Validation and visual evidence
 
 - [Engineering reference](ENGINEERING_REFERENCE.md) and [rule registry](RULE_TRACEABILITY.json): implemented and candidate rules with scope and sources.
