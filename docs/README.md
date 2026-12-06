@@ -10,6 +10,7 @@
 | [Architecture](../ARCHITECTURE.md) | System boundaries and implementation |
 | [Generation](GENERATION.md) | Graph grammars, profiles and variation |
 | [Usage](USAGE.md) | Installation, commands, artifacts and inference |
+| [Cloud VLM smoke](CLOUD_VLM_SMOKE.md) | Bounded OpenAI/Gemini smoke runs and key handling |
 | [Tasks and data](../TASKS_AND_DATA.md) | Data model and question semantics |
 | [Validation](../VALIDATION.md) | Correctness gates and evidence |
 | [Evaluation](../EVALUATION.md) | Model inputs, scoring and experimental controls |

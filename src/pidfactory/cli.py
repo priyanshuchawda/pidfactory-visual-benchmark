@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,16 +13,16 @@ import typer
 from rich.console import Console
 
 from pidfactory.blind_review import export_blind_review
+from pidfactory.cloud_vlm import GeminiGenerateContentAdapter, OpenAIResponsesAdapter
 from pidfactory.config import GENERATOR_VERSION, load_config
 from pidfactory.diversity import diversity_summary
 from pidfactory.domain.grammar import compose_graph
 from pidfactory.domain.patterns import LEGACY_PATTERNS
 from pidfactory.domain.schema import DiagramGraph
-from pidfactory.errors import PidfactoryError
+from pidfactory.errors import PidfactoryError, ProviderError
 from pidfactory.evaluate import (
     EvaluationAdapter,
     EvaluationResult,
-    LiveProviderAdapter,
     MockAdapter,
     evaluate_tasks,
 )
@@ -45,6 +46,28 @@ console = Console()
 def _fail(exc: PidfactoryError) -> None:
     console.print_json(json.dumps(exc.to_dict(), ensure_ascii=False))
     raise typer.Exit(exc.exit_code)
+
+
+def _load_project_env(path: Path = Path(".env")) -> None:
+    """Load simple KEY=VALUE entries without overriding inherited environment values."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        value_line = line.strip()
+        if not value_line or value_line.startswith("#"):
+            continue
+        if value_line.startswith("export "):
+            value_line = value_line[7:].lstrip()
+        key, separator, value = value_line.partition("=")
+        key = key.strip()
+        if not separator or not key.replace("_", "").isalnum() or key[0].isdigit():
+            continue
+        if key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        os.environ[key] = value
 
 
 @app.command()
@@ -375,13 +398,57 @@ def evaluate(
                 seed=seed,
                 max_tokens=max_tokens,
             )
+        elif provider in {"openai", "gemini"}:
+            if not allow_network or not allow_spend or max_usd <= 0:
+                raise ProviderError(
+                    "live_provider_not_permitted",
+                    "Cloud calls require --allow-network, --allow-spend, and a positive --max-usd.",
+                )
+            if not task_id or not 1 <= len(tasks) <= 3 or include_pairs or pair_id:
+                raise PidfactoryError(
+                    "cloud_smoke_selection_invalid",
+                    "Cloud smoke runs require 1-3 explicit --task-id values and --no-pairs.",
+                )
+            _load_project_env()
+            if provider == "openai":
+                api_key = os.environ.get("OPENAI_API_KEY", "")
+                if not api_key.strip():
+                    raise PidfactoryError(
+                        "provider_credentials_missing",
+                        "Set OPENAI_API_KEY in .env or the process environment.",
+                    )
+                adapter = OpenAIResponsesAdapter(
+                    model=model,
+                    api_key=api_key,
+                    allow_network=allow_network,
+                    allow_spend=allow_spend,
+                    max_usd=max_usd,
+                    request_timeout=request_timeout,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            else:
+                api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
+                if not api_key.strip():
+                    raise PidfactoryError(
+                        "provider_credentials_missing",
+                        "Set GEMINI_API_KEY (or GOOGLE_API_KEY) in .env or the process environment.",
+                    )
+                adapter = GeminiGenerateContentAdapter(
+                    model=model,
+                    api_key=api_key,
+                    allow_network=allow_network,
+                    allow_spend=allow_spend,
+                    max_usd=max_usd,
+                    request_timeout=request_timeout,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
         else:
-            adapter = LiveProviderAdapter(
-                provider=provider,
-                model=model,
-                allow_network=allow_network,
-                allow_spend=allow_spend,
-                max_usd=max_usd,
+            raise PidfactoryError(
+                "provider_unsupported",
+                "Supported providers are mock, local, openai, and gemini.",
+                {"provider": provider},
             )
         try:
             result: EvaluationResult = evaluate_tasks(
