@@ -559,9 +559,12 @@ def render_svg(
             # Keep direction visible even on short inline-equipment spans.
             # Scale the arrowhead to the available segment instead of silently
             # omitting the direction cue for compact routes.
-            head_length = min(11.0, segment_length * 0.65)
+            head_length = min(11.0, segment_length * 0.45)
             half_width = min(5.0, head_length * 0.45)
-            fraction = 0.5 + head_length / (2 * segment_length) if segment_length <= 24 else 0.62
+            # Center the arrow body within the longest straight run. The old
+            # 62% placement pushed arrow tips toward junctions on short tapped
+            # segments, where the arrowhead could merge visually with the dot.
+            fraction = 0.5 + head_length / (2 * segment_length)
             arrow_tip = Point(
                 before.x + (last.x - before.x) * fraction,
                 before.y + (last.y - before.y) * fraction,

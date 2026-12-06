@@ -77,3 +77,26 @@ def test_industrial_cad_is_a_valid_refined_style_without_metadata_leakage(
         render_profile="industrial_cad",
     )
     assert quality.ok
+
+
+def test_model_facing_crossings_have_no_coordinate_text_labels(make_rendered_case) -> None:
+    case: RenderedCase = make_rendered_case(PatternId.CROSSING, 42, 0)
+    assert case.artifacts.geometry.crossings
+    clean = render_graph(
+        case.graph,
+        svg_width=1600,
+        svg_height=1000,
+        font_size=16,
+        png_width=1600,
+        png_height=1000,
+        profile="industrial_cad",
+    )
+    visible = _visible_svg_text(clean.svg_text)
+    assert "X@" not in visible
+    assert not any(label.text.startswith("X@") for label in clean.geometry.labels)
+    assert (
+        validate_saved_svg(
+            clean.svg_text, clean.graph, clean.geometry, expected_view_box=clean.view_box
+        )
+        == []
+    )

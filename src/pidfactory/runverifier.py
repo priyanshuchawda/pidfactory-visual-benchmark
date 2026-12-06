@@ -240,8 +240,15 @@ def validate_saved_svg(
     declared_crossings = graph.metadata.get("crossing_ids", [])
     if isinstance(declared_crossings, list):
         expected_labels.update(
-            {marker_id: marker_id for marker_id in declared_crossings if isinstance(marker_id, str)}
+            {
+                marker_id: marker_id
+                for marker_id in declared_crossings
+                if isinstance(marker_id, str) and re.fullmatch(r"M-\d{4}", marker_id)
+            }
         )
+    # Crossing identity is also checked by the dedicated SVG marker above.
+    # Only neutral M-#### labels are visible; coordinate-derived X@... IDs are
+    # internal geometry keys and are never required or emitted as label text.
     label_elements = {
         element.get("data-id", ""): element.get("text") or (element.text or "").strip()
         for element in tagged("label")

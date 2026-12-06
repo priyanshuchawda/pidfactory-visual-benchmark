@@ -64,6 +64,7 @@ class PatternId(StrEnum):
     INDUSTRIAL_REGION_NETWORK_V2 = "industrial_region_network_v2"
     INDUSTRIAL_REGION_NETWORK_V3 = "industrial_region_network_v3"
     INDUSTRIAL_REGION_NETWORK_V4 = "industrial_region_network_v4"
+    INDUSTRIAL_MESH_EXPERIMENT_V1 = "industrial_mesh_experiment_v1"
     EXCHANGER_BYPASS = "exchanger_bypass"
     CROSSING = "crossing"
     MULTI_STAGE = "multi_stage"

@@ -15,6 +15,7 @@ from pidfactory.domain.graph import (
 from pidfactory.domain.schema import DiagramGraph, PatternId, QuestionFamily
 from pidfactory.layout.framing import ViewBox
 from pidfactory.oracle import AnswerType, QuestionSpec
+from pidfactory.oracle_registry import evaluate_oracle
 from pidfactory.pipeline import RenderArtifacts, prepare_graph_geometry, render_graph
 from pidfactory.task_schema import BenchmarkTask, build_task
 
@@ -242,6 +243,98 @@ def make_counterfactual_specs(
         )
 
     return spec_for(before), spec_for(after), mutated, removed_edges
+
+
+def make_edge_removal_counterfactual_specs(
+    graph: DiagramGraph,
+    *,
+    edge_id: str,
+    source_id: str,
+    target_id: str,
+    avoid_id: str | None = None,
+) -> tuple[QuestionSpec, QuestionSpec, DiagramGraph] | None:
+    """Create a reachability pair made pivotal by removing one process edge.
+
+    The same visible question is answered against the original and mutated
+    graphs. A result is returned only for a true-to-false answer change, which
+    makes non-pivotal edge removals explicit skips. Source, target, and optional
+    avoided node may be either components or explicit junctions.
+    """
+    connection = next((item for item in graph.connections if item.id == edge_id), None)
+    if connection is None:
+        raise ValueError(f"unknown edge_id: {edge_id}")
+    if connection.kind.value != "process_pipe":
+        raise ValueError("edge-removal reachability interventions require a process pipe")
+
+    graph_nodes = set(graph.component_map()) | set(graph.junction_map())
+    requested_nodes = (source_id, target_id, *((avoid_id,) if avoid_id else ()))
+    if any(node_id not in graph_nodes for node_id in requested_nodes):
+        raise ValueError("source, target, and avoid IDs must resolve to graph nodes")
+    if source_id == target_id or (avoid_id is not None and avoid_id in {source_id, target_id}):
+        raise ValueError("source, target, and avoided node must be distinct")
+
+    arguments: dict[str, object] = {"source_id": source_id, "target_id": target_id}
+    if avoid_id is not None:
+        arguments["avoid_id"] = avoid_id
+        program = "exists_path_avoiding"
+        family = QuestionFamily.BYPASS
+    else:
+        program = "reachable_process"
+        family = QuestionFamily.PATH
+
+    original_result = evaluate_oracle(graph, program, arguments)
+    mutated_graph = graph.model_copy(
+        update={
+            "connections": tuple(item for item in graph.connections if item.id != edge_id),
+            "assumptions": (
+                *graph.assumptions,
+                f"Counterfactual: depicted process-pipe connection {edge_id} is absent.",
+            ),
+        }
+    ).with_computed_occupancy()
+    mutated_result = evaluate_oracle(mutated_graph, program, arguments)
+    if original_result.answer is not True or mutated_result.answer is not False:
+        return None
+
+    def node_tag(node_id: str) -> str:
+        component = graph.component_map().get(node_id)
+        if component is not None:
+            return component.tag
+        junction = graph.junction_map().get(node_id)
+        if junction is not None:
+            return junction.tag
+        raise ValueError(f"unknown graph node: {node_id}")
+
+    prompt = (
+        f"Is there a depicted process-piping route from {node_tag(source_id)} to "
+        f"{node_tag(target_id)}"
+        + (f" that avoids {node_tag(avoid_id)}?" if avoid_id is not None else "?")
+    )
+    evidence_nodes = tuple(dict.fromkeys(requested_nodes))
+
+    def spec_for(answer: bool, *, present: bool) -> QuestionSpec:
+        return QuestionSpec(
+            family=family,
+            prompt=prompt,
+            answer=answer,
+            answer_type=AnswerType.BOOLEAN,
+            accepted_answers=(answer,),
+            solution=(
+                "A depicted directed process route "
+                f"{'exists' if answer else 'does not exist'} under the stated node constraint."
+            ),
+            program=program,
+            arguments=arguments,
+            component_ids=evidence_nodes,
+            edge_ids=(edge_id,) if present else (),
+            difficulty={"hops": 1, "relevant_branches": 1, "counterfactual_edges": 1},
+        )
+
+    return (
+        spec_for(True, present=True),
+        spec_for(False, present=False),
+        mutated_graph,
+    )
 
 
 def make_counterfactual_variant(

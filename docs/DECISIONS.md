@@ -392,3 +392,54 @@
 - **Decision:** Add opt-in `industrial_dense_v1` with a schema-v2 port graph, distinct attachment offsets, dimensions/orientation, port media/circuit IDs and explicit internal transitions. Compose separation, exchanger/bypass, parallel-pump and instrumentation regions, then route their visible typed connections with the existing layout/validation stack. The instrument question derives the first vessel downstream of the required exchanger from complete constrained port routes, then traces the visible measurement/control chain. Legacy schema-v1 graph projection and profile behavior remain available.
 - **Consequence:** Three new 24-component images (32 connections each) were saved and passed standard saved-byte validation. The independent-circuit regression demonstrates the owner-node projection's false cross-circuit reachability and the port graph's correct behavior. The recorded run accepted 3 tasks in 17 attempts; 14 candidates failed layout feasibility. The accepted tasks share one typed topology class, use simplified project-owned glyphs, and have no new model responses or human review. This is M1, not general industrial grammar support.
 
+## ADR-050 - Pack experimental process regions with a staggered macro layout
+
+- **Date:** 2026-12-06
+- **Status:** Experimental
+- **Context:** The first 50-symbol mesh experiment used unconstrained global spring/repulsion coordinates and discarded authored route hints. Nodes accumulated at canvas boundaries, leaving a large central void and producing hundreds of fatal geometry findings. The authored two-by-two layout preserved local routes but left excessive empty bands between process regions.
+- **Decision:** Keep typed semantic graph composition and local port-aware routes fixed. Compute macro region spacing from estimated branch stages, pack regions on a deterministic staggered grid, and reduce vertical cell pitch. Preserve seeded origin jitter, explicit inter-region topology and all existing geometry/visual gates. Keep the unconstrained force mode as a rejected diagnostic only.
+- **Research basis:** Adapt connector-compatible motif composition and bounded generation-history ideas inspected in pyDEXPI; use SFILES2's explicit branch/cycle representation as a topology reference; retain PIDFactory's port-aware renderer and raster/vector validation. No third-party source code or data was copied into PIDFactory. pyDEXPI source is AGPL-3.0 and was excluded from code reuse; SFILES2, pid-parser, Mind's Eye and VSP source repositories declare MIT; PIDQA declares CC0; Visual Cipher Bench declares Apache-2.0 for project code but separates puzzle-content licensing. These declarations do not automatically license every bundled dataset or third-party file.
+- **Consequence:** The latest 50-symbol candidate is under `runs/irregular_network_region_v4/`. Graph and oracle checks pass, but artifact visual quality rejects it with ten `false_junction` findings. The region layout is therefore a promising visual experiment, not an accepted benchmark image. This remains separate from legacy and expanded production grammar defaults.
+
+## ADR-051 - Separate dense-hybrid topology from layout and compose functional motifs
+
+- **Date:** 2026-12-06
+- **Status:** Experimental
+- **Context:** The first regional mesh rendered four nearly identical two-row trains with a large center void. Moving the same modules closer caused false junctions, so reducing spacing alone was not a safe quality improvement. The user approved unrestricted use of ideas from the locally collected research code for this personal experiment.
+- **Decision:** Keep `layout_style` and `topology_style` independent. The dense hybrid layout uses a compact, staggered two-column macro arrangement and explicit side-exit routes from shared headers. The optional dense-hybrid topology adds two long-range inter-region transfer edges, and its routing profile permits proper line crossings only as explicitly reconciled non-connected crossing markers. Regional process units now use different authored equipment sequences and different bypass/cross-tie motifs for separation/recovery, pump distribution, heat recovery and interconnected regions. Preserve the ordinary regional profile and all production registries.
+- **Research patterns applied:** Use pyDEXPI's compositional process-motif idea, SFILES2's explicit branch/cycle representation, Mind's Eye's deterministic generator/answer separation, and pid-parser's independent raster-graph reconstruction as a future validation reference. The current milestone uses the first three ideas; it does not yet implement pid-parser-style raster reconstruction. The renderer and semantic graph remain PIDFactory-owned.
+- **Consequence:** `runs/irregular_network_dense_hybrid_v6/` contains an accepted 50-component sample with 41 junctions, 109 connections and 11 explicitly marked non-connected crossings. Graph and oracle checks pass; geometry, artifact quality and raster validation report zero fatal findings. A same-seed layout-only regression confirms that changing between regional and dense-hybrid layouts preserves components, junctions and connections. The hybrid sample is still visually regular and is not claimed to be industrially realistic or standards-conformant. This remains an opt-in experiment.
+
+## ADR-052 - Add generic pivotal process-edge removal pairs
+
+- **Date:** 2026-12-06
+- **Status:** Experimental
+- **Context:** Existing counterfactual support focused on a bypass-specific mutation. The benchmark needs a reusable way to test whether a single visible process connection is pivotal to an answer, while holding the question and all other semantic graph content fixed.
+- **Decision:** Add `make_edge_removal_counterfactual_specs` in `src/pidfactory/pairs.py`. It accepts an explicit process-pipe edge and source/target (plus optional avoided node), recomputes both states with the registered oracle, independently checks reachability algorithms through that oracle, and returns a pair only when the base answer is true and removal makes it false. Invalid edge kinds and node selections raise clear errors; non-pivotal removals return no pair. Add a frozen local family builder under `scripts/build_industrial_intervention_family.py` that renders and saves both states with answer keys in the git-ignored run area.
+- **Research basis:** Apply controlled counterfactual testing from visual reasoning benchmarks and preserve PIDFactory's graph-grounded answer logic. The builder borrows no external source code. Each state still passes PIDFactory graph, oracle, geometry, image, visual-quality and raster validation.
+- **Consequence:** `runs/industrial_intervention_family_v1/` contains a 50-component, 41-junction example. Removing only `M02_B01_BYPASS` changes the same reachability question from true to false. Both rendered states pass every automated artifact validation layer. The image remains an experimental, modular synthetic drawing; visual inspection shows substantial whitespace and repeated process motifs. No model evaluation, independent human review, or industrial engineering acceptance is claimed.
+
+## ADR-053 - Keep crossing identifiers internal and improve branch arrow spacing
+
+- **Date:** 2026-12-06
+- **Status:** Experimental
+- **Context:** Visual review of the first mesh counterfactual found coordinate-like `X@...` text labels, arrowheads crowded by tap junctions, and a repetitive/sparsely packed layout.
+- **Decision:** Do not add crossing IDs to the visible label-placement list; retain them as internal geometry and SVG verification IDs. Center flow arrows within their selected straight run. Increase authored stage spacing, reduce macro row stagger, and bring instrument bubbles closer to their measured vessels in the opt-in mesh experiment. Version the changed mesh layout metadata as v2. Add same-raster pair comparison at a per-channel difference threshold of 50 and generate matched close-ups around changed pixels.
+- **Consequence:** Both v2 pivotal-edge images pass all existing automated artifact checks. At 5,000 × 2,026 pixels, 2,823 pixels exceed the threshold (0.0279%), confined to one local bypass region. Visible crossing coordinates are gone. The drawing remains visibly synthetic and repetitive, its interior whitespace is not eliminated, and its 16-unit labels may become small when a consumer resizes the raster substantially. This is still development evidence without model results or independent human review.
+
+## ADR-054 - Reject three-branch 50-symbol mesh packing
+
+- **Date:** 2026-12-06
+- **Status:** Rejected experiment
+- **Context:** To reduce repeated two-branch modules, an experimental 50-symbol topology composed three larger regions with three branches each and one long-range transfer.
+- **Decision:** Keep the candidate and its reports under `runs/industrial_intervention_family_v3_verified/` for diagnosis, but restore the generator default to the v2 four-region topology. Do not suppress or waive false-junction findings.
+- **Consequence:** The candidate reached PNG rendering and passed graph, oracle, geometry, image, and raster checks, but the independent visual-geometry audit found six fatal `false_junction` contacts. The candidate is rejected. The validated v2 example remains the active experimental baseline; reducing motif repetition needs a different packing/topology design.
+
+## ADR-055 - Verify crossing markers without visible generator labels
+
+- **Date:** 2026-12-06
+- **Status:** Accepted
+- **Context:** The benchmark renderer stopped printing coordinate-derived crossing IDs, but saved-run verification still required every crossing ID as visible SVG label text. Generated artifacts therefore failed end-to-end verification even though their crossing glyphs retained machine-readable IDs and passed geometric checks.
+- **Decision:** Verify crossing identity through dedicated SVG `data-role="crossing"` markers and their IDs. Where a crossing has a neutral `M-####` marker tag, render that answer-neutral tag so questions can point to a specific marker; never render coordinate-derived `X@...` IDs. Require visible text for equipment, junctions and neutral marker tags, and reject unexpected label elements.
+- **Consequence:** Crossing coordinates and internal IDs no longer appear as text in model-facing diagrams, while neutral marker references remain usable for crossing questions. Saved SVG verification checks marker count, identity and graph correspondence. Added regressions for coordinate-label absence and saved-SVG validation.
+
