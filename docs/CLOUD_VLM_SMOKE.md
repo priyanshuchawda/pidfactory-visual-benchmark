@@ -1,65 +1,47 @@
-# Small cloud VLM smoke evaluation
+# OpenAI and Gemini visual evaluation
 
-This is a development smoke test, not a leaderboard. It sends three validated synthetic diagram images and their questions to each selected provider, once per image, in independent requests. The output directories and frozen request manifests stay under ignored `runs/`.
+This guide runs every validated main task and every declared pair variant from a source run. It writes one isolated request per diagram/question, saves each answer as it completes, continues after provider request errors, and builds a local HTML results report with the actual diagram images and model predictions. It does not promise every answer will be correct: abstentions, malformed responses, request errors and incorrect answers remain distinct outcomes.
 
-## Provider settings
+## Models and behavior
 
-| Provider | Model | Endpoint | Input/output list price used for estimates |
+| Provider | Model | API | Billing |
 | --- | --- | --- | --- |
-| OpenAI | `gpt-4o-mini` | Responses API | $0.15 / $0.60 per million tokens |
-| Google | `gemini-2.5-flash-lite` | Gemini `generateContent` | $0.10 / $0.40 per million tokens |
+| OpenAI | `gpt-5.5` | Responses | Paid; explicit `--allow-spend`; no PIDFactory spend ceiling unless `--max-usd` is supplied |
+| Google | `gemini-3.8-flash` | Gemini Developer API `generateContent` | Free Tier input/output token price is $0; project tier must be checked in AI Studio |
 
-OpenAI receives the original PNG bytes as a high-detail data URL and uses strict JSON Schema output. The request sets `store: false`. Gemini receives inline PNG bytes, requests JSON MIME output, and the local parser strictly accepts only the expected JSON object. Neither adapter resizes the image client-side. Provider-side image tokenization and any provider preprocessing are not visible to PIDFactory; usage counts and provider-returned usage metadata are recorded where present. Pricing can change; recheck [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [GPT-4o mini model support](https://developers.openai.com/api/docs/models/compare?model=gpt-4o-mini), and [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) before each paid run.
+Both adapters send the original validated PNG, question and strict answer format only. They do not send task IDs, reference answers, graph data or oracle programs. GPT-5.5 uses low reasoning effort; Gemini 3.8 Flash uses low thinking level. No client output-token ceiling is set unless `--max-tokens` is supplied. Requests use separate contexts. `--task-id` and `--pair-id` are optional selectors; omit them to process all main tasks and all declared pairs in the source run. `--total-timeout-seconds` is unset by default. API/provider rate limits and request timeouts still apply.
 
-The software preflight reserves up to **$0.05 per task**. With at most three tasks, each provider run must use `--max-usd 0.15`. Running both providers sequentially has a combined preflight ceiling of **$0.30**. This is a PIDFactory request-budget guard, not an account-level billing limit; check provider billing limits separately. The smoke adapters do not retry automatically. A request failure stops that CLI run.
+OpenAI may charge for use. Gemini's $0 estimate applies only when the API key's Google project is on the Free Tier; PIDFactory cannot verify project billing. Google states Free Tier content may be used to improve its products. Use synthetic diagrams only. Neither adapter retries automatically; an error is saved, and the run advances to the next item. Resume with identical frozen inputs to continue an interrupted run.
 
-## Key setup
+Official references: [GPT-5.5 model and pricing](https://developers.openai.com/api/docs/models/gpt-5.5), [Responses structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses), [Gemini 3.8 Flash Free Tier pricing](https://ai.google.dev/gemini-api/docs/pricing), [Gemini multimodal input and structured output](https://ai.google.dev/gemini-api/docs/get-started), and [Gemini thinking configuration](https://ai.google.dev/gemini-api/docs/thought-signatures).
 
-Copy `.env.example` to `.env` and add `OPENAI_API_KEY` and `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). `.env` is ignored by Git. The CLI loads those variables without printing them; inherited process environment values take precedence. Never paste keys into commands, task records, issue reports or Git.
+## Credentials
 
-## Frozen local smoke sample
+Copy `.env.example` to `.env`, then add `OPENAI_API_KEY` and `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). `.env` is ignored by Git. API keys remain in process memory and are never placed in the request body or reports.
 
-A fresh three-task sample has been generated and validated locally at `runs/cloud_smoke_source_20261206/`. Its saved-byte verifier passed for all three tasks and three pair variants; the source manifest SHA-256 is `223ebb9700abd6b7c583ba660548a1cb5b5cb2e33597a81081d85f079f001519`. The selected task IDs were frozen before any cloud response in the ignored file `runs/cloud_smoke_selection_20261206.json`.
+## Run all tasks and pairs
 
-The sample contains one crossing question and two path questions. It does not cover tag recognition or instrumentation/control, so results will be a narrow connectivity smoke check. The three full-resolution PNGs were visually inspected. Historical M14 did not pass the current saved-byte verifier and is not used for this run.
-
-To recreate a local source run if these ignored artifacts are missing, use the committed config, then validate the output and confirm the resulting task IDs and hashes match the local freeze before sending anything:
-
-```powershell
-uv run pidfactory generate --config examples/diagnostic_v3.yaml --seed 921206 `
-  --count 3 --max-attempts 120 --no-balance-families `
-  --image-profile benchmark_clean --out runs/cloud_smoke_source_20261206
-uv run pidfactory validate --run runs/cloud_smoke_source_20261206
-```
-
-The selected IDs are:
-
-- `t-e7578e084505d650` — crossing
-- `t-07f81eca1bb04d3d` — path reachability
-- `t-5d637c352223d9fd` — path segment count
-
-The evaluation command writes its provider-specific `frozen_inputs.json` before sending a request. Keep the same source run, task IDs, prompt and generation settings across both providers. Use a new output directory per provider. Do not enable pairs for this smoke run.
-
-## Run both providers sequentially
-
-The CLI rejects implicit selections, more than three tasks and paired requests for cloud providers.
+The checked-in local sample currently has three main tasks and three matched variants. This is all that source run contains; the CLI does not cap the number of source tasks. To evaluate a larger dataset, point `--run` at that validated run. Each provider run is stored under `RUN/evaluations/PROVIDER/`; use a new source run or `--resume` with unchanged settings.
 
 ```powershell
 uv run pidfactory evaluate --run runs/cloud_smoke_source_20261206 --provider openai `
-  --model gpt-4o-mini --task-id t-e7578e084505d650 `
-  --task-id t-07f81eca1bb04d3d --task-id t-5d637c352223d9fd `
-  --no-pairs --allow-network --allow-spend --max-usd 0.15 `
-  --total-timeout-seconds 600 --out runs/cloud_smoke_openai
+  --model gpt-5.5 --reasoning-effort low `
+  --allow-network --allow-spend
 
 uv run pidfactory evaluate --run runs/cloud_smoke_source_20261206 --provider gemini `
-  --model gemini-2.5-flash-lite --task-id t-e7578e084505d650 `
-  --task-id t-07f81eca1bb04d3d --task-id t-5d637c352223d9fd `
-  --no-pairs --allow-network --allow-spend --max-usd 0.15 `
-  --total-timeout-seconds 600 --out runs/cloud_smoke_gemini
+  --model gemini-3.8-flash --allow-network
 ```
 
-Inspect `metrics.json`, `frozen_inputs.json`, `responses.jsonl` and `failures.jsonl`. Report actual predictions, request errors, abstentions, exact/scored denominators, token usage, latency and estimated cost. A three-image smoke sample is too small for a reliable ranking or a general model-capability claim.
+OpenAI has no PIDFactory spend ceiling in these commands. Add `--max-usd VALUE` only if you want a local guard. Gemini rejects paid-spend flags. Runs are sequential in the example to avoid concurrent submissions. Any failed request is retained in the results and does not prevent later tasks from being attempted.
 
-## Data and security boundaries
+## Results UI
 
-Only validated image bytes, the question, response-format instructions and generation settings are model-facing. Task IDs, answer keys, graph records, oracle programs, witness paths and private provenance are excluded. Provider raw text is persisted locally in ignored run outputs. API keys are held in process memory only and omitted from requests except the appropriate authentication header. Images and questions are transmitted to the named provider; use synthetic PIDFactory drawings only. Google's published Gemini pricing page states that free-tier prompts may be used to improve products, while paid-tier prompts are not; confirm your account's applicable tier and data terms before calling Gemini.
+After each completed provider evaluation, the CLI refreshes `RUN/report/index.html`. It shows aggregate scores, a row for every main question, actual PNGs for each matched original/variant pair, reference answers, and each model's prediction and scoring state. The HTML report can combine multiple provider runs. For separately located evaluation folders, create a combined report with repeated `--evaluation-dir` options:
+
+```powershell
+uv run pidfactory report --run runs/cloud_smoke_source_20261206 `
+  --evaluation-dir runs/cloud_smoke_openai `
+  --evaluation-dir runs/cloud_smoke_gemini
+```
+
+Open the resulting HTML file in a browser. Do not commit `.env`, evaluation outputs or owner data. The sample is a development dataset and cannot support a general model ranking.

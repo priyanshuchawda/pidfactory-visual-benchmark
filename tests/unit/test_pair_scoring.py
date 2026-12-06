@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 
 from pidfactory.config import load_config
+from pidfactory.errors import ProviderError
 from pidfactory.evaluate import MockAdapter, evaluate_tasks
+from pidfactory.model_io import ProviderResponse
+from pidfactory.report import build_report
 from pidfactory.tasks import load_tasks
 
 pytestmark = pytest.mark.integration
@@ -82,3 +85,53 @@ def test_pair_scoring_tolerates_runs_without_manifest(tmp_path: Path) -> None:
     )
     assert result.metrics["pairs"]["pairs_total"] == 0
     assert result.metrics["pairs"]["strict_pair_accuracy"] is None
+
+
+def test_pair_request_error_is_saved_and_later_pairs_continue(
+    tmp_path: Path, cached_generate_run
+) -> None:
+    run = _run(tmp_path, "resumable-cloud-shape", cached_generate_run)
+    tasks = load_tasks(run)
+
+    class FakeProvider:
+        label = "OPENAI_PAID_API"
+        model = "fake-vlm"
+        generation_settings = {"thinking_level": "low"}
+        prompt_version = "test-v1"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        @property
+        def metadata(self) -> dict[str, str]:
+            return {"provider": "fake", "model": self.model}
+
+        def answer(self, request, *, index: int) -> ProviderResponse:
+            del request, index
+            self.calls += 1
+            if self.calls == len(tasks) + 1:
+                raise ProviderError("temporary_test_error", "Fake transient failure.")
+            return ProviderResponse(
+                raw_response='{"answer":"ABSTAIN","confidence":null}',
+                parsed_answer=None,
+                status="abstain",
+                model=self.model,
+            )
+
+    provider = FakeProvider()
+    output = run / "evaluations" / "fake"
+    result = evaluate_tasks(tasks, out_dir=output, adapter=provider, run_dir=run)  # type: ignore[arg-type]
+    responses = [
+        json.loads(line)
+        for line in (output / "pair_responses.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert responses[0]["state"] == "request_error"
+    assert responses[0]["performance"]["request_error_code"] == "temporary_test_error"
+    assert len(responses) == result.metrics["pairs"]["pairs_total"]
+    assert provider.calls == len(tasks) + result.metrics["pairs"]["pairs_total"]
+    assert sum(item["state"] == "request_error" for item in responses) == 1
+    assert result.metrics["real_models_evaluated"] == 1
+    assert result.metrics["provider_metadata"]["model"] == "fake-vlm"
+    report = build_report(run, eval_dirs=[output])
+    assert "REAL MODEL INFERENCE" in report.read_text(encoding="utf-8")

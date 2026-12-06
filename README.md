@@ -75,7 +75,7 @@ uv run pidfactory report --run runs/industrial
 
 Use fresh output directories for new experiments. See the [user guide](docs/USAGE.md) for profiles, local inference and exported artifacts.
 
-For a very small paid image-evaluation smoke test, see the [OpenAI and Gemini guide](docs/CLOUD_VLM_SMOKE.md). Cloud evaluation is opt-in, limited to three explicitly selected validated tasks per provider run, and keeps keys and run outputs out of Git.
+For image evaluation, see the [OpenAI and Gemini guide](docs/CLOUD_VLM_SMOKE.md). Cloud evaluation is opt-in, processes all source tasks and declared pairs unless selectors are supplied, saves each response as it completes, and keeps keys and run outputs out of Git. GPT-5.5 calls are paid; Gemini 3.8 Flash has a Google Free Tier profile whose billing status must be verified in AI Studio. Evaluation creates a local HTML view with real diagrams and model answers.
 
 ## Benchmark methodology
 

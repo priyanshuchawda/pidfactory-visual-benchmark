@@ -322,8 +322,9 @@ def evaluate(
     disable_vulkan_implicit_layers: bool = typer.Option(False, "--disable-vulkan-implicit-layers"),
     vulkan_loader_debug: str | None = typer.Option(None, "--vulkan-loader-debug"),
     temperature: float = typer.Option(0.0, "--temperature", min=0.0),
+    reasoning_effort: str = typer.Option("low", "--reasoning-effort"),
     seed: int = typer.Option(42, "--sampling-seed"),
-    max_tokens: int = typer.Option(96, "--max-tokens", min=1),
+    max_tokens: int | None = typer.Option(None, "--max-tokens", min=1),
     request_timeout: float = typer.Option(300.0, "--request-timeout", min=1.0),
     task_id: list[str] = typer.Option([], "--task-id"),
     pair_id: list[str] = typer.Option([], "--pair-id"),
@@ -334,7 +335,7 @@ def evaluate(
     out: Path | None = typer.Option(None, "--out"),
     allow_network: bool = typer.Option(False, "--allow-network"),
     allow_spend: bool = typer.Option(False, "--allow-spend"),
-    max_usd: float = typer.Option(0.0, "--max-usd", min=0.0),
+    max_usd: float | None = typer.Option(None, "--max-usd", min=0.0),
     show_answers: bool = typer.Option(False, "--show-answers"),
 ) -> None:
     """Score tasks; mock is default, while local runs use offline loopback inference."""
@@ -396,18 +397,28 @@ def evaluate(
                 prompt_version=prompt_version,
                 temperature=temperature,
                 seed=seed,
-                max_tokens=max_tokens,
+                max_tokens=max_tokens if max_tokens is not None else 96,
             )
         elif provider in {"openai", "gemini"}:
-            if not allow_network or not allow_spend or max_usd <= 0:
+            if temperature != 0.0:
+                raise ProviderError(
+                    "provider_settings_invalid",
+                    "Cloud smoke adapters do not accept --temperature; use documented model defaults.",
+                )
+            if provider == "openai" and (not allow_network or not allow_spend):
                 raise ProviderError(
                     "live_provider_not_permitted",
-                    "Cloud calls require --allow-network, --allow-spend, and a positive --max-usd.",
+                    "OpenAI calls require --allow-network and --allow-spend; --max-usd is optional.",
                 )
-            if not task_id or not 1 <= len(tasks) <= 3 or include_pairs or pair_id:
-                raise PidfactoryError(
-                    "cloud_smoke_selection_invalid",
-                    "Cloud smoke runs require 1-3 explicit --task-id values and --no-pairs.",
+            if provider == "gemini" and (not allow_network or allow_spend or max_usd is not None):
+                raise ProviderError(
+                    "free_tier_settings_invalid",
+                    "Gemini 3 smoke mode is Free-Tier-only: use --allow-network without --allow-spend or --max-usd.",
+                )
+            if provider == "gemini" and reasoning_effort != "low":
+                raise ProviderError(
+                    "provider_settings_invalid",
+                    "--reasoning-effort applies only to OpenAI; Gemini uses its documented provider default.",
                 )
             _load_project_env()
             if provider == "openai":
@@ -424,7 +435,7 @@ def evaluate(
                     allow_spend=allow_spend,
                     max_usd=max_usd,
                     request_timeout=request_timeout,
-                    temperature=temperature,
+                    reasoning_effort=reasoning_effort,
                     max_tokens=max_tokens,
                 )
             else:
@@ -441,7 +452,6 @@ def evaluate(
                     allow_spend=allow_spend,
                     max_usd=max_usd,
                     request_timeout=request_timeout,
-                    temperature=temperature,
                     max_tokens=max_tokens,
                 )
         else:
@@ -467,6 +477,15 @@ def evaluate(
             if isinstance(adapter, LocalLlamaServerAdapter):
                 adapter.close()
         pair_metrics = result.metrics["pairs"]
+        report_root = run / "evaluations"
+        report_dirs = (
+            sorted(path for path in report_root.iterdir() if path.is_dir())
+            if report_root.is_dir()
+            else []
+        )
+        if eval_dir not in report_dirs:
+            report_dirs.append(eval_dir)
+        report_index = build_report(run, eval_dirs=report_dirs)
         console.print(
             f"Evaluation label={result.metrics['label']} model={result.metrics['model']} "
             f"scored={result.metrics['denominators']['scored']} "
@@ -478,6 +497,7 @@ def evaluate(
             f"relation_accuracy={pair_metrics['relation_accuracy']} "
             f"strict_pair_accuracy={pair_metrics['strict_pair_accuracy']}"
         )
+        console.print(f"Results report -> {report_index}")
         if show_answers:
             console.print_json(data={"records": result.records})
     except PidfactoryError as exc:
@@ -539,15 +559,19 @@ def screen_shortcuts_command(run: Path = typer.Option(Path("runs/sample"), "--ru
 def report(
     run: Path = typer.Option(Path("runs/sample"), "--run"),
     out: Path | None = typer.Option(None, "--out"),
+    evaluation_dir: list[Path] = typer.Option(
+        [], "--evaluation-dir", help="Additional evaluation output directory; repeatable."
+    ),
 ) -> None:
     """Create a local static HTML/JSON/CSV report."""
     try:
         eval_root = run / "evaluations"
-        eval_dirs = (
+        discovered = (
             sorted(path for path in eval_root.iterdir() if path.is_dir())
             if eval_root.is_dir()
             else []
         )
+        eval_dirs = list(dict.fromkeys([*discovered, *evaluation_dir]))
         index = build_report(run, eval_dirs=eval_dirs, out_dir=out)
         console.print(f"Report written to {index}")
     except PidfactoryError as exc:

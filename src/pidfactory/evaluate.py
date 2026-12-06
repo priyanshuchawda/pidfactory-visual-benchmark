@@ -39,6 +39,8 @@ from pidfactory.oracle import (
 )
 from pidfactory.task_schema import BenchmarkTask
 
+REAL_MODEL_LABELS = frozenset({"LOCAL", "LIVE", "OPENAI_PAID_API", "GEMINI_FREE_TIER_ASSUMED"})
+
 
 class ScoreState(StrEnum):
     CORRECT = "correct"
@@ -102,9 +104,10 @@ class MockAdapter:
 
 
 class LiveProviderAdapter:
-    """Explicitly guarded placeholder; no network client is bundled in P0."""
+    """Explicitly guarded network adapter with optional billable usage."""
 
     label = "LIVE"
+    billable = True
 
     def __init__(
         self,
@@ -113,17 +116,29 @@ class LiveProviderAdapter:
         model: str,
         allow_network: bool,
         allow_spend: bool,
-        max_usd: float,
+        max_usd: float | None,
+        billable: bool = True,
     ) -> None:
-        if not allow_network or not allow_spend or max_usd <= 0:
+        if not allow_network or (billable and not allow_spend):
             raise ProviderError(
                 "live_provider_not_permitted",
-                "Live providers require --allow-network, --allow-spend and a positive --max-usd.",
+                "Billable live providers require --allow-network and --allow-spend.",
+                {"provider": provider, "model": model, "max_usd": max_usd},
+            )
+        if max_usd is not None and max_usd <= 0:
+            raise ProviderError(
+                "provider_settings_invalid", "If provided, --max-usd must be greater than zero."
+            )
+        if not billable and (allow_spend or max_usd is not None):
+            raise ProviderError(
+                "free_tier_settings_invalid",
+                "The free-tier adapter does not accept spend authorization or a spend cap.",
                 {"provider": provider, "model": model, "max_usd": max_usd},
             )
         self.provider = provider
         self.model = model
         self.max_usd = max_usd
+        self.billable = billable
 
     @property
     def metadata(self) -> dict[str, Any]:
@@ -368,27 +383,33 @@ def preflight_evaluation(
     tasks: Sequence[BenchmarkTask],
     *,
     adapter: EvaluationAdapter,
-    max_usd: float,
+    max_usd: float | None,
     usd_per_task_ceiling: float = 0.05,
 ) -> dict[str, Any]:
-    """Refuse an evaluation whose worst-case spend cannot fit the hard cap.
+    """Check the optional spend cap before any live request is sent.
 
     Mock evaluation is always free. Live adapters additionally require the
-    explicit opt-in flags enforced by :class:`LiveProviderAdapter`; this check
-    happens before any request is attempted.
+    explicit opt-in flags enforced by :class:`LiveProviderAdapter`; a spend
+    cap remains optional for billable adapters.
     """
-    is_billable = isinstance(adapter, LiveProviderAdapter)
+    if isinstance(adapter, LiveProviderAdapter):
+        is_live = True
+        is_billable = adapter.billable
+    else:
+        is_live = False
+        is_billable = False
     label = _adapter_label(adapter)
     worst_case = round(len(tasks) * max(0.0, usd_per_task_ceiling), 6) if is_billable else 0.0
-    ok = not is_billable or (max_usd > 0 and worst_case <= max_usd)
+    ok = not is_billable or max_usd is None or worst_case <= max_usd
     result: dict[str, Any] = {
         "label": label,
         "tasks": len(tasks),
         "usd_per_task_ceiling": usd_per_task_ceiling if is_billable else 0.0,
         "worst_case_usd": worst_case,
         "max_usd": max_usd,
+        "spend_cap_enforced": is_billable and max_usd is not None,
         "ok": ok,
-        "network_allowed": is_billable,
+        "network_allowed": is_live,
         "spend_allowed": is_billable,
     }
     if not ok:
@@ -406,7 +427,7 @@ def evaluate_tasks(
     out_dir: Path,
     adapter: EvaluationAdapter,
     run_dir: Path,
-    max_usd: float = 0.0,
+    max_usd: float | None = None,
     include_pairs: bool = True,
     pair_ids: Sequence[str] | None = None,
     resume: bool = False,
@@ -556,7 +577,22 @@ def evaluate_tasks(
                 task, adapter=adapter, label=preflight["label"], run_dir=run_dir
             )
             continue
-        response = _answer_task(adapter, task, run_dir=run_dir, index=index, deadline=deadline)
+        request_started = time.perf_counter()
+        try:
+            response = _answer_task(adapter, task, run_dir=run_dir, index=index, deadline=deadline)
+        except ProviderError as exc:
+            response = ProviderResponse(
+                raw_response="",
+                parsed_answer=None,
+                status="error",
+                model=adapter.model,
+                latency_ms=round((time.perf_counter() - request_started) * 1000),
+                performance={
+                    "request_error_code": exc.code,
+                    "request_error_message": exc.message,
+                    "request_error_details": exc.details,
+                },
+            )
         state = score_response(task, response)
         record = _response_record(
             task,
@@ -640,7 +676,7 @@ def evaluate_tasks(
         "per_family": family_accuracy,
         "pairs": pair_evaluation.metrics,
         "real_models_evaluated": int(
-            preflight["label"] in {"LOCAL", "LIVE"}
+            preflight["label"] in REAL_MODEL_LABELS
             and any(
                 record["state"] not in {ScoreState.REQUEST_ERROR.value, ScoreState.NOT_RUN.value}
                 for record in records
@@ -651,7 +687,7 @@ def evaluate_tasks(
         metrics["no_real_models_statement"] = (
             "No real multimodal models were evaluated in this run."
         )
-    if preflight["label"] in {"LOCAL", "LIVE"}:
+    if preflight["label"] in REAL_MODEL_LABELS:
         metrics["provider_metadata"] = adapter.metadata
     (out_dir / "metrics.json").write_text(
         json.dumps(metrics, ensure_ascii=False, sort_keys=True, indent=2),
@@ -746,7 +782,7 @@ class PairEvaluation:
     total_cost: float
 
 
-def _empty_pair_evaluation(*, adapter: EvaluationAdapter, max_usd: float) -> PairEvaluation:
+def _empty_pair_evaluation(*, adapter: EvaluationAdapter, max_usd: float | None) -> PairEvaluation:
     return PairEvaluation(
         metrics={
             "label": _adapter_label(adapter),
@@ -773,7 +809,7 @@ def score_pairs(
     run_dir: Path,
     base_records: list[dict[str, Any]],
     adapter: EvaluationAdapter,
-    max_usd: float = 0.0,
+    max_usd: float | None = None,
     pair_ids: Sequence[str] | None = None,
     cached_responses: Sequence[dict[str, Any]] = (),
     response_path: Path | None = None,
@@ -876,7 +912,12 @@ def score_pairs(
             )
             continue
 
-        if isinstance(adapter, LiveProviderAdapter) and total_cost > adapter.max_usd:
+        if (
+            isinstance(adapter, LiveProviderAdapter)
+            and adapter.billable
+            and adapter.max_usd is not None
+            and total_cost > adapter.max_usd
+        ):
             raise ProviderError(
                 "budget_exceeded", "Estimated spend would exceed the configured cap."
             )
@@ -887,9 +928,24 @@ def score_pairs(
                     variant_task, adapter=adapter, label=label, run_dir=run_dir
                 )
             else:
-                response = _answer_task(
-                    adapter, variant_task, run_dir=run_dir, index=index, deadline=deadline
-                )
+                request_started = time.perf_counter()
+                try:
+                    response = _answer_task(
+                        adapter, variant_task, run_dir=run_dir, index=index, deadline=deadline
+                    )
+                except ProviderError as exc:
+                    response = ProviderResponse(
+                        raw_response="",
+                        parsed_answer=None,
+                        status="error",
+                        model=adapter.model,
+                        latency_ms=round((time.perf_counter() - request_started) * 1000),
+                        performance={
+                            "request_error_code": exc.code,
+                            "request_error_message": exc.message,
+                            "request_error_details": exc.details,
+                        },
+                    )
                 state = score_response(variant_task, response)
                 variant_record = _response_record(
                     variant_task,
