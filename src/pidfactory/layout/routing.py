@@ -9,6 +9,7 @@ audited and rejected by the saved-byte quality gate instead of failing silently.
 from __future__ import annotations
 
 import heapq
+import re
 from itertools import pairwise
 
 from pidfactory.domain.schema import Connection, DiagramGraph, EdgeKind, Endpoint
@@ -693,9 +694,15 @@ def _place_labels(
     for junction in graph.junctions:
         point = junctions[junction.id]
         owners.append((junction.id, junction.tag, Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0)))
-    # Crossing IDs are internal geometry keys (currently coordinate-based),
-    # never model-facing drawing labels. Crossings still participate in the
-    # clearance penalty below so equipment labels avoid the marker itself.
+    # Neutral marker tags let a question refer to one crossing without
+    # exposing its coordinate-derived internal ID. Raw X@... geometry keys
+    # remain unlabelled in model-facing drawings.
+    for crossing in crossings:
+        if re.fullmatch(r"M-\d{4}", crossing.id):
+            point = crossing.point
+            owners.append(
+                (crossing.id, crossing.id, Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0))
+            )
     clearance_crossings = label_clearance_crossings or crossings
     for owner_id, tag, owner_box in sorted(owners, key=lambda item: item[0]):
         width = estimate_text_width(tag, font_size)

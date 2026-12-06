@@ -237,9 +237,18 @@ def validate_saved_svg(
         **{component.id: component.tag for component in graph.components},
         **{junction.id: junction.tag for junction in graph.junctions},
     }
-    # Crossing identity is verified by the dedicated data-role="crossing"
-    # SVG marker above. Do not require generator IDs or coordinates as visible
-    # text: they are not engineering annotations and can leak visual shortcuts.
+    declared_crossings = graph.metadata.get("crossing_ids", [])
+    if isinstance(declared_crossings, list):
+        expected_labels.update(
+            {
+                marker_id: marker_id
+                for marker_id in declared_crossings
+                if isinstance(marker_id, str) and re.fullmatch(r"M-\d{4}", marker_id)
+            }
+        )
+    # Crossing identity is also checked by the dedicated SVG marker above.
+    # Only neutral M-#### labels are visible; coordinate-derived X@... IDs are
+    # internal geometry keys and are never required or emitted as label text.
     label_elements = {
         element.get("data-id", ""): element.get("text") or (element.text or "").strip()
         for element in tagged("label")

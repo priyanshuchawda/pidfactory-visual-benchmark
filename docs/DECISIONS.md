@@ -440,6 +440,6 @@
 - **Date:** 2026-12-06
 - **Status:** Accepted
 - **Context:** The benchmark renderer stopped printing coordinate-derived crossing IDs, but saved-run verification still required every crossing ID as visible SVG label text. Generated artifacts therefore failed end-to-end verification even though their crossing glyphs retained machine-readable IDs and passed geometric checks.
-- **Decision:** Verify crossing identity through the dedicated SVG `data-role="crossing"` markers and their IDs. Require visible text only for equipment and junction tags; reject extra visible label elements through the existing exact label-set check.
-- **Consequence:** Crossing coordinates and internal marker IDs no longer appear as text in model-facing diagrams, while saved SVG verification still checks marker count, identity, and graph correspondence. Added a regression that renders a crossing and validates the saved SVG without crossing labels.
+- **Decision:** Verify crossing identity through dedicated SVG `data-role="crossing"` markers and their IDs. Where a crossing has a neutral `M-####` marker tag, render that answer-neutral tag so questions can point to a specific marker; never render coordinate-derived `X@...` IDs. Require visible text for equipment, junctions and neutral marker tags, and reject unexpected label elements.
+- **Consequence:** Crossing coordinates and internal IDs no longer appear as text in model-facing diagrams, while neutral marker references remain usable for crossing questions. Saved SVG verification checks marker count, identity and graph correspondence. Added regressions for coordinate-label absence and saved-SVG validation.
 
