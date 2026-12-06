@@ -1,6 +1,12 @@
-# Documentation
+# PIDFactory documentation
+
+The technical handbook for generation, verification, cloud and local AI evaluation, and reproducible research.
 
 [PIDFactory](../README.md)
+
+## Start here
+
+[Platform overview](PLATFORM_OVERVIEW.md) · [Quick start](../README.md#quick-start) · [Cloud AI evaluation](CLOUD_VLM_SMOKE.md) · [Research results](RESULTS.md)
 
 ## Product manual
 
