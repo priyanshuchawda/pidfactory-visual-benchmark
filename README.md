@@ -75,6 +75,8 @@ uv run pidfactory report --run runs/industrial
 
 Use fresh output directories for new experiments. See the [user guide](docs/USAGE.md) for profiles, local inference and exported artifacts.
 
+For a very small paid image-evaluation smoke test, see the [OpenAI and Gemini guide](docs/CLOUD_VLM_SMOKE.md). Cloud evaluation is opt-in, limited to three explicitly selected validated tasks per provider run, and keeps keys and run outputs out of Git.
+
 ## Benchmark methodology
 
 PIDFactory separates data generation from model evaluation. Every experiment can retain its seed, configuration, exact input bytes, oracle arguments and model settings. Layout-preserving pairs test consistency; semantic counterfactuals test sensitivity to a changed relationship. The evaluation layer distinguishes incorrect answers, abstentions, invalid responses and infrastructure errors.

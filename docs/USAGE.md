@@ -63,6 +63,6 @@ uv run pidfactory evaluate --run runs/sample --provider local `
 
 Adjust model identity and hardware settings to the actual installed assets. Use `--task-id` or `--pair-id` for bounded subsets, `--no-pairs` to exclude pairs, and `--input-condition` to select a diagnostic condition. Resume with identical inputs using `--resume`; add `--retry-errors` to retry request errors. The local adapter communicates with a loopback llama-server.
 
-The standard CLI does not implement a live cloud provider. Frozen external research runs have their own request packages, scripts and scoring instructions. Never send owner-side answers or provenance to a real model.
+The standard CLI also has bounded OpenAI and Gemini image-question smoke adapters. See [CLOUD_VLM_SMOKE](CLOUD_VLM_SMOKE.md) for model IDs, `.env` setup, explicit network/spend flags, task-count restrictions and privacy notes. Never send owner-side answers or provenance to a real model. Frozen external research runs have their own request packages, scripts and scoring instructions.
 
 See the [evaluation protocol](../EVALUATION.md), [runbook](handoff/EVALUATION_RUNBOOK.md) and [CLI reference](../CLI_AND_ACCEPTANCE.md).

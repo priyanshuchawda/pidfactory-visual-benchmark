@@ -4,7 +4,7 @@ Read [EVALUATION.md](../../EVALUATION.md), [local smoke](../LOCAL_VLM_EVALUATION
 
 ## 1. Choose the experiment before loading a model
 
-Use mock for integration/scoring tests. For research choose a frozen development or independent holdout sample, task count, pair IDs, model/revision, input condition, prompt version, exact weights/projector, sampling, response schema, preprocessing, runtime build, device, memory guards, request/total budget, retry policy and output location. State what is being measured and what is not. Check `uv run pidfactory evaluate --help`. Cloud adapter is only a guarded placeholder; no paid APIs are authorized. Do not send proprietary or real plant data.
+Use mock for integration/scoring tests. For research choose a frozen development or independent holdout sample, task count, pair IDs, model/revision, input condition, prompt version, exact weights/projector, sampling, response schema, preprocessing, runtime build, device, memory guards, request/total budget, retry policy and output location. State what is being measured and what is not. Check `uv run pidfactory evaluate --help`. The bounded cloud adapters are limited to three explicit image-question tasks per run, require `--no-pairs`, and require explicit network/spend flags plus a positive cap. See [CLOUD_VLM_SMOKE](../CLOUD_VLM_SMOKE.md). Do not send proprietary or real plant data.
 
 ## 2. Existing verified Windows model assets
 

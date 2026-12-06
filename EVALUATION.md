@@ -16,7 +16,7 @@ The [request contract](src/pidfactory/model_io.py) also carries the response sch
 
 ## Execution
 
-The standard CLI supports a deterministic mock adapter and a local llama.cpp adapter. Mock responses exercise the scoring contract and are never model measurements. Separate research runners support frozen-package experiments; follow their package-specific manifests and scoring instructions. The standard CLI does not bundle a functional cloud provider adapter.
+The standard CLI supports a deterministic mock adapter, a local llama.cpp adapter, and bounded OpenAI/Gemini image-question smoke adapters. Mock responses exercise the scoring contract and are never model measurements. Separate research runners support frozen-package experiments; follow their package-specific manifests and scoring instructions. Cloud calls require explicit `--allow-network --allow-spend --max-usd`, 1–3 explicit task IDs, `--no-pairs`, and a key from the ignored project `.env` file or process environment. The current cloud smoke adapters are limited to `gpt-4o-mini` and `gemini-2.5-flash-lite` with published per-token cost estimates; no retries are automatic.
 
 ```sh
 uv run pidfactory evaluate --run runs/sample --provider mock --out runs/sample/evaluations/mock
@@ -24,6 +24,8 @@ uv run pidfactory report --run runs/sample
 ```
 
 For real local inference, see [usage](docs/USAGE.md) and the [evaluation runbook](docs/handoff/EVALUATION_RUNBOOK.md).
+
+Before paid inference, read the [small cloud VLM smoke guide](docs/CLOUD_VLM_SMOKE.md). It documents the image transfer, model IDs, pricing references, key setup and per-provider spend limit. Do not send proprietary plant drawings.
 
 ## Scoring
 
