@@ -17,11 +17,11 @@ PIDFactory is a programmable Visual Task Factory for building reproducible, grap
 
 - **Core:** Python, graph algorithms, typed graph grammars, structural graph equivalence and deterministic generation.
 - **Visual artifacts:** SVG and PNG, programmatic industrial diagram rendering and geometry-aware verification.
-- **AI inference:** OpenAI API and Google Gemini API (cloud evaluation workflows reported by the project team); local evaluation with llama.cpp and model families including Qwen3-VL, InternVL, SmolVLM and Gemma.
+- **AI inference:** OpenAI API and Google Gemini API (documented cloud evaluation adapters); local evaluation with llama.cpp and model families including Qwen3-VL, InternVL, SmolVLM and Gemma.
 - **Data and reproducibility:** JSON/JSONL, CSV, seeded generation, private reference answers and benchmark manifests.
 - **Engineering:** Git, GitHub, automated tests, command-line workflows and a web-based research interface.
 
-Cloud-provider integration details, supported model identifiers and deployment configuration should be checked against the corresponding implementation before use. Never commit API credentials.
+The documented cloud adapters use OpenAI Responses (`gpt-5.5`) and Gemini Developer API (`gemini-3.8-flash`), with explicit network opt-in and incremental result persistence. See the [cloud evaluation guide](CLOUD_VLM_SMOKE.md) for configuration and billing constraints. Never commit API credentials.
 
 ## Evaluation philosophy
 
@@ -42,10 +42,10 @@ The platform aims to support scalable generation, provider-independent inference
 ## Further documentation
 
 - [Generation](GENERATION.md)
-- [Validation](VALIDATION.md)
-- [Evaluation](EVALUATION.md)
-- [Architecture](ARCHITECTURE.md)
-- [Tasks and data](TASKS_AND_DATA.md)
+- [Validation](../VALIDATION.md)
+- [Evaluation](../EVALUATION.md)
+- [Architecture](../ARCHITECTURE.md)
+- [Tasks and data](../TASKS_AND_DATA.md)
 - [Research studio](RESEARCH_STUDIO.md)
 - [Experimental results](RESULTS.md)
 
