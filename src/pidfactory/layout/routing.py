@@ -693,16 +693,9 @@ def _place_labels(
     for junction in graph.junctions:
         point = junctions[junction.id]
         owners.append((junction.id, junction.tag, Rect(point.x - 6.0, point.y - 6.0, 12.0, 12.0)))
-    declared_crossings = graph.metadata.get("crossing_ids", [])
-    declared_crossing_ids = (
-        set(item for item in declared_crossings if isinstance(item, str))
-        if isinstance(declared_crossings, list)
-        else set()
-    )
-    for crossing in crossings:
-        if crossing.id in declared_crossing_ids:
-            marker_box = Rect(crossing.point.x - 6.0, crossing.point.y - 6.0, 12.0, 12.0)
-            owners.append((crossing.id, crossing.id, marker_box))
+    # Crossing IDs are internal geometry keys (currently coordinate-based),
+    # never model-facing drawing labels. Crossings still participate in the
+    # clearance penalty below so equipment labels avoid the marker itself.
     clearance_crossings = label_clearance_crossings or crossings
     for owner_id, tag, owner_box in sorted(owners, key=lambda item: item[0]):
         width = estimate_text_width(tag, font_size)
@@ -802,6 +795,7 @@ def build_geometry(
         "stale_waypoints_discarded": [],
         "astar_fallbacks": [],
         "hard_conflict_edges": [],
+        "hint_rejections": [],
         "candidate_rejections": 0,
         "candidate_evaluations": 0,
         "astar_expansions": 0,
@@ -878,15 +872,28 @@ def build_geometry(
             continue
         committed = tuple(segments)
         candidates: list[tuple[Point, ...]] = []
-        forbid_proper_intersections = graph.metadata.get("layout_engine") == (
-            "functional_regions_v1"
-        )
+        layout_profile = graph.metadata.get("layout_engine")
+        forbid_proper_intersections = layout_profile in {
+            "functional_regions_v1",
+            "industrial_mesh_experiment_v1",
+            "staggered_regional_mesh_v2",
+        }
+        if layout_profile == "dense_hybrid_mesh_v1":
+            # The hybrid deliberately contains long-range routes; a geometric
+            # crossing is allowed only as an unconnected crossing marker. The
+            # graph still owns all connectivity and endpoint contacts remain fatal.
+            forbid_proper_intersections = False
+        if layout_profile == "industrial_mesh_force_experiment_v1":
+            # The force-layout experiment supplies topology-derived positions. Crossings
+            # are allowed here and independently reconciled into explicit
+            # markers; endpoint contacts and collinear merges remain fatal.
+            forbid_proper_intersections = False
 
         custom = waypoints.get(connection.id)
         if custom:
             core = _waypoint_candidate(start_anchor, end_anchor, custom, connection.kind)
             hinted = _with_stubs(core, start, end, start_anchor, end_anchor)
-            if not _route_issues(
+            hint_issues = _route_issues(
                 hinted,
                 connection.id,
                 connection.kind,
@@ -895,13 +902,36 @@ def build_geometry(
                 boxes,
                 canvas,
                 forbid_proper_intersections=forbid_proper_intersections,
-            ):
+            )
+            if not hint_issues:
                 candidates.append(hinted)
             else:
                 stale = diagnostics["stale_waypoints_discarded"]
                 assert isinstance(stale, list)
                 stale.append(connection.id)
-        core_candidates = _core_candidates(start_anchor, end_anchor, connection.kind, canvas)
+                if layout_profile in {
+                    "industrial_mesh_experiment_v1",
+                    "staggered_regional_mesh_v2",
+                    "dense_hybrid_mesh_v1",
+                }:
+                    details = diagnostics["hint_rejections"]
+                    assert isinstance(details, list)
+                    details.append({"edge_id": connection.id, "issues": hint_issues})
+        # The mesh experiment authors explicit orthogonal routes for every
+        # process edge. Once such a route passes the same obstacle and
+        # intersection checks as all other candidates, avoid scoring hundreds
+        # of redundant alternatives. A rejected hint still uses the existing
+        # bounded candidate/A* fallback below.
+        mesh_hint_accepted = layout_profile in {
+            "industrial_mesh_experiment_v1",
+            "staggered_regional_mesh_v2",
+            "dense_hybrid_mesh_v1",
+        } and bool(candidates)
+        core_candidates = (
+            []
+            if mesh_hint_accepted
+            else _core_candidates(start_anchor, end_anchor, connection.kind, canvas)
+        )
         # Region-composed profiles already assign equipment and header lanes.
         # Keep local process edges cheap, while giving long signal routes the
         # full bounded lane set before invoking the more expensive A* search.
@@ -910,6 +940,8 @@ def build_geometry(
             and connection.kind is not EdgeKind.CONTROL_SIGNAL
         ):
             core_candidates = core_candidates[:16]
+        elif graph.metadata.get("layout_engine") == "industrial_mesh_force_experiment_v1":
+            core_candidates = core_candidates[:12]
         for core in core_candidates:
             candidates.append(_with_stubs(core, start, end, start_anchor, end_anchor))
 
@@ -942,7 +974,7 @@ def build_geometry(
                 diagnostics["candidate_rejections"] = rejected + 1
         scored.sort(key=lambda item: (item[0], item[1], candidates.index(item[3])))
         best_issues = scored[0][0]
-        if best_issues:
+        if best_issues and layout_profile != "industrial_mesh_force_experiment_v1":
             fallback, expansions = _astar_core(
                 start_anchor,
                 end_anchor,

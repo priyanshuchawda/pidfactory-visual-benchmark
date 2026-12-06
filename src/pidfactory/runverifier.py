@@ -237,11 +237,9 @@ def validate_saved_svg(
         **{component.id: component.tag for component in graph.components},
         **{junction.id: junction.tag for junction in graph.junctions},
     }
-    declared_crossings = graph.metadata.get("crossing_ids", [])
-    if isinstance(declared_crossings, list):
-        expected_labels.update(
-            {marker_id: marker_id for marker_id in declared_crossings if isinstance(marker_id, str)}
-        )
+    # Crossing identity is verified by the dedicated data-role="crossing"
+    # SVG marker above. Do not require generator IDs or coordinates as visible
+    # text: they are not engineering annotations and can leak visual shortcuts.
     label_elements = {
         element.get("data-id", ""): element.get("text") or (element.text or "").strip()
         for element in tagged("label")
