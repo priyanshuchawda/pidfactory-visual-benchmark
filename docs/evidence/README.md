@@ -8,6 +8,13 @@ Keep frozen artifacts and hashes intact. Many reports contain reference answers 
 
 ## Archive catalogue
 
+### Cross-run model diagnostic summary
+
+- [Aggregate report and per-model paired analysis](model_diagnostic_cross_run_v1/README.md)
+- [Accuracy by run](model_diagnostic_cross_run_v1/charts/scores_by_run.png)
+- [Mirrored-layout results](model_diagnostic_cross_run_v1/charts/paired_layout_results.png)
+- [Selected artifact checksums](model_diagnostic_cross_run_v1/SHA256SUMS.txt)
+
 ### Run logs
 
 - [FINAL_EVALUATION_RUN_LOG.md](FINAL_EVALUATION_RUN_LOG.md)
